@@ -40,8 +40,18 @@ Derived from blueprint §16–§17. Each phase runs its own tests plus regressio
     - Dark/Light/System switch;
     - the accent does not change status or diff tokens;
     - token contrast ≥ 4.5:1 for body text (unit over the token table);
-    - `:focus-visible` ring present (RTL).
+    - `:focus-visible` ring present (RTL), and visible in the real app (E2E #10).
+    - Sender check at runtime: a second window with the same origin and preload gets `FORBIDDEN_ORIGIN` (E2E #11).
+    - Secret save/delete needs the main-process dialog; declining returns `PERMISSION_DENIED` (integration + E2E #9).
 12. **Import boundaries:** `renderer/` never imports `main/` (security).
+
+## Phase 2 gate tests
+1. **Fixture edit and save:** open a temp Git fixture, edit `src/hello.ts` in Monaco, Ctrl+S; the dirty marker clears and the bytes on disk match (E2E `workspace.spec.ts`).
+2. **Save conflict:** a stale `expectedHash` returns `CONFLICT` and leaves the file unchanged; a parent swapped for a junction mid-save aborts (unit).
+3. **Git:** status badge shows `M` and the diff contains the added line (E2E); repo-configured fsmonitor, external diff and textconv don't run (integration).
+4. **Path security:** `..`, absolute paths, device names, ADS, UNC and escaping junctions are refused for read, write and list, and the outside file is unchanged (security + E2E through the real bridge). An 8.3 short-name path is tested on Windows (`tests/security/path-policy.test.ts`), as are writes under `.git/` (refused).
+5. **Terminal:** echo round-trips; Kill leaves the shell pid dead with zero survivors; closing the app kills a running shell (E2E).
+6. **Phase 1 regressions:** the Phase 1 suite still passes, including the CSP test updated for `style-src 'unsafe-inline'`.
 
 ## Commands (defined in Phase 1)
 `npm run typecheck` · `npm test` (unit, integration, security) · `npm run test:e2e` · `npm run build`

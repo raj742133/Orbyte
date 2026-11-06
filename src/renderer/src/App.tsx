@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
@@ -8,11 +8,13 @@ const PANELS = [
   { name: 'Explorer', area: 'explorer', icon: 'folder', hint: 'No folder open.' },
   { name: 'Editor', area: 'editor', icon: 'fileCode', hint: 'Open a file to start editing.' },
   { name: 'Assistant', area: 'assistant', icon: 'bot', hint: 'No provider connected.' },
-  { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'Terminal arrives in a later phase.' },
+  { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'No terminal running.' },
   { name: 'Preview', area: 'preview', icon: 'preview', hint: 'Nothing to preview.' },
 ] as const;
 
-export function App({ useStore }: { useStore: AppStore }) {
+export type PanelSlots = Partial<Record<(typeof PANELS)[number]['area'], ReactNode>>;
+
+export function App({ useStore, slots = {} }: { useStore: AppStore; slots?: PanelSlots }) {
   const settings = useStore((s) => s.settings);
   const info = useStore((s) => s.info);
   const loaded = useStore((s) => s.loaded);
@@ -51,7 +53,11 @@ export function App({ useStore }: { useStore: AppStore }) {
               <Icon name={p.icon} />
               {p.name}
             </h2>
-            <div className="panel-body">{p.hint}</div>
+            {slots[p.area] ? (
+              <div className="panel-body panel-body-fill">{slots[p.area]}</div>
+            ) : (
+              <div className="panel-body">{p.hint}</div>
+            )}
           </Tag>
         );
       })}

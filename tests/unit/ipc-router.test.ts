@@ -17,6 +17,17 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'secrets:list': () => [],
     'secrets:store': () => ({ id: '00000000-0000-4000-8000-000000000000', label: 'l', providerId: 'p', createdAt: 1 }),
     'secrets:delete': () => ({ deleted: true }),
+    'workspace:open': () => null,
+    'workspace:current': () => null,
+    'workspace:list': () => ({ entries: [], truncated: false }),
+    'workspace:read': () => ({ path: 'a', content: '', encoding: 'utf8', eol: 'lf', hash: 'h', size: 0 }),
+    'workspace:write': () => ({ hash: 'h', size: 0 }),
+    'git:status': () => ({ isRepo: false, branch: null, files: [] }),
+    'git:diff': () => ({ path: 'a', diff: '', truncated: false }),
+    'terminal:create': () => ({ id: 1, pid: 1, shell: 'powershell' }),
+    'terminal:write': () => null,
+    'terminal:resize': () => null,
+    'terminal:kill': () => ({ killed: true, survivors: 0 }),
     ...over,
   };
 }

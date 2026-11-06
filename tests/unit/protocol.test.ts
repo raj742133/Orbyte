@@ -44,10 +44,14 @@ describe('protocol handler', () => {
   });
 
   it('production CSP forbids inline script and remote origins', () => {
-    expect(PRODUCTION_CSP).toContain("script-src 'self'");
-    expect(PRODUCTION_CSP).not.toContain('unsafe-inline');
+    expect(PRODUCTION_CSP).toContain("script-src 'self';");
+    // Only style-src may allow inline (Monaco injects <style>); no other directive may.
+    const inline = PRODUCTION_CSP.split(';').filter((d) => d.includes('unsafe-inline')).map((d) => d.trim().split(' ')[0]);
+    expect(inline).toEqual(['style-src']);
     expect(PRODUCTION_CSP).not.toContain('unsafe-eval');
     expect(PRODUCTION_CSP).toContain("object-src 'none'");
     expect(PRODUCTION_CSP).not.toMatch(/https?:/);
+    expect(PRODUCTION_CSP).not.toMatch(/blob:|\*/); // workers are same-origin bundles only
+    expect(PRODUCTION_CSP).toContain("worker-src 'self';");
   });
 });

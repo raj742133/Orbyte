@@ -5,11 +5,13 @@ import { extname, resolve, sep } from 'node:path';
 export const PRODUCTION_CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self'",
+  // Monaco 0.57 injects <style> elements at runtime with no nonce support (CHANGELOG-DECISIONS). Scripts stay 'self'.
+  "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
   "connect-src 'self'",
-  "worker-src 'self' blob:",
+  // The Monaco worker is a bundled same-origin module (Vite ?worker); e2e asserts it starts without blob:.
+  "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",

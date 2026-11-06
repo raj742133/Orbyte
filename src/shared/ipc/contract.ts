@@ -1,6 +1,26 @@
 // The single IPC contract table (ARCHITECTURE §3).
 import { z } from 'zod';
 import { AppInfo, SecretRef, SecretStoreRequest, Settings, SettingsPatch } from '../schemas/app';
+import {
+  FileContent,
+  GitDiff,
+  GitDiffRequest,
+  GitStatus,
+  ListRequest,
+  ListResult,
+  ReadRequest,
+  WorkspaceInfo,
+  WriteRequest,
+  WriteResult,
+} from '../schemas/workspace';
+import {
+  TerminalCreateRequest,
+  TerminalIdRequest,
+  TerminalInfo,
+  TerminalKillResult,
+  TerminalResizeRequest,
+  TerminalWriteRequest,
+} from '../schemas/terminal';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -20,6 +40,19 @@ export const CONTRACT = {
     response: z.object({ deleted: z.boolean() }).strict(),
     permission: 'write',
   },
+  // Opening a folder only reads; the root comes from the native picker in main, never from the renderer.
+  'workspace:open': { request: NoArgs, response: WorkspaceInfo, permission: 'read' },
+  'workspace:current': { request: NoArgs, response: WorkspaceInfo, permission: 'read' },
+  'workspace:list': { request: ListRequest, response: ListResult, permission: 'read' },
+  'workspace:read': { request: ReadRequest, response: FileContent, permission: 'read' },
+  'workspace:write': { request: WriteRequest, response: WriteResult, permission: 'write' },
+  'git:status': { request: NoArgs, response: GitStatus, permission: 'read' },
+  'git:diff': { request: GitDiffRequest, response: GitDiff, permission: 'read' },
+  // Starting a shell or typing into it runs commands, so both are blocked in safe mode. Resize and kill are not.
+  'terminal:create': { request: TerminalCreateRequest, response: TerminalInfo, permission: 'write' },
+  'terminal:write': { request: TerminalWriteRequest, response: z.null(), permission: 'write' },
+  'terminal:resize': { request: TerminalResizeRequest, response: z.null(), permission: 'read' },
+  'terminal:kill': { request: TerminalIdRequest, response: TerminalKillResult, permission: 'read' },
 } as const satisfies Record<Channel, { request: z.ZodType; response: z.ZodType; permission: Permission }>;
 
 export type Contract = typeof CONTRACT;

@@ -62,9 +62,25 @@ export function openDatabase(opts: OpenOptions): OpenResult {
 
   let db: DatabaseSync | undefined;
   try {
+    // Health check read-only first, so a damaged file is never written to (no WAL recovery, no journal) before safe mode.
+    let checked = false;
+    if (existed) {
+      const ro = openReadOnly(opts.file);
+      if (ro) {
+        checked = true;
+        let ok = false;
+        try {
+          ok = integrityOk(ro);
+        } finally {
+          ro.close();
+        }
+        if (!ok) throw new Error('integrity check failed');
+      }
+    }
     db = new DatabaseSync(opts.file);
-    if (existed && !integrityOk(db)) throw new Error('integrity check failed');
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;');
+    if (existed && !checked && !integrityOk(db)) throw new Error('integrity check failed'); // RO open unavailable (e.g. no -shm); recheck
+    // secure_delete: freed pages (e.g. a deleted secret's ciphertext) are zeroed instead of left in the free list.
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000; PRAGMA secure_delete = ON;');
     db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)');
   } catch (err) {
     try {

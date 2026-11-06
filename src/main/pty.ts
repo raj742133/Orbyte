@@ -1,0 +1,187 @@
+// Integrated terminal: ConPTY-backed PowerShell sessions owned by main (R6, R7).
+// Electron-free: index.ts supplies the event sink; tests use the real node-pty under Node.
+// Output is redacted before it leaves main and coalesced into ~16 ms batches.
+// A tail that may be the start of a secret is held back (Redactor.holdback) until more output arrives or
+// HOLD_MS of quiet passes. Residual risk: a secret whose halves arrive more than HOLD_MS apart.
+import { createRequire } from 'node:module';
+import type { IPty } from 'node-pty';
+import type { TerminalDataEvent, TerminalExitEvent, TerminalInfo, TerminalKillResult } from '../shared/schemas/terminal';
+import { AppError } from './errors';
+import type { Handlers } from './ipc/router';
+import { descendants, killTree as realKillTree, POWERSHELL, processTable } from './process';
+import type { Redactor } from './redact';
+
+export const MAX_TERMINALS = 8;
+
+/** IPC handlers for the terminal channels; shared by index.ts and the tests. */
+export function terminalHandlers(t: TerminalManager) {
+  return {
+    'terminal:create': ({ cols, rows }: { cols: number; rows: number }) => t.create(cols, rows),
+    'terminal:write': ({ id, data }: { id: number; data: string }) => (t.write(id, data), null),
+    'terminal:resize': ({ id, cols, rows }: { id: number; cols: number; rows: number }) => (t.resize(id, cols, rows), null),
+    'terminal:kill': ({ id }: { id: number }) => t.kill(id),
+  } satisfies Partial<Handlers>;
+}
+const FLUSH_MS = 16;
+/** How long a held-back tail waits for the rest of a possible secret before it is released. */
+const HOLD_MS = 30;
+const KILL_GRACE_MS = 3000;
+/** A batch never exceeds this; a flood is split rather than buffered without bound. */
+const MAX_BATCH = 256 * 1024;
+
+export interface TerminalSink {
+  data(e: TerminalDataEvent): void;
+  exit(e: TerminalExitEvent): void;
+}
+
+export interface SpawnOptions {
+  cols: number;
+  rows: number;
+  cwd: string;
+  env: Record<string, string>;
+}
+export type SpawnPty = (file: string, args: string[], opts: SpawnOptions) => IPty;
+
+export interface TerminalManagerOptions {
+  sink: TerminalSink;
+  redactor: Redactor;
+  /** Workspace root; null means no folder is open and terminals are refused. */
+  cwd: () => string | null;
+  spawn?: SpawnPty;
+  shell?: string;
+  killTree?: (pid: number, snapshot: readonly number[]) => Promise<number[]>;
+}
+
+export interface TerminalManager {
+  create(cols: number, rows: number): TerminalInfo;
+  write(id: number, data: string): void;
+  resize(id: number, cols: number, rows: number): void;
+  kill(id: number): Promise<TerminalKillResult>;
+  killAll(): Promise<void>;
+  readonly count: number;
+}
+
+/** node-pty is loaded lazily so a missing native binary fails one channel, not app startup. */
+export const nodePtySpawn: SpawnPty = (file, args, o) => {
+  const pty = createRequire(import.meta.url)('node-pty') as typeof import('node-pty');
+  return pty.spawn(file, args, { name: 'xterm-256color', cols: o.cols, rows: o.rows, cwd: o.cwd, env: o.env, useConpty: true });
+};
+
+/** The child gets the user's environment minus Electron/Orbyte control variables. */
+export function terminalEnv(src: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (v === undefined || /^(ELECTRON_|ORBYTE_|NODE_OPTIONS$|VITE_)/i.test(k)) continue;
+    out[k] = v;
+  }
+  out['TERM_PROGRAM'] = 'Orbyte';
+  return out;
+}
+
+interface Session {
+  pty: IPty;
+  buf: string;
+  timer: NodeJS.Timeout | null;
+  /** True while `timer` is the HOLD_MS release timer rather than a batch timer. */
+  holding: boolean;
+  exited: boolean;
+}
+
+export function createTerminalManager(o: TerminalManagerOptions): TerminalManager {
+  const spawn = o.spawn ?? nodePtySpawn;
+  const shell = o.shell ?? POWERSHELL;
+  const kill = o.killTree ?? realKillTree;
+  const sessions = new Map<number, Session>();
+  let nextId = 1;
+
+  const get = (id: number) => {
+    const s = sessions.get(id);
+    if (!s) throw new AppError('NOT_FOUND', 'No such terminal');
+    return s;
+  };
+  /** `final` emits everything (exit, kill, hold expiry); otherwise a possible secret prefix is kept back. */
+  const flush = (id: number, s: Session, final: boolean) => {
+    if (s.timer) clearTimeout(s.timer);
+    s.timer = null;
+    s.holding = false;
+    if (!s.buf) return;
+    const cut = s.buf.length - (final ? 0 : o.redactor.holdback(s.buf));
+    const out = s.buf.slice(0, cut);
+    s.buf = s.buf.slice(cut);
+    if (out) o.sink.data({ id, data: o.redactor.redact(out) });
+    if (s.buf) {
+      s.holding = true;
+      s.timer = setTimeout(() => flush(id, s, true), HOLD_MS);
+    }
+  };
+
+  return {
+    get count() {
+      return sessions.size;
+    },
+    create(cols, rows) {
+      const cwd = o.cwd();
+      if (!cwd) throw new AppError('NO_WORKSPACE', 'Open a folder before starting a terminal');
+      if (sessions.size >= MAX_TERMINALS) throw new AppError('BUSY', `At most ${MAX_TERMINALS} terminals`);
+      let pty: IPty;
+      try {
+        pty = spawn(shell, ['-NoLogo'], { cols, rows, cwd, env: terminalEnv() });
+      } catch {
+        throw new AppError('INTERNAL', 'The terminal could not be started');
+      }
+      const id = nextId++;
+      const s: Session = { pty, buf: '', timer: null, holding: false, exited: false };
+      sessions.set(id, s);
+      pty.onData((chunk) => {
+        s.buf += chunk;
+        if (s.buf.length >= MAX_BATCH) flush(id, s, false);
+        else if (!s.timer || s.holding) {
+          if (s.timer) clearTimeout(s.timer);
+          s.holding = false;
+          s.timer = setTimeout(() => flush(id, s, false), FLUSH_MS);
+        }
+      });
+      pty.onExit(({ exitCode }) => {
+        s.exited = true;
+        flush(id, s, true);
+        sessions.delete(id);
+        o.sink.exit({ id, exitCode: Number.isInteger(exitCode) ? exitCode : null });
+      });
+      return { id, pid: pty.pid, shell: 'powershell' };
+    },
+    write(id, data) {
+      const s = get(id);
+      if (!s.exited) s.pty.write(data);
+    },
+    resize(id, cols, rows) {
+      const s = get(id);
+      if (!s.exited) s.pty.resize(cols, rows);
+    },
+    async kill(id) {
+      const s = sessions.get(id);
+      if (!s) return { killed: false, survivors: 0 };
+      // Snapshot first: once the shell dies its children re-parent and drop out of the tree.
+      const pid = s.pty.pid;
+      const snapshot = descendants(pid, await processTable().catch(() => new Map<number, number>()));
+      // node-pty's own kill lists and ends the console's processes; let it finish before the forced sweep.
+      const exited = new Promise<void>((r) => {
+        if (s.exited) return r();
+        const d = s.pty.onExit(() => (d.dispose(), r()));
+        setTimeout(r, KILL_GRACE_MS);
+      });
+      try {
+        s.pty.kill();
+      } catch {
+        /* already gone */
+      }
+      await exited;
+      const survivors = await kill(pid, snapshot);
+      flush(id, s, true);
+      sessions.delete(id);
+      return { killed: true, survivors: survivors.length };
+    },
+    async killAll() {
+      await Promise.all([...sessions.keys()].map((id) => this.kill(id)));
+    },
+  };
+}

@@ -1,6 +1,6 @@
 // Orbyte main process: lifecycle, protocol, window, IPC wiring.
 import { join, resolve } from 'node:path';
-import { app, BrowserWindow, ipcMain, nativeTheme, protocol, safeStorage, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, safeStorage, session } from 'electron';
 import { CHANNELS } from '../shared/ipc/channels';
 import type { Settings } from '../shared/schemas/app';
 import { createRouter, originOf, type Handlers } from './ipc/router';
@@ -9,6 +9,8 @@ import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
 import { createSecretsService } from './secrets';
 import { createSettingsService } from './settings';
+import { createTerminalManager, terminalHandlers, type TerminalManager } from './pty';
+import { createWorkspaceSession, workspaceHandlers } from './workspace-session';
 import { allowedOrigins, APP_ORIGIN, createWindowOptions, hardenSession, hardenWebContents } from './window';
 
 const isDevBuild = import.meta.env.DEV;
@@ -23,6 +25,7 @@ if (userDataOverride) app.setPath('userData', resolve(userDataOverride));
 
 let mainWindow: BrowserWindow | null = null;
 let startupMs: number | null = null;
+let terminals: TerminalManager | null = null;
 
 function applyTheme(theme: Settings['theme']): void {
   nativeTheme.themeSource = theme;
@@ -38,6 +41,7 @@ function createMainWindow(): BrowserWindow {
   });
   win.on('closed', () => {
     mainWindow = null;
+    void terminals?.killAll();
   });
   void win.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);
   return win;
@@ -46,10 +50,43 @@ function createMainWindow(): BrowserWindow {
 function start(store: OpenResult): void {
   // In safe mode the DB is read-only (or null) and the router blocks every write channel.
   const settings = createSettingsService(store.db);
-  const secrets = createSecretsService(store.db, safeStorage, redactor);
+  // The renderer may ask to save or delete a secret; a native main-process dialog makes the user approve it.
+  const confirmSecret = async (action: 'store' | 'delete', label: string): Promise<boolean> => {
+    if (!mainWindow) return false;
+    const r = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      buttons: [action === 'store' ? 'Save secret' : 'Delete secret', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+      message: action === 'store' ? 'Save this secret in Orbyte?' : 'Delete this secret from Orbyte?',
+      detail: `Label: ${label}`, // plain text; the label is renderer-supplied and Zod-bounded
+    });
+    return r.response === 0;
+  };
+  const secrets = createSecretsService(store.db, safeStorage, redactor, confirmSecret);
+  // Secrets saved in earlier runs are redacted from terminal output from startup, not only after a reveal.
+  void secrets.registerAll().catch((err: unknown) => log('warn', `secret registration failed: ${String(err)}`));
   // The renderer gets the reason without local paths; the full text stays in the main log.
   const publicReason = store.safeModeReason && redactor.redact(store.safeModeReason).replaceAll(app.getPath('userData'), '<userData>');
+  const workspace = createWorkspaceSession((m) => log('warn', m));
+  // Dev/E2E only: open this folder instead of showing the picker. Ignored in packaged builds.
+  const e2eWorkspace = app.isPackaged ? undefined : process.env['ORBYTE_E2E_WORKSPACE'];
+  const pickFolder = async (): Promise<string | null> => {
+    if (e2eWorkspace) return resolve(e2eWorkspace);
+    if (!mainWindow) return null;
+    const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  };
 
+  terminals = createTerminalManager({
+    redactor,
+    cwd: () => workspace.root(),
+    sink: {
+      data: (e) => mainWindow?.webContents.send('terminal:data', e),
+      exit: (e) => mainWindow?.webContents.send('terminal:exit', e),
+    },
+  });
   const handlers: Handlers = {
     'app:getInfo': () => ({
       version: app.getVersion(),
@@ -69,6 +106,8 @@ function start(store: OpenResult): void {
     'secrets:list': () => secrets.list(),
     'secrets:store': (req) => secrets.store(req),
     'secrets:delete': ({ id }) => secrets.remove(id),
+    ...workspaceHandlers(workspace, pickFolder),
+    ...terminalHandlers(terminals),
   };
   const dispatch = createRouter({ handlers, allowedOrigins: ALLOWED, isSafeMode: () => store.safeMode });
   for (const channel of CHANNELS) {
@@ -129,4 +168,15 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => app.quit());
+
+  // Kill every shell tree before exit (R6); quit waits for the sweep once.
+  let cleaned = false;
+  app.on('before-quit', (e) => {
+    if (cleaned || !terminals?.count) return;
+    e.preventDefault();
+    void terminals.killAll().finally(() => {
+      cleaned = true;
+      app.quit();
+    });
+  });
 }
