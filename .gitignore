@@ -1,0 +1,8 @@
+node_modules/
+out/
+dist/
+release/
+*.log
+.claude/context/
+*.sqlite
+*.sqlite-*
