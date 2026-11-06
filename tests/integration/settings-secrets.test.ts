@@ -1,13 +1,15 @@
 // TESTING.md #8 + #9: settings and secrets through the real router over real node:sqlite.
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRouter, type Handlers } from '../../src/main/ipc/router';
 import { openDatabase, type OpenResult } from '../../src/main/persistence/db';
+import { createTerminalManager, terminalHandlers } from '../../src/main/pty';
 import { createRedactor } from '../../src/main/redact';
 import { createSecretsService, type Encryptor } from '../../src/main/secrets';
 import { createSettingsService } from '../../src/main/settings';
+import { createWorkspaceSession, workspaceHandlers } from '../../src/main/workspace-session';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
 
 const ORIGIN = 'app://orbyte/index.html';
@@ -33,12 +35,16 @@ afterEach(() => {
   }
 });
 
-function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryptor()) {
+function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryptor(), approve = true) {
   const store = openDatabase({ file: join(dir, 'orbyte.sqlite'), backupsDir: join(dir, 'backups') });
   stores.push(store);
   const redactor = createRedactor();
   const settings = createSettingsService(store.db);
-  const secrets = createSecretsService(store.db, enc, redactor);
+  const asked: string[] = [];
+  const secrets = createSecretsService(store.db, enc, redactor, async (action, label) => {
+    asked.push(`${action}:${label}`);
+    return approve;
+  });
   const handlers: Handlers = {
     'app:getInfo': () => ({ version: '0.0.0', platform: 'test', safeMode: store.safeMode, safeModeReason: null, startupMs: null }),
     'settings:get': () => settings.get(),
@@ -47,9 +53,11 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'secrets:list': () => secrets.list(),
     'secrets:store': (r) => secrets.store(r),
     'secrets:delete': ({ id }) => secrets.remove(id),
+    ...workspaceHandlers(createWorkspaceSession(), async () => null),
+    ...terminalHandlers(createTerminalManager({ sink: { data: () => undefined, exit: () => undefined }, redactor: createRedactor(), cwd: () => null })),
   };
   const call = createRouter({ handlers, allowedOrigins: ['app://orbyte'], isSafeMode: () => store.safeMode, redactor });
-  return { dir, store, secrets, redactor, call: (c: string, p?: unknown) => call(c, ORIGIN, p) };
+  return { dir, store, secrets, redactor, asked, call: (c: string, p?: unknown) => call(c, ORIGIN, p) };
 }
 
 describe('settings persistence', () => {
@@ -123,5 +131,68 @@ describe('secrets', () => {
     expect(await a.call('secrets:delete', { id })).toEqual({ ok: true, data: { deleted: true } });
     expect(await a.call('secrets:delete', { id })).toEqual({ ok: true, data: { deleted: false } });
     expect(await a.call('secrets:list')).toEqual({ ok: true, data: [] });
+    expect(a.asked).toEqual(['store:k', 'delete:k']); // the second delete found nothing, so nobody was asked
+  });
+
+  it('a declined confirmation stores nothing and deletes nothing', async () => {
+    const a = boot();
+    const res = await a.call('secrets:store', { label: 'keep', providerId: 'p', value: PLAINTEXT });
+    const id = res.ok ? (res.data as { id: string }).id : '';
+    a.store.db!.close();
+    stores.length = 0;
+
+    const b = boot(a.dir, fakeEncryptor(), false);
+    expect(await b.call('secrets:store', { label: 'new', providerId: 'p', value: 'sk-declined-0123456789' })).toMatchObject({ ok: false, code: 'PERMISSION_DENIED' });
+    expect(await b.call('secrets:delete', { id })).toMatchObject({ ok: false, code: 'PERMISSION_DENIED' });
+    const list = await b.call('secrets:list');
+    expect(list.ok && (list.data as { label: string }[]).map((s) => s.label)).toEqual(['keep']);
+    expect(b.asked).toEqual(['store:new', 'delete:keep']);
+  });
+
+  it('a secret saved in an earlier run is redacted from startup, before any reveal', async () => {
+    const SHAPELESS = 'correct horse battery staple 4417'; // matches no built-in pattern; only registration catches it
+    const a = boot();
+    await a.call('secrets:store', { label: 'k', providerId: 'p', value: SHAPELESS });
+    a.store.db!.close();
+    stores.length = 0;
+
+    const b = boot(a.dir);
+    expect(b.redactor.redact(`pw ${SHAPELESS}`)).toContain(SHAPELESS); // fresh redactor knows nothing yet
+    expect(await b.secrets.registerAll()).toBe(1);
+    expect(b.redactor.redact(`pw ${SHAPELESS}`)).not.toContain(SHAPELESS);
+  });
+
+  it('a deleted secret leaves no ciphertext in the DB or WAL files', async () => {
+    const a = boot();
+    const res = await a.call('secrets:store', { label: 'k', providerId: 'p', value: PLAINTEXT });
+    const id = res.ok ? (res.data as { id: string }).id : '';
+    const cipherB64 = (a.store.db!.prepare('SELECT ciphertext_b64 FROM secret_refs WHERE id = ?').get(id) as { ciphertext_b64: string }).ciphertext_b64;
+    expect(await a.call('secrets:delete', { id })).toEqual({ ok: true, data: { deleted: true } });
+    a.store.db!.close();
+    stores.length = 0;
+    const needle = Buffer.from(cipherB64, 'utf8');
+    let scanned = 0;
+    for (const f of readdirSync(a.dir, { recursive: true, withFileTypes: true })) {
+      if (!f.isFile()) continue;
+      scanned++;
+      expect(readFileSync(join(f.parentPath, f.name)).includes(needle), f.name).toBe(false);
+    }
+    expect(scanned).toBeGreaterThan(0);
+  });
+});
+
+describe('startup health check', () => {
+  it('checks a damaged DB read-only: the file is not modified and no journal is created', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orbyte-int-'));
+    const file = join(dir, 'orbyte.sqlite');
+    const garbage = Buffer.concat([Buffer.from('SQLite format 3\0', 'latin1'), Buffer.alloc(4080, 0x5a)]);
+    writeFileSync(file, garbage);
+    const store = openDatabase({ file, backupsDir: join(dir, 'backups') });
+    stores.push(store);
+    expect(store.safeMode).toBe(true);
+    store.db?.close();
+    stores.length = 0;
+    expect(readFileSync(file).equals(garbage)).toBe(true);
+    expect(readdirSync(dir).filter((n) => /-(wal|journal)$/.test(n))).toEqual([]);
   });
 });

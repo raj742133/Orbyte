@@ -72,6 +72,13 @@ Severity scale: C = critical, H = high, M = medium, L = low.
 ## 7. Accepted residual risks (user-visible disclosures)
 1. Same-user malware can decrypt safeStorage secrets and race filesystem operations.
 2. Git worktrees isolate changes only. External CLIs can still touch absolute paths, the network and credentials.
-3. Deliberately detached processes may survive cleanup. Orbyte warns about them.
-4. Secrets in unknown formats that aren't registered may escape redaction.
+3. Deliberately detached processes may survive cleanup (see 10). Orbyte reports survivors it can see.
+4. Secrets in unknown formats that aren't stored in Orbyte may escape redaction. Stored ones are registered at startup.
 5. Provider-side cancellation and quota behaviour are only as reliable as the provider; shown as `unknown` until verified.
+6. **(Phase 2, fixed)** ~~The editor can write under `.git/`.~~ `fs-policy.ts` now refuses every write under any `.git` path segment (tests in `tests/security/path-policy.test.ts`). Reads stay allowed. The terminal can still edit `.git/config`, like any shell.
+7. **(Phase 2)** The production CSP allows inline styles (Monaco requirement; Monaco 0.57 has no nonce API). Inline script is still blocked.
+8. **(Phase 2, reduced)** Terminal redaction holds back a tail of each chunk for up to 30 ms, so a secret split across two PTY chunks is joined and redacted. Residual: chunks more than 30 ms apart still pass per chunk.
+9. **(Phase 2)** A save replaces the file by rename, which can reset a file's custom ACLs to the folder's defaults.
+10. **(Phase 2, reduced)** Kill now re-sweeps up to 3 rounds for processes whose stale ParentProcessId points into the killed tree, so most detached children (e.g. `start`) are also killed (integration test). Residual: a process detached during the kill window can still escape; that race isn't tested deterministically.
+11. **(Phase 1)** Secrets: the renderer can only *request* a save or delete; a native main-process dialog asks the user (PERMISSION_DENIED if declined). Deleted ciphertext is zeroed (`secure_delete` + WAL checkpoint), but up to 5 pre-migration backups in `backups/` may still hold old ciphertext (still OS-encrypted).
+12. **(Phase 1)** The dev-server CSP (`npm run dev` only) allows inline script for Vite HMR. Production builds never use it.

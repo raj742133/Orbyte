@@ -38,6 +38,14 @@ export const ErrorCode = z.enum([
   'SECRETS_UNAVAILABLE',
   'NOT_FOUND',
   'INTERNAL',
+  // Phase 2
+  'PATH_REJECTED',
+  'CONFLICT',
+  'TOO_LARGE',
+  'BINARY',
+  'NO_WORKSPACE',
+  'BUSY',
+  'GIT_UNAVAILABLE',
 ]);
 
 export const AppInfo = z

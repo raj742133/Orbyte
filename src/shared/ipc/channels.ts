@@ -7,9 +7,24 @@ export const CHANNELS = [
   'secrets:list',
   'secrets:store',
   'secrets:delete',
+  'workspace:open',
+  'workspace:current',
+  'workspace:list',
+  'workspace:read',
+  'workspace:write',
+  'git:status',
+  'git:diff',
+  'terminal:create',
+  'terminal:write',
+  'terminal:resize',
+  'terminal:kill',
 ] as const;
 
 export type Channel = (typeof CHANNELS)[number];
+
+/** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
+export const EVENTS = ['terminal:data', 'terminal:exit'] as const;
+export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>
   typeof value === 'string' && (CHANNELS as readonly string[]).includes(value);

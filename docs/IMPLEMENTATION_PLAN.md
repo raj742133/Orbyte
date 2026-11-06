@@ -62,7 +62,7 @@ P9 needs P5 budgets + P4 recovery + P6 proof.
 | Moving SQLite to a utility process | 10 | Main process, small queries |
 | TypeScript 7 → 6 fallback | any | TS 7.0.x |
 | Measured performance budgets | 10 | FEASIBILITY §5 targets |
-| Monaco `worker-src blob:` CSP need | 2 | Allowed in CSP draft; verify |
+| Monaco `worker-src blob:` CSP need | 2 | **Resolved:** not needed; `worker-src 'self'`, covered by E2E |
 
 ## 5. Change control
 - Changes to architecture, dependencies or security baseline need a short entry in `docs/CHANGELOG-DECISIONS.md` (created on first change). The entry covers what changed, why, the impact, the alternatives considered and the tests affected.
@@ -76,3 +76,5 @@ P9 needs P5 budgets + P4 recovery + P6 proof.
 | B: Plan | **Complete** | This file §1–§3; [TESTING.md](TESTING.md); [ARCHITECTURE.md](ARCHITECTURE.md) |
 | C: Two-pass red team | **Complete** | [SECURITY.md](SECURITY.md) §4–§7. Critical/high findings are mitigated by design with named tests, or accepted and disclosed. Mitigations stay **untested** until their phase |
 | D: Spec lock | **Locked 2026-11-06**, pending user review | This file. Changes from here on follow §5 |
+| Phase 1 exit | **Passed 2026-11-06** | TESTING.md Phase 1 rows; CHANGELOG-DECISIONS Phase 1 |
+| Phase 2 exit | **Passed 2026-11-06**, pending user review | TESTING.md Phase 2 rows; `tests/e2e/workspace.spec.ts`; CHANGELOG-DECISIONS Phase 2; SECURITY §7 items 6–10 |
