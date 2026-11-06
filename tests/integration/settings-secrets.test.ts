@@ -1,0 +1,127 @@
+// TESTING.md #8 + #9: settings and secrets through the real router over real node:sqlite.
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createRouter, type Handlers } from '../../src/main/ipc/router';
+import { openDatabase, type OpenResult } from '../../src/main/persistence/db';
+import { createRedactor } from '../../src/main/redact';
+import { createSecretsService, type Encryptor } from '../../src/main/secrets';
+import { createSettingsService } from '../../src/main/settings';
+import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
+
+const ORIGIN = 'app://orbyte/index.html';
+const PLAINTEXT = 'sk-test-PLAINTEXT-must-never-hit-disk-0123456789';
+
+/** Reversible stand-in for safeStorage; output never contains the input bytes. */
+function fakeEncryptor(available = true): Encryptor {
+  return {
+    isAsyncEncryptionAvailable: async () => available,
+    encryptStringAsync: async (s) => Buffer.from(Buffer.from(s, 'utf8').map((b) => b ^ 0xa5)),
+    decryptStringAsync: async (b) => ({ result: Buffer.from(b.map((x) => x ^ 0xa5)).toString('utf8'), shouldReEncrypt: false }),
+  };
+}
+
+const stores: OpenResult[] = [];
+afterEach(() => {
+  for (const s of stores.splice(0)) {
+    try {
+      s.db?.close();
+    } catch {
+      /* closed */
+    }
+  }
+});
+
+function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryptor()) {
+  const store = openDatabase({ file: join(dir, 'orbyte.sqlite'), backupsDir: join(dir, 'backups') });
+  stores.push(store);
+  const redactor = createRedactor();
+  const settings = createSettingsService(store.db);
+  const secrets = createSecretsService(store.db, enc, redactor);
+  const handlers: Handlers = {
+    'app:getInfo': () => ({ version: '0.0.0', platform: 'test', safeMode: store.safeMode, safeModeReason: null, startupMs: null }),
+    'settings:get': () => settings.get(),
+    'settings:update': (p) => settings.update(p),
+    'secrets:status': () => secrets.status(),
+    'secrets:list': () => secrets.list(),
+    'secrets:store': (r) => secrets.store(r),
+    'secrets:delete': ({ id }) => secrets.remove(id),
+  };
+  const call = createRouter({ handlers, allowedOrigins: ['app://orbyte'], isSafeMode: () => store.safeMode, redactor });
+  return { dir, store, secrets, redactor, call: (c: string, p?: unknown) => call(c, ORIGIN, p) };
+}
+
+describe('settings persistence', () => {
+  it('defaults, round-trips, and survives a restart', async () => {
+    const a = boot();
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
+    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal' } });
+    a.store.db!.close();
+    stores.length = 0;
+
+    const b = boot(a.dir);
+    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal' } });
+  });
+
+  it('rejects invalid values and leaves stored settings unchanged', async () => {
+    const a = boot();
+    await a.call('settings:update', { theme: 'dark' });
+    for (const bad of [{ theme: 'neon' }, { accent: 'chartreuse' }, { theme: 'dark', fontSize: 99 }, 'dark', null, []]) {
+      expect(await a.call('settings:update', bad)).toMatchObject({ ok: false, code: 'VALIDATION' });
+    }
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue' } });
+  });
+
+  it('falls back to defaults when a stored row is tampered with', async () => {
+    const a = boot();
+    a.store.db!.prepare("INSERT INTO settings VALUES ('theme', '\"<script>\"', 1), ('accent', 'not json', 1), ('evil', '1', 1)").run();
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
+  });
+});
+
+describe('secrets', () => {
+  it('stores only ciphertext; plaintext is absent from every DB file', async () => {
+    const a = boot();
+    const res = await a.call('secrets:store', { label: 'Test key', providerId: 'test', value: PLAINTEXT });
+    expect(res).toMatchObject({ ok: true, data: { label: 'Test key', providerId: 'test' } });
+    expect(JSON.stringify(res)).not.toContain(PLAINTEXT);
+
+    const list = await a.call('secrets:list');
+    expect(list.ok && list.data).toHaveLength(1);
+    expect(JSON.stringify(list)).not.toContain(PLAINTEXT);
+    expect(JSON.stringify(list)).not.toMatch(/cipher/i);
+
+    a.store.db!.close();
+    stores.length = 0;
+    for (const f of readdirSync(a.dir, { recursive: true, withFileTypes: true })) {
+      if (!f.isFile()) continue;
+      const bytes = readFileSync(join(f.parentPath, f.name));
+      expect(bytes.includes(Buffer.from(PLAINTEXT, 'utf8')), f.name).toBe(false);
+    }
+  });
+
+  it('main-process reveal decrypts and the value is then redacted from errors', async () => {
+    const a = boot();
+    const res = await a.call('secrets:store', { label: 'k', providerId: 'p', value: PLAINTEXT });
+    if (!res.ok) throw new Error('store failed');
+    expect(await a.secrets.reveal((res.data as { id: string }).id)).toBe(PLAINTEXT);
+    expect(a.redactor.redact(`401 for ${PLAINTEXT}`)).not.toContain(PLAINTEXT);
+  });
+
+  it('refuses to store when OS encryption is unavailable (no plaintext fallback)', async () => {
+    const a = boot(undefined, fakeEncryptor(false));
+    expect(await a.call('secrets:status')).toEqual({ ok: true, data: { available: false } });
+    expect(await a.call('secrets:store', { label: 'k', providerId: 'p', value: PLAINTEXT })).toMatchObject({ ok: false, code: 'SECRETS_UNAVAILABLE' });
+    expect(await a.call('secrets:list')).toEqual({ ok: true, data: [] });
+  });
+
+  it('deletes by id', async () => {
+    const a = boot();
+    const res = await a.call('secrets:store', { label: 'k', providerId: 'p', value: PLAINTEXT });
+    const id = res.ok ? (res.data as { id: string }).id : '';
+    expect(await a.call('secrets:delete', { id })).toEqual({ ok: true, data: { deleted: true } });
+    expect(await a.call('secrets:delete', { id })).toEqual({ ok: true, data: { deleted: false } });
+    expect(await a.call('secrets:list')).toEqual({ ok: true, data: [] });
+  });
+});

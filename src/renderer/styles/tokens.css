@@ -1,0 +1,139 @@
+/* Orbyte design tokens (design-system skill: primitive → semantic → component).
+   Components reference only semantic/component tokens, never primitives or raw values. */
+
+/* ── Layer 1: primitives ───────────────────────────────────────────── */
+:root {
+  --gray-0: #ffffff;
+  --gray-50: #f6f7f9;
+  --gray-100: #eceef1;
+  --gray-200: #dadde2;
+  --gray-300: #c3c7ce;
+  --gray-500: #5f646c;
+  --gray-600: #4f545c;
+  --gray-850: #33363c;
+  --gray-900: #25282d;
+  --gray-925: #1d1f23;
+  --gray-950: #16171a;
+  --gray-text-dark: #e8eaed;
+  --gray-text-dark-2: #a9adb5;
+  --gray-text-dark-3: #9097a0;
+  --gray-text-light: #1b1d21;
+
+  --red-300: #ff8a80;
+  --red-700: #b3261e;
+  --green-300: #7ee2a8;
+  --green-700: #1e7a3f;
+  --amber-300: #f5c46b;
+  --amber-800: #8a5a00;
+  --gray-400: #868c95;
+  --blue-300: #8ab4ff;
+  --blue-700: #0b57d0;
+
+  --accent-blue: #2f6fdb;
+  --accent-red: #c93a3a;
+  --accent-green: #1f7a45;
+  --accent-purple: #7246c9;
+  --accent-amber: #e0a020;
+  --accent-pink: #c2367a;
+  --accent-teal: #0f766e;
+  --accent-mono: #6b7079;
+  --on-light: #ffffff;
+  --on-dark: #1a1a1a;
+
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+
+  --duration-fast: 120ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* ── Layer 2: semantic (per theme) ─────────────────────────────────── */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --surface-0: var(--gray-950);
+  --surface-1: var(--gray-925);
+  --surface-2: var(--gray-900);
+  --border-subtle: var(--gray-850);
+  --border-strong: var(--gray-400);
+  --focus-color: var(--blue-300);
+  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.45);
+  --text-primary: var(--gray-text-dark);
+  --text-secondary: var(--gray-text-dark-2);
+  --text-muted: var(--gray-text-dark-3);
+  --status-danger: var(--red-300);
+  --status-ok: var(--green-300);
+  --status-warn: var(--amber-300);
+  --diff-add-bg: #1b3a27;
+  --diff-del-bg: #4a1f1f;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --surface-0: var(--gray-0);
+  --surface-1: var(--gray-50);
+  --surface-2: var(--gray-100);
+  --border-subtle: var(--gray-200);
+  --border-strong: var(--gray-500);
+  --focus-color: var(--blue-700);
+  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.15);
+  --text-primary: var(--gray-text-light);
+  --text-secondary: var(--gray-600);
+  --text-muted: var(--gray-500);
+  --status-danger: var(--red-700);
+  --status-ok: var(--green-700);
+  --status-warn: var(--amber-800);
+  --diff-add-bg: #dcf5e4;
+  --diff-del-bg: #fbe0e0;
+}
+
+/* Accent blocks define only --accent-* tokens. --accent-on is text on --accent-solid. */
+[data-accent='blue'] { --accent-solid: var(--accent-blue); --accent-on: var(--on-light); }
+[data-accent='red'] { --accent-solid: var(--accent-red); --accent-on: var(--on-light); }
+[data-accent='green'] { --accent-solid: var(--accent-green); --accent-on: var(--on-light); }
+[data-accent='purple'] { --accent-solid: var(--accent-purple); --accent-on: var(--on-light); }
+[data-accent='amber'] { --accent-solid: var(--accent-amber); --accent-on: var(--on-dark); }
+[data-accent='pink'] { --accent-solid: var(--accent-pink); --accent-on: var(--on-light); }
+[data-accent='teal'] { --accent-solid: var(--accent-teal); --accent-on: var(--on-light); }
+[data-accent='mono'] { --accent-solid: var(--accent-mono); --accent-on: var(--on-light); }
+
+/* Swatches in the accent picker show every accent, independent of the active one. */
+[data-swatch='blue'] { --swatch: var(--accent-blue); }
+[data-swatch='red'] { --swatch: var(--accent-red); }
+[data-swatch='green'] { --swatch: var(--accent-green); }
+[data-swatch='purple'] { --swatch: var(--accent-purple); }
+[data-swatch='amber'] { --swatch: var(--accent-amber); }
+[data-swatch='pink'] { --swatch: var(--accent-pink); }
+[data-swatch='teal'] { --swatch: var(--accent-teal); }
+[data-swatch='mono'] { --swatch: var(--accent-mono); }
+
+/* ── Layer 3: component tokens ─────────────────────────────────────── */
+:root {
+  /* Fixed high-contrast focus colour: several accents fall below 3:1 against the surfaces. */
+  --focus-ring: 2px solid var(--focus-color);
+  --sidebar-width: 240px;
+  --assistant-width: 320px;
+  --bottom-panel-height: 200px;
+  --settings-width: 300px;
+  --control-min-height: 28px;
+  --swatch-size: 10px;
+  --icon-size: 14px;
+  --press-scale: 0.97;
+  --panel-bg: var(--surface-1);
+  --panel-header-fg: var(--text-secondary);
+  --statusbar-bg: var(--surface-2);
+  --statusbar-fg: var(--text-secondary);
+  --option-selected-bg: var(--accent-solid);
+  --option-selected-fg: var(--accent-on);
+}
