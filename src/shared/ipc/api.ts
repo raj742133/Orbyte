@@ -1,6 +1,7 @@
 // Type of `window.orbyte`, derived from the contract. Types only; no runtime code.
 import type { Result } from '../schemas/app';
-import type { Channel } from './channels';
+import type { TerminalDataEvent, TerminalExitEvent } from '../schemas/terminal';
+import type { Channel, EventName } from './channels';
 import type { Req, Res } from './contract';
 
 type Split<C> = C extends `${infer N}:${infer M}` ? [N, M] : never;
@@ -13,3 +14,13 @@ type Call<C extends Channel> = undefined extends Req<C>
 export type OrbyteApi = {
   readonly [N in Namespaces]: { readonly [C in MethodsOf<N> as Split<C>[1]]: Call<C> };
 };
+
+export interface EventPayloads {
+  'terminal:data': TerminalDataEvent;
+  'terminal:exit': TerminalExitEvent;
+}
+export interface OrbyteEvents {
+  on<E extends EventName>(name: E, cb: (payload: EventPayloads[E]) => void): () => void;
+}
+/** What the preload actually exposes: the request channels plus the event subscription. */
+export type OrbyteBridge = OrbyteApi & { readonly events: OrbyteEvents };

@@ -57,7 +57,7 @@ test('#2 renderer is isolated: no Node, no require, frozen minimal bridge', asyn
     process: 'undefined',
     module: 'undefined',
     buffer: 'undefined',
-    keys: ['app', 'secrets', 'settings'],
+    keys: ['app', 'events', 'git', 'secrets', 'settings', 'terminal', 'workspace'],
     settingsKeys: ['get', 'update'],
     frozen: true,
     ipc: 'undefined',
@@ -123,10 +123,24 @@ test('#8 theme and accent persist across a restart', async () => {
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'teal');
 });
 
+/** Answer the main-process confirmation dialog from the test (button 0 = approve, 1 = cancel). No production bypass. */
+async function answerDialogs(a: ElectronApplication, button: 0 | 1): Promise<void> {
+  await a.evaluate(({ dialog }, response) => {
+    (dialog as { showMessageBox: unknown }).showMessageBox = async () => ({ response, checkboxChecked: false });
+  }, button);
+}
+
 test('#9 secrets round-trip through real safeStorage; plaintext never on disk or in the renderer list', async () => {
   const status = await page.evaluate(() => (window as any).orbyte.secrets.status());
   test.skip(!(status.ok && status.data.available), 'OS encryption unavailable on this machine');
 
+  // The renderer alone cannot save a secret: the user must approve it in the main-process dialog.
+  await answerDialogs(app, 1);
+  const refused = await page.evaluate((v) => (window as any).orbyte.secrets.store({ label: 'E2E', providerId: 'test', value: v }), PLAINTEXT);
+  expect(refused).toMatchObject({ ok: false, code: 'PERMISSION_DENIED' });
+  expect(await page.evaluate(() => (window as any).orbyte.secrets.list())).toEqual({ ok: true, data: [] });
+
+  await answerDialogs(app, 0);
   const stored = await page.evaluate((v) => (window as any).orbyte.secrets.store({ label: 'E2E', providerId: 'test', value: v }), PLAINTEXT);
   expect(stored).toMatchObject({ ok: true, data: { label: 'E2E', providerId: 'test' } });
   const list = await page.evaluate(() => (window as any).orbyte.secrets.list());
@@ -139,8 +153,45 @@ test('#9 secrets round-trip through real safeStorage; plaintext never on disk or
     expect(readFileSync(join(f.parentPath, f.name)).includes(Buffer.from(PLAINTEXT)), f.name).toBe(false);
   }
   ({ app, page } = await launch(userData));
+  await answerDialogs(app, 0);
   const del = await page.evaluate((id) => (window as any).orbyte.secrets.delete({ id }), stored.data.id);
   expect(del).toEqual({ ok: true, data: { deleted: true } });
+});
+
+test('#10 keyboard focus shows a visible focus ring', async () => {
+  await page.locator('body').click({ position: { x: 1, y: 1 } });
+  let ring: { tag: string; style: string; width: number } | null = null;
+  for (let i = 0; i < 10 && !ring; i++) {
+    await page.keyboard.press('Tab');
+    ring = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body || !el.matches(':focus-visible')) return null;
+      const cs = getComputedStyle(el);
+      return { tag: el.tagName, style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
+    });
+  }
+  expect(ring).not.toBeNull();
+  expect(ring!.style).not.toBe('none');
+  // 2px declared; Chromium snaps outlines to device pixels, so at 125% scaling the computed width is 1.6px.
+  expect(ring!.width).toBeGreaterThan(1);
+});
+
+test('#11 IPC from a second window with the same origin and preload is refused at runtime', async () => {
+  const preload = join(process.cwd(), 'out', 'preload', 'index.cjs'); // same file index.ts gives the real window
+  const res = await app.evaluate(async ({ BrowserWindow }, preloadPath) => {
+    const intruder = new BrowserWindow({ show: false, webPreferences: { preload: preloadPath, contextIsolation: true, sandbox: true } });
+    try {
+      await intruder.loadURL('app://orbyte/index.html');
+      const hasBridge = await intruder.webContents.executeJavaScript("typeof window.orbyte === 'object'");
+      if (!hasBridge) return { bridge: false };
+      return await intruder.webContents.executeJavaScript('window.orbyte.settings.get()');
+    } finally {
+      intruder.destroy();
+    }
+  }, preload);
+  expect(res).toMatchObject({ ok: false, code: 'FORBIDDEN_ORIGIN' });
+  // The real window still works.
+  expect(await page.evaluate(() => (window as any).orbyte.settings.get())).toMatchObject({ ok: true });
 });
 
 test('#7 corrupt database starts in read-only safe mode and refuses writes', async () => {

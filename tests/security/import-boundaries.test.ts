@@ -55,7 +55,11 @@ describe('import boundaries', () => {
     for (const f of preload) {
       const src = readFileSync(f, 'utf8');
       expect(src).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/);
-      expect(src).not.toMatch(/ipcRenderer\.(send|on|sendSync)\b/);
+      expect(src).not.toMatch(/ipcRenderer\.(send|sendSync|once|addListener)\b/);
+      // Exactly one listener registration, and only behind the EVENTS allowlist check (main -> renderer events).
+      const ons = src.match(/ipcRenderer\.on\b/g) ?? [];
+      expect(ons.length).toBeLessThanOrEqual(1);
+      if (ons.length) expect(src).toMatch(/EVENTS as readonly string\[\]\)\.includes\(name\)/);
     }
   });
 });

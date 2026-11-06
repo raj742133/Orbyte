@@ -24,7 +24,7 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 - **`ORBYTE_USER_DATA_DIR` overrides `app.getPath('userData')` (`src/main/index.ts:21`).** E2E needs an isolated profile per test. It is ignored when `app.isPackaged`, so it only works for `electron .` runs.
 - **`startupMs` falls back to the time of the first `app:getInfo`.** The renderer asks for it before `ready-to-show` fires, so the real app never showed "Started in N ms". Found by ponytail-review; E2E #1 now asserts it.
 - **The renderer store has a `loaded` flag.** A failed or rejected `getInfo` shows "Unknown version" instead of "Loading…" forever.
-- **The secret redactor keeps registered secret values in main-process memory** so it can scrub them from logs and errors. Values are registered only on store and reveal, so a secret stored in an earlier run isn't redacted until it is revealed again. SECURITY.md P2-7 used to say "stored as hashes" and has been updated to match the code. Hashing would cost a hash per window of every logged string, for no gain against a same-user memory reader (A4), who can already read the decrypted value.
+- **The secret redactor keeps registered secret values in main-process memory** so it can scrub them from logs and errors. Values are registered on store, on reveal, and at startup (`secrets.registerAll()` decrypts each stored secret once), so secrets from earlier runs are redacted from the first output. SECURITY.md P2-7 used to say "stored as hashes" and has been updated to match the code. Hashing would cost a hash per window of every logged string, for no gain against a same-user memory reader (A4), who can already read the decrypted value.
 
 ### UI
 - **Icons:** better-icons (installed globally, Iconify API approved by the user) was used to pick Lucide icons. The SVG paths are inlined in `src/renderer/src/icons.tsx`, so there is no icon font, CDN or runtime fetch, and the CSP stays `img-src 'self'`.
@@ -36,4 +36,38 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
   - **Settings panel:** its width and height are capped to the viewport, and it scrolls internally.
   - **Errors:** error text wraps long paths (`overflow-wrap: anywhere`). An empty IPC error message falls back to "Settings could not be saved."
   - **Narrow windows:** at ≤600px CSS width (200% zoom of the 720×480 minimum window), the workbench becomes a single scrolling column.
-- **Renderer bundle:** 745 kB (Vite production build, single chunk). It isn't split yet, and Phase 1 has no budget for it. Revisit when Monaco and xterm arrive.
+- **Renderer bundle:** 745 kB in Phase 1 (single chunk). Split by `React.lazy` in Phase 2 (see below). Budget is set in Phase 10.
+
+## Phase 2 (2026-11-06)
+
+### Dependencies
+| Package | Version | Why | Impact |
+|---|---|---|---|
+| monaco-editor | 0.57.0 | Editor per blueprint | Large (see bundle below). Loaded through a trimmed entry |
+| @xterm/xterm, @xterm/addon-fit | 6.0.0 / 0.11.0 | Terminal renderer | — |
+| node-pty | 1.1.0 | ConPTY terminal (D2) | Its N-API prebuilds load in Electron 45 without a rebuild. Its install script is **not** allowlisted and never runs; `electron-rebuild` must not be run on it (winpty build fails) |
+| dompurify (override) | 3.4.17 | Monaco 0.57.0 pulls in dompurify ≤3.4.16, which has critical DOM-XSS advisories (e.g. GHSA-p98j-92pf-mc4p). npm's only offered fix was downgrading Monaco | `overrides` forces the patched version. Drop it when Monaco ships with ≥3.4.17 |
+
+### Security baseline changes
+- **CSP `style-src 'self' 'unsafe-inline'`.** Monaco injects `<style>` elements and has no nonce hook. Scripts stay `script-src 'self'`; a unit test asserts `style-src` is the only directive with `unsafe-inline`. Alternative considered: a nonce via a patched Monaco. Rejected as an ongoing patch burden. Impact: injected CSS (not script) could restyle the UI. Disclosed in SECURITY §7.
+- **`worker-src 'self'` (no `blob:`).** The Vite `?worker` build emits a same-origin worker file. E2E (`workspace.spec.ts`) asserts the Monaco worker starts and the console shows no CSP or worker errors; a unit test asserts the CSP has no `blob:` or `*`.
+- **Path policy (`src/main/fs-policy.ts`).** Every renderer path is relative to the opened root, resolved lexically, then canonicalised with `fs.realpath.native` (fs/promises has no `.native`). The native variant expands junctions, symlinks and 8.3 short names; any mismatch with the lexical path is refused (SECURITY P2-2). Writes are capped by the 1 MB IPC payload limit; reads at 5 MB.
+- **Saves are compare-and-swap.** `workspace.write` takes the hash the renderer last read; a different on-disk hash returns `CONFLICT` and nothing is written.
+- **Git runs with forced safe config** (`core.fsmonitor=false`, `diff.external=`, `core.pager=cat`, `color.ui=false`, `core.quotepath=off`), by absolute path, no shell. Diff output is capped at 2 MB.
+- **Terminal process cleanup.** Kill snapshots the process tree, then `taskkill /T /F` by absolute System32 path, and reports any survivors to the renderer. App quit kills every PTY. Windows Job Objects were not used: node-pty doesn't expose one and adding native code was out of scope.
+
+### Renderer
+- **Events bridge.** `window.orbyte.events.on(name, cb)` carries main→renderer pushes (`terminal:data`, `terminal:exit`) only; it returns an unsubscribe. `OrbyteBridge` = request API + events.
+- **Trimmed Monaco entry (`src/renderer/src/monaco.ts`).** Imports the editor contribs, Monarch tokenizers and the base editor worker only; the TS/CSS/HTML/JSON language services and LSP client are left out. Generated from Monaco's own `editor.main.js` by a one-off script; regenerate on a Monaco upgrade.
+- **Editor and terminal panes load with `React.lazy`.** Bundle after `npm run build`: shell `index` ≈756 kB, `EditorPane` ≈7.19 MB, `TerminalPane` ≈418 kB, plus the editor worker and codicon font. Not budgeted yet (Phase 10).
+
+### Review fixes (Phase 1 gaps + Phase 2 residuals, 2026-11-06)
+- **Secret save/delete needs user approval.** `createSecretsService` takes a `confirm` callback; main shows a native `dialog.showMessageBox` (default = Cancel). Declined → `PERMISSION_DENIED`. A missing id returns `deleted: false` without asking. E2E stubs the dialog through `app.evaluate`; there is no production bypass. Rationale: the renderer is untrusted (rule 7), so it may ask but not decide.
+- **Startup redaction.** `registerAll()` runs at startup, fire-and-forget; failures are logged, not fatal.
+- **`PRAGMA secure_delete = ON` + `wal_checkpoint(TRUNCATE)` after delete.** Integration test: the deleted ciphertext appears in no file. Backups made before migrations still keep old ciphertext (disclosed, SECURITY §7.11).
+- **Read-only health check.** An existing DB is opened read-only for `quick_check` first, so a damaged file is never written (no WAL recovery, no journal). Read-write open re-checks only if the read-only open failed. Test: file bytes unchanged, no `-wal`/`-journal`.
+- **`.git` writes refused** in `fs-policy.ts`; reads allowed.
+- **PTY redaction hold-back** (`HOLD_MS = 30`) joins secrets split across chunks.
+- **Kill re-sweep** (`SWEEP_ROUNDS = 3`) by stale ParentProcessId catches detached children.
+- **New tests:** Windows 8.3 short-name refusal (ran, not skipped); e2e #10 focus ring (computed outline ≥1px — 2px snaps to 1.6px at 125% scaling); e2e #11 a second window with the same origin and preload gets `FORBIDDEN_ORIGIN` at runtime.
+- **Still deferred:** node-pty in a packaged build, fuses and installer (Phase 10); Linux safeStorage (no Linux machine). Still disclosed: dev CSP, bundle size, inline styles, save-by-rename ACL reset.
