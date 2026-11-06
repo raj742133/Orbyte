@@ -6,3 +6,5 @@ release/
 .claude/context/
 *.sqlite
 *.sqlite-*
+test-results/
+playwright-report/

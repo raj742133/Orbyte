@@ -1,0 +1,155 @@
+// TESTING.md Phase 1 E2E: the real built app under Electron (rows 1, 2, 4, 5, 7, 8, 9).
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+
+const PLAINTEXT = 'sk-e2e-test-value-not-a-real-key-0123456789';
+
+async function launch(userData: string): Promise<{ app: ElectronApplication; page: Page }> {
+  const env = { ...process.env, ORBYTE_USER_DATA_DIR: userData } as Record<string, string>;
+  delete env['ELECTRON_RENDERER_URL'];
+  delete env['ELECTRON_RUN_AS_NODE'];
+  const app = await electron.launch({ args: ['.'], env });
+  const page = await app.firstWindow();
+  await page.waitForSelector('.workbench');
+  return { app, page };
+}
+
+let userData: string;
+let app: ElectronApplication;
+let page: Page;
+
+test.beforeEach(async () => {
+  userData = mkdtempSync(join(tmpdir(), 'orbyte-e2e-'));
+  ({ app, page } = await launch(userData));
+});
+test.afterEach(async () => {
+  await app?.close();
+});
+
+test('#1 launches the shell from app://orbyte with all regions', async () => {
+  await expect(page).toHaveTitle('Orbyte');
+  expect(page.url()).toBe('app://orbyte/index.html');
+  for (const name of ['Explorer', 'Assistant', 'Terminal', 'Preview']) await expect(page.getByRole('region', { name })).toBeVisible();
+  await expect(page.getByRole('main', { name: 'Editor' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText(/v\d+\.\d+\.\d+/);
+  await expect(page.getByLabel('Status')).toContainText(/Started in \d+ ms/);
+});
+
+test('#2 renderer is isolated: no Node, no require, frozen minimal bridge', async () => {
+  const probe = await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const orbyte = w['orbyte'] as Record<string, Record<string, unknown>>;
+    return {
+      require: typeof w['require'],
+      process: typeof w['process'],
+      module: typeof w['module'],
+      buffer: typeof w['Buffer'],
+      keys: Object.keys(orbyte).sort(),
+      settingsKeys: Object.keys(orbyte['settings']!).sort(),
+      frozen: Object.isFrozen(orbyte) && Object.isFrozen(orbyte['settings']),
+      ipc: typeof (orbyte as Record<string, unknown>)['ipcRenderer'],
+    };
+  });
+  expect(probe).toEqual({
+    require: 'undefined',
+    process: 'undefined',
+    module: 'undefined',
+    buffer: 'undefined',
+    keys: ['app', 'secrets', 'settings'],
+    settingsKeys: ['get', 'update'],
+    frozen: true,
+    ipc: 'undefined',
+  });
+  const prefs = await app.evaluate(({ BrowserWindow }) => {
+    // Runtime API missing from Electron's .d.ts; returns the effective webPreferences.
+    type WP = { contextIsolation: boolean; sandbox: boolean; nodeIntegration: boolean; webSecurity: boolean };
+    const wc = BrowserWindow.getAllWindows()[0]!.webContents as unknown as { getLastWebPreferences(): WP };
+    const wp = wc.getLastWebPreferences();
+    return { ci: wp.contextIsolation, sandbox: wp.sandbox, ni: wp.nodeIntegration, ws: wp.webSecurity };
+  });
+  expect(prefs).toEqual({ ci: true, sandbox: true, ni: false, ws: true });
+});
+
+test('#4 window.open is denied and foreign navigation is blocked', async () => {
+  expect(await page.evaluate(() => window.open('https://example.com') === null)).toBe(true);
+  expect(app.windows()).toHaveLength(1);
+
+  // Ask from the main side: Playwright's page API waits forever for a navigation that main blocks.
+  const after = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0]!.webContents;
+    await wc.executeJavaScript("location.href = 'https://example.com/'; 0");
+    await new Promise((r) => setTimeout(r, 500));
+    return { url: wc.getURL(), shell: await wc.executeJavaScript("!!document.querySelector('.workbench')") };
+  });
+  expect(after).toEqual({ url: 'app://orbyte/index.html', shell: true });
+});
+
+test('#5 production CSP is enforced: inline script does not run', async () => {
+  const result = await page.evaluate(
+    () =>
+      new Promise<{ ran: boolean; violation: string | null }>((resolve) => {
+        let violation: string | null = null;
+        document.addEventListener('securitypolicyviolation', (e) => (violation = e.violatedDirective));
+        const s = document.createElement('script');
+        s.textContent = 'window.__inlineRan = true';
+        document.body.appendChild(s);
+        setTimeout(() => resolve({ ran: (window as unknown as Record<string, unknown>)['__inlineRan'] === true, violation }), 200);
+      }),
+  );
+  expect(result.ran).toBe(false);
+  expect(result.violation).toMatch(/script-src/);
+  expect(await page.evaluate(() => fetch('https://example.com').then(() => 'fetched', () => 'blocked'))).toBe('blocked');
+});
+
+test('#6 IPC rejects malformed input from the real renderer', async () => {
+  const res = await page.evaluate(() => (window as any).orbyte.settings.update({ theme: 'neon' }));
+  expect(res).toMatchObject({ ok: false, code: 'VALIDATION' });
+});
+
+test('#8 theme and accent persist across a restart', async () => {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('radio', { name: 'light' }).check();
+  await page.getByRole('radio', { name: 'teal' }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
+  await app.close();
+
+  ({ app, page } = await launch(userData));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-accent', 'teal');
+});
+
+test('#9 secrets round-trip through real safeStorage; plaintext never on disk or in the renderer list', async () => {
+  const status = await page.evaluate(() => (window as any).orbyte.secrets.status());
+  test.skip(!(status.ok && status.data.available), 'OS encryption unavailable on this machine');
+
+  const stored = await page.evaluate((v) => (window as any).orbyte.secrets.store({ label: 'E2E', providerId: 'test', value: v }), PLAINTEXT);
+  expect(stored).toMatchObject({ ok: true, data: { label: 'E2E', providerId: 'test' } });
+  const list = await page.evaluate(() => (window as any).orbyte.secrets.list());
+  expect(JSON.stringify(list)).not.toContain(PLAINTEXT);
+  expect(list.data).toHaveLength(1);
+  await app.close();
+
+  for (const f of readdirSync(userData, { recursive: true, withFileTypes: true })) {
+    if (!f.isFile()) continue;
+    expect(readFileSync(join(f.parentPath, f.name)).includes(Buffer.from(PLAINTEXT)), f.name).toBe(false);
+  }
+  ({ app, page } = await launch(userData));
+  const del = await page.evaluate((id) => (window as any).orbyte.secrets.delete({ id }), stored.data.id);
+  expect(del).toEqual({ ok: true, data: { deleted: true } });
+});
+
+test('#7 corrupt database starts in read-only safe mode and refuses writes', async () => {
+  await app.close();
+  const dir = mkdtempSync(join(tmpdir(), 'orbyte-e2e-corrupt-'));
+  writeFileSync(join(dir, 'orbyte.sqlite'), 'not a database '.repeat(500));
+  ({ app, page } = await launch(dir));
+  await expect(page.getByRole('status')).toContainText(/safe mode/i);
+  const res = await page.evaluate(() => (window as any).orbyte.settings.update({ theme: 'dark' }));
+  expect(res).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+  expect(JSON.stringify(await page.evaluate(() => (window as any).orbyte.app.getInfo()))).not.toContain(dir);
+});
