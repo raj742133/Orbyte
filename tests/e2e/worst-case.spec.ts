@@ -53,6 +53,7 @@ async function noHorizontalOverflow() {
   const over = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('.statusbar, .statusbar *, .settings, .settings *, .topbar, .topbar *')]
       .filter((el) => {
+        if (el.closest('.visually-hidden')) return false; // screen-reader text is clipped on purpose
         const cs = getComputedStyle(el);
         // Deliberate ellipsis is fine as long as a readable stub remains and the full text is on hover.
         if (el.scrollWidth <= el.clientWidth + 1 || cs.overflowX === 'auto') return false;

@@ -4,6 +4,14 @@ import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_TERMINAL_INPUT } from '../../shared/schemas/terminal';
 import type { OrbyteBridge } from '../../shared/ipc/api';
+import { Icon } from './icons';
+
+/** xterm colours from the theme tokens, so the terminal follows dark/light like the rest of the shell. */
+function xtermTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (n: string) => css.getPropertyValue(n).trim() || undefined;
+  return { background: v('--surface-0'), foreground: v('--text-primary'), cursor: v('--text-primary'), selectionBackground: v('--border-strong') };
+}
 
 type Status =
   | { kind: 'idle' }
@@ -25,7 +33,10 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
       cursorBlink: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || undefined,
       scrollback: 5000,
+      theme: xtermTheme(),
     });
+    const themeObserver = new MutationObserver(() => (t.options.theme = xtermTheme()));
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     const f = new FitAddon();
     t.loadAddon(f);
     t.open(host.current!);
@@ -59,6 +70,7 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
     ro.observe(host.current!);
 
     return () => {
+      themeObserver.disconnect();
       ro.disconnect();
       input.dispose();
       offData();
@@ -107,11 +119,13 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
               : 'No terminal running.'}
         </span>
         {status.kind === 'running' ? (
-          <button type="button" className="button" onClick={() => void kill()}>
+          <button type="button" className="button ghost" onClick={() => void kill()}>
+            <Icon name="square" />
             Kill terminal
           </button>
         ) : (
-          <button type="button" className="button" onClick={() => void start()}>
+          <button type="button" className="button ghost" onClick={() => void start()}>
+            <Icon name="plus" />
             New terminal
           </button>
         )}

@@ -39,10 +39,13 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
 
   return (
     <section ref={panelRef} id={SETTINGS_PANEL_ID} className="settings" role="dialog" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
+      <header className="settings-head">
+        <h2 id="settings-title">Settings</h2>
+        <p>Appearance</p>
+      </header>
       <fieldset>
         <legend>Theme</legend>
-        <div className="options">
+        <div className="options segmented">
           {THEMES.map((t) => (
             <label key={t} className="option">
               <input type="radio" name="theme" value={t} checked={settings.theme === t} onChange={() => void update({ theme: t })} />
@@ -53,11 +56,13 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
       </fieldset>
       <fieldset>
         <legend>Accent</legend>
-        <div className="options">
+        <div className="options swatches">
           {ACCENTS.map((a) => (
             <label key={a} className="option">
               <input type="radio" name="accent" value={a} checked={settings.accent === a} onChange={() => void update({ accent: a })} />
-              <span data-swatch={a}>{a}</span>
+              <span data-swatch={a} title={a}>
+                <span className="visually-hidden">{a}</span>
+              </span>
             </label>
           ))}
         </div>
@@ -67,7 +72,7 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           {error}
         </p>
       )}
-      <button type="button" className="button" onClick={onClose}>
+      <button type="button" className="button ghost settings-close" onClick={onClose}>
         Close
       </button>
     </section>
