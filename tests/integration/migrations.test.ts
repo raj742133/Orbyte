@@ -112,7 +112,7 @@ describe('openDatabase', () => {
     const dir = tmp();
     close(open(dir));
     for (let v = 2; v <= MAX_BACKUPS + 3; v++) {
-      const ms = Array.from({ length: v - 1 }, (_, i) => ({ version: i + 2, name: `m${i + 2}`, sql: `CREATE TABLE t${i + 2} (id INTEGER) STRICT;` }));
+      const ms = Array.from({ length: v - 1 }, (_, i) => ({ version: LATEST + i + 1, name: `m${i + 1}`, sql: `CREATE TABLE t${i + 1} (id INTEGER) STRICT;` }));
       close(open(dir, [...MIGRATIONS, ...ms], undefined, () => 1_000 + v));
     }
     expect(readdirSync(join(dir, 'backups')).filter((f) => f.endsWith('.bak'))).toHaveLength(MAX_BACKUPS);

@@ -1,5 +1,5 @@
 // Process execution and cleanup (SECURITY R5, R6, P2-6). shell:false, absolute executables, timeouts, output caps.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
 
@@ -51,6 +51,90 @@ export function run(file: string, args: readonly string[], opts: RunOptions = {}
       },
     );
     child.stdin?.end();
+  });
+}
+
+export interface StreamOptions {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  /** Total stdout cap; exceeding it kills the process and sets `truncated`. */
+  maxBytes?: number;
+  /** Called once per complete stdout line. Must not throw. */
+  onLine: (line: string) => void;
+}
+export interface StreamResult {
+  code: number | null;
+  timedOut: boolean;
+  cancelled: boolean;
+  truncated: boolean;
+  /** Last 4 KB of stderr, for error messages only. Callers must redact before showing or storing it. */
+  stderrTail: string;
+}
+
+/** Spawn an absolute executable (shell:false), stream stdout by line, and kill the whole tree on abort or timeout. */
+export function spawnStream(file: string, args: readonly string[], opts: StreamOptions): Promise<StreamResult> {
+  if (!isAbsolute(file)) return Promise.reject(new Error('spawnStream(): executable must be an absolute path'));
+  return new Promise((resolve, reject) => {
+    const result = (o: Partial<StreamResult>): StreamResult => ({ code: null, timedOut: false, cancelled: false, truncated: false, stderrTail: '', ...o });
+    if (opts.signal?.aborted) return resolve(result({ cancelled: true }));
+    const child = spawn(file, args, { cwd: opts.cwd, env: opts.env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const max = opts.maxBytes ?? 10 * 1024 * 1024;
+    let timedOut = false;
+    let cancelled = false;
+    let truncated = false;
+    let bytes = 0;
+    let pending = '';
+    let tail = '';
+    const stop = () => {
+      if (child.pid) void killTree(child.pid).catch(() => undefined);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, opts.timeoutMs);
+    const onAbort = () => {
+      cancelled = true;
+      stop();
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > max) {
+        if (!truncated) {
+          truncated = true;
+          child.stdout.destroy(); // stop reading at once; a child that keeps writing gets EPIPE
+          stop();
+        }
+        return;
+      }
+      pending += chunk;
+      let i: number;
+      while ((i = pending.indexOf('\n')) >= 0) {
+        const line = pending.slice(0, i).replace(/\r$/, '');
+        pending = pending.slice(i + 1);
+        if (line) opts.onLine(line);
+      }
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (c: string) => {
+      tail = (tail + c).slice(-4096);
+    });
+    child.once('error', (e) => {
+      cleanup();
+      reject(e);
+    });
+    child.once('close', (code) => {
+      cleanup();
+      if (pending.trim() && !truncated) opts.onLine(pending.trim());
+      resolve(result({ code, timedOut, cancelled, truncated, stderrTail: tail }));
+    });
   });
 }
 

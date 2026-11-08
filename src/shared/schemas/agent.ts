@@ -1,0 +1,65 @@
+// Phase 4 contracts: Flight Recorder events, patch artifacts, approvals, and the untrusted model turn.
+import { z } from 'zod';
+import { AgentEvent, TaskRun, TaskStatus } from './domain';
+
+export const EVENT_SCHEMA_VERSION = 1 as const;
+
+export const EventType = z.enum([
+  'task.created',
+  'task.status',
+  'task.interrupted',
+  'model.response',
+  'patch.prepared',
+  'patch.rejected-by-engine',
+  'approval.requested',
+  'approval.granted',
+  'approval.rejected',
+  'patch.applied',
+  'patch.failed',
+  'patch.expired',
+  'provider.run',
+  'error',
+]);
+export type EventType = z.infer<typeof EventType>;
+
+export const PatchArtifactState = z.enum(['pending', 'approved', 'rejected', 'applied', 'failed', 'expired']);
+
+export const PatchArtifact = z
+  .object({
+    id: z.string().min(1),
+    taskId: z.string().min(1),
+    path: z.string().min(1),
+    baseHash: z.string().nullable(),
+    newHash: z.string(),
+    /** Redacted before persistence; for review/audit only, never re-applied. */
+    diff: z.string(),
+    state: PatchArtifactState,
+    createdAt: z.number(),
+    updatedAt: z.number(),
+  })
+  .strict();
+export type PatchArtifact = z.infer<typeof PatchArtifact>;
+
+/** Untrusted model output, validated before anything acts on it. */
+const MAX = 1024 * 1024;
+export const PatchOpInput = z
+  .object({ path: z.string().min(1).max(1024), search: z.string().max(MAX), replace: z.string().max(MAX) })
+  .strict();
+export const ModelTurn = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('patch'), message: z.string().max(10_000), ops: z.array(PatchOpInput).min(1).max(20) }).strict(),
+  z.object({ type: z.literal('final'), message: z.string().max(10_000) }).strict(),
+]);
+export type ModelTurn = z.infer<typeof ModelTurn>;
+
+export const TaskIdRequest = z.object({ taskId: z.string().uuid() }).strict();
+/** Starts a task with a stored provider. The renderer names the provider by id only; never a command or path. */
+export const TaskRunRequest = z.object({ providerId: z.string().uuid(), prompt: z.string().trim().min(1).max(8000) }).strict();
+export const TaskCancelResult = z.object({ cancelled: z.boolean() }).strict();
+export const ApprovalDecisionRequest = z
+  .object({ taskId: z.string().uuid(), patchId: z.string().uuid(), decision: z.enum(['approve', 'reject']) })
+  .strict();
+export const TaskExport = z
+  .object({ schemaVersion: z.literal(EVENT_SCHEMA_VERSION), task: TaskRun, events: z.array(AgentEvent), artifacts: z.array(PatchArtifact) })
+  .strict();
+
+export { AgentEvent, TaskRun, TaskStatus };

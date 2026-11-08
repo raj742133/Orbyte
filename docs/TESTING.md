@@ -59,5 +59,34 @@ Derived from blueprint §16–§17. Each phase runs its own tests plus regressio
 3. **Registry and IPC** (`tests/integration/providers.test.ts`, real `node:sqlite`): defaults all `unknown`, secret reference must exist, corrupt capabilities fall back to `unknown`, safe mode, handler routing.
 4. **Not covered (no live approval):** real `@gradio/client`, real error shapes, ZeroGPU quota behaviour.
 
+## Phase 4 gate tests (offline, scripted model)
+1. **No disk change before approval** (`tests/integration/patch-engine.test.ts`, `agent-runtime.test.ts`): `prepare` writes nothing; the file changes only after `approvals:decide` approve; reject and cancel leave it untouched; a decision for the wrong task is refused.
+2. **Stale patch blocked:** a user edit after `prepare` makes apply fail with `CONFLICT`, the task ends `failed`, and the user's bytes survive. Traversal and invalid model output (extra keys) are rejected before any staging.
+3. **Redaction** (`tests/integration/recorder.test.ts`): secret-named keys and registered values never reach the SQLite file; payloads over 64 KB are truncated.
+4. **Recovery:** after a restart, open tasks become `failed` with `task.interrupted` and pending/approved patches become `expired`; running it twice changes nothing. Events are append-only (triggers refuse UPDATE/DELETE). Export matches `TaskExport`.
+5. **IPC** (`tests/unit/ipc-router.test.ts`): `approvals:decide` rejects non-UUID ids, unknown decisions and extra keys, and is blocked in safe mode.
+6. **Task delete** (`recorder.test.ts`): `deleteTask` refuses open tasks, removes a finished task with its events and patches, leaves other tasks alone, closes the purge gate, and ad hoc `DELETE FROM events` is still refused.
+7. **Assistant panel** (`tests/e2e/shell.spec.ts` #1): renders the empty approvals and history states from the real bridge.
+8. **Not covered:** a real model, `agent:start`; the approval and history UI with real data (no way to create a task from the app yet).
+
+## Phase 4 provider slice: Antigravity CLI adapter (offline, fake CLI)
+`tests/integration/agent-cli.test.ts` runs a fake `agy` (a Node script) through the real `spawnStream`:
+1. **Schema:** login needs `loginTermsAcknowledged`; exe paths, flag-like models, extra keys and bad JSON are refused; api-key mode needs a secret ref.
+2. **Env per mode:** ambient keys and `ORBYTE_*` never reach the child; api-key passes only the stored key; adc sets `AGY_ADC_AUTH`.
+3. **argv:** `-p … --output-format stream-json [--model]`, never `--dangerously-skip-permissions`, `--mode` or `--sandbox`; the second turn of a task passes `--conversation <id>`.
+4. **Errors:** missing CLI, missing key (no spawn), auth failure with a sign-in hint and the key redacted, an `ERROR` result with exit 0, oversized prompt.
+5. **Process control:** cancel, timeout and output over the cap each kill the process and resolve.
+6. **Not covered:** the real `agy` CLI, real Google auth or quota, ACP.
+
+## Phase 4 wiring: tasks from the Assistant panel (offline, fake CLI)
+`tests/integration/task-runner.test.ts` drives `createTaskRunner` + `modelClientFor` with a fake `agy`, a real workspace and a real SQLite recorder. It checks:
+1. A run completes and records `provider.run` (mode, status, conversation id).
+2. A second start while one is running fails with `BUSY`. Cancel kills the CLI and marks the task `cancelled`, and `cancelAll` waits for runs to finish.
+3. A missing workspace, a disabled provider, a non-CLI kind and an invalid stored target each fail with no task created.
+
+`tests/unit/ipc-router.test.ts`: `tasks:run` rejects a blank or oversized prompt, a non-uuid provider id and extra keys. Safe mode blocks it, and `tasks:cancel` still works in safe mode.
+E2E #1: on a fresh profile the Connect form shows, and Connect stays disabled until the terms box is ticked. Nothing is submitted.
+**Not covered:** the real `agy`, and approving a real patch by hand.
+
 ## Commands (defined in Phase 1)
 `npm run typecheck` · `npm test` (unit, integration, security) · `npm run test:e2e` · `npm run build`

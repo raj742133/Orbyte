@@ -22,6 +22,7 @@ import {
   TerminalWriteRequest,
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
+import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest } from '../schemas/agent';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -64,6 +65,23 @@ export const CONTRACT = {
     permission: 'write',
   },
   'providers:route': { request: RouteRequest, response: RouteDecision, permission: 'read' },
+  // Flight Recorder reads are allowed in safe mode (they fail with SAFE_MODE when there is no DB at all).
+  'tasks:list': { request: NoArgs, response: z.array(TaskRun), permission: 'read' },
+  'tasks:events': { request: TaskIdRequest, response: z.array(AgentEvent), permission: 'read' },
+  'tasks:export': { request: TaskIdRequest, response: TaskExport, permission: 'read' },
+  // Deleting history is a write: blocked in safe mode, refused for open tasks.
+  'tasks:delete': { request: TaskIdRequest, response: z.object({ deleted: z.boolean() }).strict(), permission: 'write' },
+  // Running a task spawns a provider process and can stage patches, so it is a write (blocked in safe mode).
+  'tasks:run': { request: TaskRunRequest, response: TaskRun, permission: 'write' },
+  // Stopping only ever reduces activity, so it stays available.
+  'tasks:cancel': { request: TaskIdRequest, response: TaskCancelResult, permission: 'read' },
+  'approvals:pending': {
+    request: NoArgs,
+    response: z.array(z.object({ taskId: z.string(), patch: PatchArtifact }).strict()),
+    permission: 'read',
+  },
+  // A decision lets a staged patch reach disk, so it is a write.
+  'approvals:decide': { request: ApprovalDecisionRequest, response: z.null(), permission: 'write' },
 } as const satisfies Record<Channel, { request: z.ZodType; response: z.ZodType; permission: Permission }>;
 
 export type Contract = typeof CONTRACT;

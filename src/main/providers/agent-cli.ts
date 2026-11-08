@@ -1,0 +1,192 @@
+// Antigravity CLI (`agy`) adapter (Phase 4 provider slice). Implements ModelClient by running `agy -p` with
+// `--output-format stream-json`, which the CLI docs describe as NDJSON events init / step_update / result.
+//
+// Boundaries:
+//  - Orbyte never reads, copies or stores the CLI's login. In `login` mode the CLI uses its own cached sign-in; in
+//    `api-key` mode the key comes from the secret store and goes into the child's environment only.
+//  - The CLI's own tool use stays denied: this adapter never passes --mode, --sandbox or --dangerously-skip-permissions,
+//    and the docs say headless tools that need approval are soft-denied. File changes come back as a patch proposal
+//    and go through Orbyte's ApprovalBroker like any other model output.
+//  - All CLI output is untrusted. The runtime validates it with ModelTurn before anything acts on it.
+// Unverified against a real `agy` (not installed when this was written): the stream-json field names beyond what the
+// docs list, the exact success status string, and the effect of killing the process on a stored conversation.
+import { AppError } from '../errors';
+import { spawnStream, which } from '../process';
+import type { ModelClient } from '../agent/runtime';
+import type { AgentCliTarget } from '../../shared/schemas/providers';
+
+export interface RunReport {
+  taskId: string | undefined;
+  mode: AgentCliTarget['mode'];
+  model: string | null;
+  conversationId: string | null;
+  status: 'ok' | 'failed' | 'cancelled' | 'timeout';
+  durationMs: number;
+  events: number;
+}
+
+export interface AgentCliDeps {
+  target: AgentCliTarget;
+  /** Reads the stored key on demand (main process only). Required for api-key mode. */
+  apiKey?: () => string | undefined;
+  /** Where to find the CLI. Defaults to `agy` on PATH. Tests inject a fake. */
+  resolve?: () => { file: string; prefixArgs: string[] } | null;
+  cwd?: string;
+  baseEnv?: NodeJS.ProcessEnv;
+  now?: () => number;
+  onRun?: (r: RunReport) => void;
+}
+
+const MAX_PROMPT_CHARS = 24_000; // keeps the command line well under the Windows limit
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
+const FAIL_STATUS = /^(ERROR|FAIL|CANCEL|INTERRUPT)/i;
+
+const ENVELOPE = [
+  'You are a coding assistant controlled by Orbyte IDE. Do not edit files or run commands yourself.',
+  'Reply with exactly one JSON object and nothing else.',
+  'To answer or explain: {"type":"final","message":"..."}',
+  'To propose file changes: {"type":"patch","message":"...","ops":[{"path":"relative/path","search":"exact existing text","replace":"new text"}]}',
+  'Use at most 20 ops. "search" must match the current file text exactly. Never use absolute paths or "..".',
+].join('\n');
+
+/** Environment for the child: the app's own variables and any ambient credential switches are removed first. */
+function childEnv(base: NodeJS.ProcessEnv, mode: AgentCliTarget['mode'], key: string | undefined): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (v === undefined) continue;
+    if (/^(ELECTRON_|ORBYTE_|VITE_)/i.test(k) || k === 'NODE_OPTIONS') continue;
+    if (k === 'GEMINI_API_KEY' || k === 'GOOGLE_API_KEY' || k === 'AGY_ADC_AUTH') continue; // mode decides these, not the ambient shell
+    out[k] = v;
+  }
+  if (mode === 'api-key' && key) out['GEMINI_API_KEY'] = key;
+  if (mode === 'adc') out['AGY_ADC_AUTH'] = 'true';
+  return out;
+}
+
+/** The model is asked for JSON only; tolerate a fenced or chatty reply, and treat plain text as a final answer. */
+export function extractTurn(text: string): unknown {
+  const trimmed = text.trim();
+  const unfenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)?.[1] ?? trimmed;
+  const tryParse = (s: string): unknown => {
+    try {
+      return JSON.parse(s);
+    } catch {
+      return undefined;
+    }
+  };
+  const whole = tryParse(unfenced);
+  if (whole && typeof whole === 'object') return whole;
+  const a = unfenced.indexOf('{');
+  const b = unfenced.lastIndexOf('}');
+  if (a >= 0 && b > a) {
+    const part = tryParse(unfenced.slice(a, b + 1));
+    if (part && typeof part === 'object') return part;
+  }
+  return { type: 'final', message: trimmed.slice(0, 10_000) };
+}
+
+export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
+  const { target } = deps;
+  const now = deps.now ?? Date.now;
+  const resolve =
+    deps.resolve ??
+    (() => {
+      const file = which('agy');
+      return file ? { file, prefixArgs: [] } : null;
+    });
+  /** Per task: the CLI's conversation id and how much history it has already seen. */
+  const sessions = new Map<string, { conversationId: string; sent: number }>();
+
+  return {
+    async next({ taskId, prompt, history, signal }) {
+      if (signal.aborted) return { type: 'final', message: 'Cancelled' };
+      const cli = resolve();
+      if (!cli) throw new AppError('PROVIDER_FAILED', 'The Antigravity CLI (agy) was not found on PATH. Install it and sign in first.');
+      const key = deps.apiKey?.();
+      if (target.mode === 'api-key' && !key) throw new AppError('PROVIDER_FAILED', 'No API key is stored for this provider.');
+
+      const session = taskId ? sessions.get(taskId) : undefined;
+      const text = session
+        ? `Continue the task. New information:\n${history.slice(session.sent).join('\n\n') || '(none)'}\n\nReply with the same JSON format.`
+        : `${ENVELOPE}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
+      if (text.length > MAX_PROMPT_CHARS) throw new AppError('TOO_LARGE', 'The prompt is too large for the CLI');
+
+      const args = [
+        ...cli.prefixArgs,
+        '-p',
+        text,
+        '--output-format',
+        'stream-json',
+        ...(target.model ? ['--model', target.model] : []),
+        ...(session ? ['--conversation', session.conversationId] : []),
+      ];
+
+      let conversationId: string | null = session?.conversationId ?? null;
+      let response: string | null = null;
+      let failure: string | null = null;
+      let events = 0;
+      const started = now();
+      const onLine = (line: string) => {
+        let ev: unknown;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          return; // non-JSON diagnostics on stdout are ignored
+        }
+        if (!ev || typeof ev !== 'object') return;
+        events++;
+        const o = ev as Record<string, unknown>;
+        const cid = o['conversation_id'];
+        if (typeof cid === 'string' && SAFE_ID.test(cid)) conversationId = cid;
+        if (o['event'] === 'result' || o['type'] === 'result') {
+          const status = typeof o['status'] === 'string' ? o['status'] : '';
+          if (o['error'] || FAIL_STATUS.test(status)) failure = status || 'ERROR';
+          else if (typeof o['response'] === 'string') response = o['response'];
+        }
+      };
+
+      const report = (status: RunReport['status']) =>
+        deps.onRun?.({ taskId, mode: target.mode, model: target.model ?? null, conversationId, status, durationMs: now() - started, events });
+      const scrub = (s: string) => (key ? s.split(key).join('[redacted]') : s).replace(/\s+/g, ' ').slice(0, 300);
+
+      let res;
+      try {
+        res = await spawnStream(cli.file, args, {
+          cwd: deps.cwd,
+          env: childEnv(deps.baseEnv ?? process.env, target.mode, key),
+          timeoutMs: target.timeoutMs,
+          signal,
+          onLine,
+        });
+      } catch (e) {
+        report('failed');
+        throw new AppError('PROVIDER_FAILED', `The Antigravity CLI could not be started: ${scrub(e instanceof Error ? e.message : String(e))}`);
+      }
+
+      if (res.cancelled) {
+        report('cancelled');
+        return { type: 'final', message: 'Cancelled' };
+      }
+      if (res.timedOut) {
+        report('timeout');
+        throw new AppError('PROVIDER_FAILED', `The Antigravity CLI timed out after ${Math.round(target.timeoutMs / 1000)}s`);
+      }
+      if (res.truncated) {
+        report('failed');
+        throw new AppError('PROVIDER_FAILED', 'The Antigravity CLI produced too much output');
+      }
+      if (failure !== null || res.code !== 0 || response === null) {
+        report('failed');
+        const err = scrub(res.stderrTail);
+        const hint = /authentication required|not (logged|signed) in|sign in/i.test(res.stderrTail)
+          ? ' It is not signed in: run `agy` once in a terminal and sign in.'
+          : '';
+        throw new AppError('PROVIDER_FAILED', `The Antigravity CLI did not return a result (exit ${res.code ?? 'none'}${failure ? `, status ${failure}` : ''}).${hint}${err ? ` ${err}` : ''}`);
+      }
+
+      if (taskId && conversationId) sessions.set(taskId, { conversationId, sent: history.length });
+      report('ok');
+      return extractTurn(response);
+    },
+  };
+}
