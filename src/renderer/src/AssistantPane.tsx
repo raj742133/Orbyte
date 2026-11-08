@@ -1,14 +1,17 @@
-// Assistant panel (Phase 4): start/cancel a task, pending patch approvals, and Flight Recorder history.
-// Everything shown here (paths, diffs, summaries) came from a model or the workspace: it is rendered as
-// text only. Approve/Reject/Delete go through the validated IPC contract; main decides what happens.
-import { useCallback, useEffect, useState } from 'react';
+// Assistant (Phase 4), laid out as the "AI Assistant" mockup: a chat column (one chat = one task) and a
+// Context column (current file, project, the fixed tool policy, approvals and chat history).
+// Everything shown here (prompts, paths, diffs, messages) is rendered as text only. Approve/Reject/Delete go
+// through the validated IPC contract; main decides what happens.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
 import type { Provider } from '../../shared/schemas/providers';
+import { Icon, type IconName } from './icons';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'>;
 type Pending = { taskId: string; patch: PatchArtifact };
-type Detail = { events: AgentEvent[]; artifacts: PatchArtifact[] };
+type Detail = { taskId: string; events: AgentEvent[]; artifacts: PatchArtifact[] };
+export type AssistantContext = { file?: string | null; project?: string | null };
 
 const POLL_MS = 2000;
 const OPEN: readonly TaskRun['status'][] = ['queued', 'running', 'awaiting-approval'];
@@ -20,12 +23,29 @@ const PATCH_STATE: Record<PatchArtifact['state'], string> = {
   expired: 'Expired: not applied. The task stopped or the app restarted before approval; run the task again.',
   failed: 'Not applied: the file changed after the patch was prepared, or the write failed',
 };
+// What the agent may do. This mirrors the main-process policy; it is shown, not chosen here.
+const TOOLS: { name: string; icon: IconName; on: boolean; note: string }[] = [
+  { name: 'Read files', icon: 'file', on: true, note: 'Inside the open folder' },
+  { name: 'Edit files', icon: 'pencil', on: true, note: 'Only after you approve each patch' },
+  { name: 'Run command', icon: 'terminal', on: false, note: 'Not available to the agent' },
+  { name: 'Use browser', icon: 'globe', on: false, note: 'Not available to the agent' },
+  { name: 'Run tests', icon: 'flask', on: false, note: 'Not available to the agent' },
+];
 
 const short = (id: string) => id.slice(0, 8);
 const when = (ms: number) => new Date(ms).toLocaleString();
+const payload = (e: AgentEvent): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(e.redactedPayloadJson);
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** Adds an Antigravity CLI provider. Only the mode and model are chosen here; the command is always `agy`. */
-function ConnectCli({ api, onAdded }: { api: Api; onAdded: (p: Provider) => void }) {
+function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void }) {
   const [mode, setMode] = useState<'login' | 'adc'>('login');
   const [model, setModel] = useState('');
   const [ack, setAck] = useState(false);
@@ -48,6 +68,9 @@ function ConnectCli({ api, onAdded }: { api: Api; onAdded: (p: Provider) => void
         void add();
       }}
     >
+      <p className="connect-title">
+        <Icon name="bot" /> Connect Antigravity CLI
+      </p>
       <p className="muted small">Runs use the agy CLI installed on this computer and its own sign-in. Orbyte never reads that sign-in.</p>
       <label className="field">
         <span>Sign-in</span>
@@ -71,26 +94,117 @@ function ConnectCli({ api, onAdded }: { api: Api; onAdded: (p: Provider) => void
           {error}
         </p>
       )}
-      <button type="submit" className="button" disabled={busy || (mode === 'login' && !ack)}>
-        Connect
-      </button>
+      <div className="row-actions">
+        <button type="submit" className="button primary" disabled={busy || (mode === 'login' && !ack)}>
+          Connect
+        </button>
+        {onCancel && (
+          <button type="button" className="button ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
   );
 }
 
-function DiffView({ diff, label }: { diff: string; label: string }) {
+/** A diff as a line-numbered code block, like the mockup's code card. */
+function CodeBlock({ diff, label }: { diff: string; label: string }) {
+  // File headers are dropped (the card already names the file); hunk headers become a separator and set the
+  // new-file line numbers. Removed lines have no new-file number. The +/- marker stays so colour is not the only cue.
+  let n = 1;
+  const rows: { kind?: 'add' | 'del' | 'hunk'; num: string; text: string }[] = [];
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) continue;
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
+    if (hunk) {
+      n = Number(hunk[1]);
+      if (rows.length) rows.push({ kind: 'hunk', num: '', text: '⋯' });
+      continue;
+    }
+    if (line.startsWith('-')) rows.push({ kind: 'del', num: '', text: line });
+    else rows.push({ kind: line.startsWith('+') ? 'add' : undefined, num: String(n++), text: line });
+  }
+  if (rows.length && rows[rows.length - 1]!.text === '') rows.pop();
   return (
-    <pre className="diff" aria-label={label} tabIndex={0}>
-      {diff.split('\n').map((line, i) => (
-        <span key={i} className={line.startsWith('+') && !line.startsWith('+++') ? 'add' : line.startsWith('-') && !line.startsWith('---') ? 'del' : undefined}>
-          {line || ' '}
+    <pre className="code" aria-label={label} tabIndex={0}>
+      {rows.map((r, i) => (
+        <span key={i} className="code-line" data-kind={r.kind}>
+          <span className="code-num" aria-hidden="true">
+            {r.num}
+          </span>
+          <span className="code-text">{r.text || ' '}</span>
         </span>
       ))}
     </pre>
   );
 }
 
-export function AssistantPane({ api }: { api: Api }) {
+const STATUS_LABEL: Record<string, string> = {
+  queued: 'Queued',
+  running: 'Working',
+  'awaiting-approval': 'Waiting for approval',
+  completed: 'Done',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="button ghost"
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1200);
+          },
+          () => undefined,
+        );
+      }}
+    >
+      <Icon name={done ? 'check' : 'copy'} />
+      {done ? 'Copied' : 'Copy'}
+    </button>
+  );
+}
+
+function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject') => void }) {
+  return (
+    <div className="msg-card" data-state={patch.state}>
+      <div className="msg-card-head">
+        <Icon name="fileCode" />
+        <span className="msg-card-path" title={patch.path}>
+          {patch.path}
+        </span>
+        <span className="chip" data-state={patch.state}>
+          {pending ? (patch.baseHash ? 'Edit' : 'New file') : PATCH_STATE[patch.state]}
+        </span>
+      </div>
+      <CodeBlock diff={patch.diff} label={`Proposed change to ${patch.path}`} />
+      <div className="msg-card-actions">
+        {pending && (
+          <>
+            <button type="button" className="button" disabled={busy} onClick={() => onDecide('approve')} title="Writes this file only if it has not changed since the patch was prepared. Runs nothing.">
+              <Icon name="check" />
+              Approve and write
+            </button>
+            <button type="button" className="button ghost" disabled={busy} onClick={() => onDecide('reject')}>
+              <Icon name="x" />
+              Reject
+            </button>
+          </>
+        )}
+        <CopyButton text={patch.diff} />
+      </div>
+    </div>
+  );
+}
+
+export function AssistantPane({ api, context = {} }: { api: Api; context?: AssistantContext }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [tasks, setTasks] = useState<TaskRun[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -98,6 +212,11 @@ export function AssistantPane({ api }: { api: Api }) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [providerId, setProviderId] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const chatRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
     const [p, t] = await Promise.all([api.approvals.pending(), api.tasks.list()]);
@@ -107,11 +226,6 @@ export function AssistantPane({ api }: { api: Api }) {
     setError(failed && !failed.ok ? failed.message : null);
   }, [api]);
 
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [providerId, setProviderId] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [connecting, setConnecting] = useState(false);
-
   const loadProviders = useCallback(async () => {
     const r = await api.providers.list();
     if (!r.ok) return;
@@ -120,12 +234,46 @@ export function AssistantPane({ api }: { api: Api }) {
     setProviderId((cur) => (runnable.some((p) => p.id === cur) ? cur : (runnable[0]?.id ?? '')));
   }, [api]);
 
+  const loadDetail = useCallback(
+    async (taskId: string) => {
+      const r = await api.tasks.export({ taskId });
+      if (r.ok) setDetail({ taskId, events: r.data.events, artifacts: r.data.artifacts });
+      else setError(r.message);
+    },
+    [api],
+  );
+
   useEffect(() => {
     void loadProviders();
   }, [loadProviders]);
 
+  useEffect(() => {
+    void refresh();
+    const id = setInterval(() => void refresh(), POLL_MS);
+    return () => clearInterval(id);
+  }, [refresh]);
+
   const active = tasks?.find((t) => OPEN.includes(t.status)) ?? null;
+  const openTask = tasks?.find((t) => t.id === open) ?? null;
   const selected = providers.find((p) => p.id === providerId) ?? null;
+
+  // Reload the open chat when it is first opened and on every poll while it is still running.
+  const openStatus = openTask?.status;
+  const pendingKey = pending.map((p) => p.patch.id).join();
+  useEffect(() => {
+    if (!open) return setDetail(null);
+    void loadDetail(open);
+  }, [open, openStatus, pendingKey, loadDetail]);
+  useEffect(() => {
+    if (!open || !openStatus || !OPEN.includes(openStatus)) return;
+    const id = setInterval(() => void loadDetail(open), POLL_MS);
+    return () => clearInterval(id);
+  }, [open, openStatus, loadDetail]);
+
+  useEffect(() => {
+    const el = chatRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [detail]);
 
   const runTask = async () => {
     setBusy(true);
@@ -144,26 +292,6 @@ export function AssistantPane({ api }: { api: Api }) {
     setError(r.ok ? null : r.message);
     await refresh();
   };
-
-  const loadDetail = useCallback(
-    async (taskId: string) => {
-      const r = await api.tasks.export({ taskId });
-      setDetail(r.ok ? { events: r.data.events, artifacts: r.data.artifacts } : null);
-      if (!r.ok) setError(r.message);
-    },
-    [api],
-  );
-
-  useEffect(() => {
-    void refresh();
-    const id = setInterval(() => void refresh(), POLL_MS);
-    return () => clearInterval(id);
-  }, [refresh]);
-
-  useEffect(() => {
-    setDetail(null);
-    if (open) void loadDetail(open);
-  }, [open, loadDetail]);
 
   const decide = async (item: Pending, decision: 'approve' | 'reject') => {
     setBusy(true);
@@ -185,174 +313,269 @@ export function AssistantPane({ api }: { api: Api }) {
     await refresh();
   };
 
+  const showConnect = providers.length === 0 || connecting;
+  const chat = detail && detail.taskId === open ? detail : null;
+  const created = chat?.events.find((e) => e.type === 'task.created');
+  const asked = created ? str(payload(created).prompt) : '';
+  const replies = chat ? chat.events.filter((e) => e.type === 'model.response').map((e) => str(payload(e).message)).filter(Boolean) : [];
+  const failures = chat ? chat.events.filter((e) => e.type === 'error' || e.type === 'patch.failed') : [];
+  const runs = chat ? chat.events.filter((e) => e.type === 'provider.run') : [];
+  const pendingIds = new Set(pending.map((p) => p.patch.id));
+
+  const providerSelect = (id: string) =>
+    providers.length > 0 && (
+      <label className="pill-select">
+        <span className="sr-only">Provider</span>
+        <Icon name="bot" />
+        <select id={id} value={providerId} onChange={(e) => setProviderId(e.target.value)}>
+          {providers.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        <Icon name="chevronDown" />
+      </label>
+    );
+
   return (
-    <div className="assistant">
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+    <div className="asst">
+      <div className="asst-main card">
+        <header className="asst-head">
+          <h3 className="asst-title">AI Assistant</h3>
+          <span className="asst-head-end">
+            {providerSelect('provider-head')}
+            <button type="button" className="icon-btn primary" aria-label="Add provider" title="Add provider" onClick={() => setConnecting(true)}>
+              <Icon name="plus" />
+            </button>
+          </span>
+        </header>
 
-      <section aria-labelledby="new-task-h">
-        <h3 id="new-task-h" className="assistant-h">
-          New task
-        </h3>
-        {providers.length === 0 || connecting ? (
-          <ConnectCli
-            api={api}
-            onAdded={(p) => {
-              setConnecting(false);
-              setProviderId(p.id);
-              void loadProviders();
-            }}
-          />
-        ) : (
-          <form
-            className="new-task"
-            aria-label="New task"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!active && prompt.trim()) void runTask();
-            }}
-          >
-            <label className="field">
-              <span>Provider</span>
-              <select value={providerId} onChange={(e) => setProviderId(e.target.value)}>
-                {providers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {selected?.quotaNotice && <p className="muted small">{selected.quotaNotice}</p>}
-            <label className="field">
-              <span>Task</span>
-              <textarea
-                value={prompt}
-                maxLength={8000}
-                rows={4}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Describe the change. Edits come back as patches for you to approve."
+        <div className="asst-chat" ref={chatRef} aria-live="polite">
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+
+          {showConnect && (
+            <div className="msg msg-assistant">
+              <span className="avatar" aria-hidden="true">
+                <Icon name="logo" />
+              </span>
+              <ConnectCli
+                api={api}
+                onCancel={providers.length > 0 ? () => setConnecting(false) : undefined}
+                onAdded={(p) => {
+                  setConnecting(false);
+                  setProviderId(p.id);
+                  void loadProviders();
+                }}
               />
-            </label>
-            <div className="approval-actions">
-              {active ? (
-                <button type="button" className="button" onClick={() => void cancelTask(active.id)}>
-                  Cancel task {short(active.id)}
-                </button>
-              ) : (
-                <button type="submit" className="button primary" disabled={busy || !prompt.trim() || !providerId}>
-                  Run
-                </button>
-              )}
-              <button type="button" className="button ghost" onClick={() => setConnecting(true)}>
-                Add provider
-              </button>
             </div>
-          </form>
-        )}
-      </section>
+          )}
 
-      <section aria-labelledby="approvals-h">
-        <h3 id="approvals-h" className="assistant-h">
-          Waiting for approval {pending.length > 0 && <span className="count">{pending.length}</span>}
-        </h3>
-        {pending.length === 0 ? (
-          <p className="muted">No patches waiting.</p>
-        ) : (
-          <ul className="approval-list">
-            {pending.map((item) => (
-              <li key={item.patch.id} className="approval">
-                <p className="approval-path" title={item.patch.path}>
-                  {item.patch.path}
-                </p>
-                <p className="muted small">
-                  Task {short(item.taskId)} · {item.patch.baseHash ? 'edits an existing file' : 'creates a new file'}
-                </p>
-                <DiffView diff={item.patch.diff} label={`Proposed change to ${item.patch.path}`} />
-                <p className="muted small">Approving writes this file only if it has not changed since the patch was prepared. It runs nothing.</p>
-                <div className="approval-actions">
-                  <button type="button" className="button primary" disabled={busy} onClick={() => void decide(item, 'approve')}>
-                    Approve and write
-                  </button>
-                  <button type="button" className="button" disabled={busy} onClick={() => void decide(item, 'reject')}>
-                    Reject
-                  </button>
+          {!open && !showConnect && (
+            <div className="asst-empty">
+              <span className="asst-empty-icon" aria-hidden="true">
+                <Icon name="logo" />
+              </span>
+              <p className="asst-empty-title">What should we build?</p>
+              <p className="muted">Describe a change below. Edits come back as patches you approve before anything is written.</p>
+            </div>
+          )}
+
+          {open && !chat && <p className="muted">Loading…</p>}
+
+          {chat && openTask && (
+            <>
+              <div className="msg msg-user">
+                <span className="avatar user" aria-hidden="true">
+                  <Icon name="user" />
+                </span>
+                <p className="bubble">{asked || <span className="muted">Prompt not recorded for this task.</span>}</p>
+              </div>
+              <div className="msg msg-assistant">
+                <span className="avatar" aria-hidden="true">
+                  <Icon name="logo" />
+                </span>
+                <div className="msg-body">
+                  <p className="msg-author">
+                    {runs.length > 0 ? 'Antigravity CLI' : 'Agent'}
+                    <span className="task-status" data-status={openTask.status}>
+                      {statusLabel(openTask.status)}
+                    </span>
+                  </p>
+                  {replies.map((m, i) => (
+                    <p key={i} className="msg-text">
+                      {m}
+                    </p>
+                  ))}
+                  {chat.artifacts.map((p) => {
+                    const item = pending.find((x) => x.patch.id === p.id);
+                    return <PatchCard key={p.id} patch={p} pending={pendingIds.has(p.id)} busy={busy} onDecide={(d) => item && void decide(item, d)} />;
+                  })}
+                  {failures.map((e) => (
+                    <p key={e.id} className="msg-text error">
+                      {e.summary}
+                    </p>
+                  ))}
+                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <p className="muted typing">Working…</p>}
+                  {runs.map((e) => (
+                    <p key={e.id} className="muted small">
+                      {e.summary}
+                    </p>
+                  ))}
                 </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        <form
+          className="composer"
+          aria-label="New task"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!active && prompt.trim() && providerId) void runTask();
+          }}
+        >
+          <label className="sr-only" htmlFor="asst-prompt">
+            Task
+          </label>
+          <textarea
+            id="asst-prompt"
+            value={prompt}
+            maxLength={8000}
+            rows={2}
+            disabled={providers.length === 0}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder={providers.length === 0 ? 'Connect a provider to start.' : 'Describe the change. Enter to send, Shift+Enter for a new line.'}
+          />
+          <div className="composer-bar">
+            {providerSelect('provider-composer')}
+            {selected?.quotaNotice && <span className="muted small composer-note">{selected.quotaNotice}</span>}
+            <span className="composer-spacer" />
+            {active ? (
+              <button type="button" className="button" onClick={() => void cancelTask(active.id)}>
+                <Icon name="square" />
+                Cancel task {short(active.id)}
+              </button>
+            ) : (
+              <button type="submit" className="icon-btn primary send" aria-label="Run" title="Run" disabled={busy || !prompt.trim() || !providerId}>
+                <Icon name="send" />
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+
+      <aside className="asst-side" aria-label="Context">
+        <button type="button" className="button primary block" onClick={() => setOpen(null)}>
+          <Icon name="plus" />
+          New Chat
+        </button>
+
+        <section className="card side-card" aria-labelledby="ctx-h">
+          <h3 id="ctx-h" className="side-h">
+            Context
+          </h3>
+          <ul className="ctx-list">
+            <li>
+              <Icon name="file" />
+              <span>
+                <span className="ctx-k">Current File</span>
+                <span className="ctx-v" title={context.file ?? undefined}>
+                  {context.file ? context.file.split(/[\\/]/).pop() : 'None'}
+                </span>
+              </span>
+            </li>
+            <li>
+              <Icon name="folder" />
+              <span>
+                <span className="ctx-k">Project</span>
+                <span className="ctx-v">{context.project ?? 'No folder open'}</span>
+              </span>
+            </li>
+          </ul>
+          <h3 className="side-h">Tools</h3>
+          <ul className="tool-list">
+            {TOOLS.map((t) => (
+              <li key={t.name} title={`${t.note}. Fixed by the safety policy.`}>
+                <Icon name={t.icon} />
+                <span>{t.name}</span>
+                <span className="switch" role="img" aria-label={t.on ? 'On' : 'Off'} data-on={t.on} />
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
 
-      <section aria-labelledby="history-h">
-        <h3 id="history-h" className="assistant-h">
-          Task history
-        </h3>
-        {tasks === null ? (
-          <p className="muted">Loading…</p>
-        ) : tasks.length === 0 ? (
-          <p className="muted">No agent tasks yet.</p>
-        ) : (
-          <ul className="task-list">
-            {tasks.map((t) => {
-              const isOpen = OPEN.includes(t.status);
-              const expanded = open === t.id;
-              return (
-                <li key={t.id} className="task">
-                  <div className="task-row">
-                    <button type="button" className="task-toggle" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : t.id)}>
-                      <span className="task-id">Task {short(t.id)}</span>
-                      <span className="task-status" data-status={t.status}>
-                        {t.status}
+        <section className="card side-card" aria-labelledby="approvals-h">
+          <h3 id="approvals-h" className="side-h">
+            Waiting for approval {pending.length > 0 && <span className="count">{pending.length}</span>}
+          </h3>
+          {pending.length === 0 ? (
+            <p className="muted small">No patches waiting.</p>
+          ) : (
+            <ul className="side-list">
+              {pending.map((item) => (
+                <li key={item.patch.id}>
+                  <button type="button" className="side-item" onClick={() => setOpen(item.taskId)} title={item.patch.path}>
+                    <Icon name="fileCode" />
+                    <span className="side-item-text">{item.patch.path}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="card side-card grow" aria-labelledby="history-h">
+          <h3 id="history-h" className="side-h">
+            <Icon name="history" /> Chats
+          </h3>
+          {tasks === null ? (
+            <p className="muted small">Loading…</p>
+          ) : tasks.length === 0 ? (
+            <p className="muted small">No agent tasks yet.</p>
+          ) : (
+            <ul className="side-list">
+              {tasks.map((t) => {
+                const isOpen = OPEN.includes(t.status);
+                return (
+                  <li key={t.id} className="history-row" aria-current={open === t.id ? 'true' : undefined}>
+                    <button type="button" className="side-item" onClick={() => setOpen(t.id)} title={when(t.createdAt)}>
+                      <span className="task-status dot" data-status={t.status} aria-hidden="true" />
+                      <span className="side-item-text">
+                        Task {short(t.id)}
+                        <span className="muted small"> · {statusLabel(t.status)}</span>
                       </span>
-                      <span className="muted small">{when(t.createdAt)}</span>
                     </button>
                     <button
                       type="button"
-                      className="button ghost"
+                      className="icon-btn ghost"
                       disabled={busy || isOpen}
-                      title={isOpen ? 'Cancel the task before deleting it' : 'Delete this task and its history'}
+                      aria-label={confirmDelete === t.id ? 'Confirm delete' : 'Delete'}
+                      title={isOpen ? 'Cancel the task before deleting it' : confirmDelete === t.id ? 'Click again to delete this task and its history' : 'Delete this task and its history'}
+                      data-confirm={confirmDelete === t.id || undefined}
                       onClick={() => void remove(t.id)}
                       onBlur={() => confirmDelete === t.id && setConfirmDelete(null)}
                     >
-                      {confirmDelete === t.id ? 'Confirm delete' : 'Delete'}
+                      <Icon name={confirmDelete === t.id ? 'check' : 'trash'} />
                     </button>
-                  </div>
-                  {expanded && (
-                    <div className="task-detail">
-                      {!detail ? (
-                        <p className="muted">Loading…</p>
-                      ) : (
-                        <>
-                          {detail.artifacts.length > 0 && (
-                            <ul className="patch-list" aria-label="Patches">
-                              {detail.artifacts.map((p) => (
-                                <li key={p.id} data-state={p.state}>
-                                  <span className="approval-path">{p.path}</span>
-                                  <span className="patch-state">{PATCH_STATE[p.state]}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          <ol className="event-list" aria-label="Events">
-                            {detail.events.map((e) => (
-                              <li key={e.id}>
-                                <span className="event-type">{e.type}</span> {e.summary}
-                              </li>
-                            ))}
-                          </ol>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </aside>
     </div>
   );
 }

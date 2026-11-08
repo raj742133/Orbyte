@@ -61,7 +61,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
       if (!provider.enabled) throw new AppError('PROVIDER_FAILED', 'This provider is disabled');
       const model = await deps.clientFor(provider, { cwd: ws.root, onRun });
 
-      const task = recorder.createTask({ workspaceId: workspaceKey(ws.root) });
+      const task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt });
       const ac = new AbortController();
       const runtime = createAgentRuntime({ engine: createPatchEngine(ws), recorder, model, broker: deps.broker, maxSteps: deps.maxSteps });
       const done = runtime

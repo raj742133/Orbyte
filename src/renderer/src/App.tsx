@@ -14,6 +14,8 @@ const PANELS = [
 
 type Area = (typeof PANELS)[number]['area'];
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
+type View = 'workspace' | 'assistant' | 'preview';
+const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' ? a : 'workspace');
 
 interface Props {
   useStore: AppStore;
@@ -31,6 +33,13 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
   const loaded = useStore((s) => s.loaded);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [active, setActive] = useState<Area>('editor');
+  const [view, setView] = useState<View>('workspace');
+  const goTo = (area: Area) => {
+    setView(viewOf(area));
+    setActive(area);
+    // Focus after the view switch has rendered the region visible.
+    requestAnimationFrame(() => document.getElementById(`region-${area}`)?.focus());
+  };
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
@@ -46,7 +55,7 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
   };
 
   return (
-    <div className="workbench" onFocus={onFocus}>
+    <div className="workbench" data-view={view} onFocus={onFocus}>
       <header className="topbar">
         <h1 className="brand">
           <Icon name="logo" />
@@ -63,7 +72,7 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
             aria-label={`Go to ${p.name}`}
             aria-current={active === p.area ? 'true' : undefined}
             title={p.name}
-            onClick={() => document.getElementById(`region-${p.area}`)?.focus()}
+            onClick={() => goTo(p.area)}
           >
             <Icon name={p.icon} />
           </button>

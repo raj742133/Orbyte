@@ -20,16 +20,16 @@
   --gray-text-light: #1b1d21;
 
   /* Navy chrome for the dark theme (Main Workspace mockup). */
-  --navy-1000: #080b10;
-  --navy-950: #0b0f15;
-  --navy-925: #0f141c;
-  --navy-900: #151b25;
-  --navy-850: #1c2330;
-  --navy-800: #262f3e;
+  --navy-1000: #06090e;
+  --navy-950: #0a0e15;
+  --navy-925: #0d121a;
+  --navy-900: #131a25;
+  --navy-850: #1b2331;
+  --navy-800: #252f40;
   --navy-500: #6b7588;
-  --navy-text: #e6eaf0;
-  --navy-text-2: #b4bccb;
-  --navy-text-3: #8f99ab;
+  --navy-text: #e8ecf2;
+  --navy-text-2: #b6bfce;
+  --navy-text-3: #8a94a7;
   --slate-25: #f8fafc;
   --slate-50: #f1f4f8;
   --slate-150: #e3e8ef;
@@ -44,7 +44,7 @@
   --blue-300: #8ab4ff;
   --blue-700: #0b57d0;
 
-  --accent-blue: #2563eb;
+  --accent-blue: #2f6bf2;
   --accent-red: #c93a3a;
   --accent-green: #1f7a45;
   --accent-purple: #7246c9;
@@ -63,8 +63,8 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -139,17 +139,21 @@
 :root {
   /* Fixed high-contrast focus colour: several accents fall below 3:1 against the surfaces. */
   --focus-ring: 2px solid var(--focus-color);
-  --rail-width: 52px;
-  --titlebar-height: 40px;
-  --tab-height: 36px;
-  --sidebar-width: 248px;
-  --assistant-width: 340px;
-  --bottom-panel-height: 240px;
+  --rail-width: 54px;
+  --titlebar-height: 42px;
+  --tab-height: 38px;
+  --sidebar-width: 256px;
+  --context-width: 300px;
+  --bottom-panel-height: 260px;
   --settings-width: 320px;
-  --control-min-height: 28px;
+  --control-min-height: 32px;
   --swatch-size: 20px;
   --icon-size: 15px;
   --radius-lg: 10px;
+  --radius-xl: 12px;
+  --gap: 6px;
+  --card-bg: var(--surface-raised);
+  --card-border: 1px solid var(--border-subtle);
   --hover-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   --selection-bg: color-mix(in srgb, var(--accent-solid) 18%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent-solid) 14%, transparent);
