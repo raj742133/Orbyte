@@ -9,6 +9,8 @@ import { backupDatabase, openDatabase, scrubBackups, type OpenResult } from '../
 import { createTerminalManager, terminalHandlers } from '../../src/main/pty';
 import { createRedactor } from '../../src/main/redact';
 import { createSecretsService, type Encryptor } from '../../src/main/secrets';
+import { providerHandlers } from '../../src/main/providers/handlers';
+import { createProviderRegistry } from '../../src/main/providers/registry';
 import { createSettingsService } from '../../src/main/settings';
 import { createWorkspaceSession, workspaceHandlers } from '../../src/main/workspace-session';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
@@ -54,6 +56,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'secrets:list': () => secrets.list(),
     'secrets:store': (r) => secrets.store(r),
     'secrets:delete': ({ id }) => secrets.remove(id),
+    ...providerHandlers(createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id))),
     ...workspaceHandlers(createWorkspaceSession(), async () => null),
     ...terminalHandlers(createTerminalManager({ sink: { data: () => undefined, exit: () => undefined }, redactor: createRedactor(), cwd: () => null })),
   };

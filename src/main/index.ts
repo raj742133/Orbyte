@@ -8,6 +8,8 @@ import { openDatabase, scrubBackups, type OpenResult } from './persistence/db';
 import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
 import { createSecretsService } from './secrets';
+import { createProviderRegistry } from './providers/registry';
+import { providerHandlers } from './providers/handlers';
 import { createSettingsService } from './settings';
 import { createTerminalManager, terminalHandlers, type TerminalManager } from './pty';
 import { createWorkspaceSession, workspaceHandlers } from './workspace-session';
@@ -67,6 +69,7 @@ function start(store: OpenResult): void {
   const secrets = createSecretsService(store.db, safeStorage, redactor, confirmSecret, Date.now, (id) =>
     scrubBackups(join(app.getPath('userData'), 'backups'), id),
   );
+  const providers = createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id));
   // Secrets saved in earlier runs are redacted from terminal output from startup, not only after a reveal.
   void secrets.registerAll().catch((err: unknown) => log('warn', `secret registration failed: ${String(err)}`));
   // The renderer gets the reason without local paths; the full text stays in the main log.
@@ -108,6 +111,7 @@ function start(store: OpenResult): void {
     'secrets:list': () => secrets.list(),
     'secrets:store': (req) => secrets.store(req),
     'secrets:delete': ({ id }) => secrets.remove(id),
+    ...providerHandlers(providers),
     ...workspaceHandlers(workspace, pickFolder),
     ...terminalHandlers(terminals),
   };

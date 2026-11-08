@@ -21,6 +21,7 @@ import {
   TerminalResizeRequest,
   TerminalWriteRequest,
 } from '../schemas/terminal';
+import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -53,6 +54,16 @@ export const CONTRACT = {
   'terminal:write': { request: TerminalWriteRequest, response: z.null(), permission: 'write' },
   'terminal:resize': { request: TerminalResizeRequest, response: z.null(), permission: 'read' },
   'terminal:kill': { request: TerminalIdRequest, response: TerminalKillResult, permission: 'read' },
+  // Provider config changes are writes. Routing only computes a decision from stored data, so it is a read.
+  'providers:list': { request: NoArgs, response: z.array(Provider), permission: 'read' },
+  'providers:add': { request: ProviderInput, response: Provider, permission: 'write' },
+  'providers:remove': { request: ProviderIdRequest, response: z.object({ deleted: z.boolean() }).strict(), permission: 'write' },
+  'providers:setEnabled': {
+    request: z.object({ id: z.string().uuid(), enabled: z.boolean() }).strict(),
+    response: Provider,
+    permission: 'write',
+  },
+  'providers:route': { request: RouteRequest, response: RouteDecision, permission: 'read' },
 } as const satisfies Record<Channel, { request: z.ZodType; response: z.ZodType; permission: Permission }>;
 
 export type Contract = typeof CONTRACT;

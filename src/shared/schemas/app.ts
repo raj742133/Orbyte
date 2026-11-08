@@ -46,6 +46,8 @@ export const ErrorCode = z.enum([
   'NO_WORKSPACE',
   'BUSY',
   'GIT_UNAVAILABLE',
+  // Phase 3
+  'PROVIDER_NOT_FOUND',
 ]);
 
 export const AppInfo = z

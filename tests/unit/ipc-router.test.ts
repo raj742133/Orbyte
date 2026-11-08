@@ -28,6 +28,27 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'terminal:write': () => null,
     'terminal:resize': () => null,
     'terminal:kill': () => ({ killed: true, survivors: 0 }),
+    'providers:list': () => [],
+    'providers:add': () => {
+      throw new Error('unused');
+    },
+    'providers:remove': () => ({ deleted: false }),
+    'providers:setEnabled': () => {
+      throw new Error('unused');
+    },
+    'providers:route': () => ({
+      taskClass: 'general',
+      classifiedBy: 'auto',
+      classificationReason: 'x',
+      selectedProviderId: null,
+      selectedLabel: null,
+      isManualOverride: false,
+      reason: 'x',
+      fallbacks: [],
+      excluded: [],
+      warnings: [],
+      routedBy: 'orbyte',
+    }),
     ...over,
   };
 }

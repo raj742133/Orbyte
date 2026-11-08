@@ -53,5 +53,11 @@ Derived from blueprint §16–§17. Each phase runs its own tests plus regressio
 5. **Terminal:** (also: registered secret split across a 250 ms gap is redacted; Kill vs a process that keeps spawning leaves no survivors; save keeps an explicit ACL) echo round-trips; Kill leaves the shell pid dead with zero survivors; closing the app kills a running shell (E2E).
 6. **Phase 1 regressions:** the Phase 1 suite still passes, including the CSP test updated for `style-src 'unsafe-inline'`.
 
+## Phase 3 gate tests (offline only)
+1. **Router** (`tests/unit/router.test.ts`): classification, privacy/billing/latency/capability filters, `unknown` never satisfies a requirement, manual override cannot cross privacy or billing, deterministic ordering, every exclusion has a reason.
+2. **Gradio connector** (`tests/unit/gradio.test.ts`, fake client): endpoint discovery, auth and quota stop with no retry, queue-full and cold-start retry within bounds and budget, no retry of a started job, timeout, abort and best-effort cancel, token absent from errors, jitter bounds.
+3. **Registry and IPC** (`tests/integration/providers.test.ts`, real `node:sqlite`): defaults all `unknown`, secret reference must exist, corrupt capabilities fall back to `unknown`, safe mode, handler routing.
+4. **Not covered (no live approval):** real `@gradio/client`, real error shapes, ZeroGPU quota behaviour.
+
 ## Commands (defined in Phase 1)
 `npm run typecheck` · `npm test` (unit, integration, security) · `npm run test:e2e` · `npm run build`

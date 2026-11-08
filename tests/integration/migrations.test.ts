@@ -29,8 +29,9 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'orbyte-db-'));
 const tables = (db: DatabaseSync) =>
   (db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name);
 
-const V2_OK: Migration = { version: 2, name: 'add_notes', sql: 'CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;' };
-const V2_BAD: Migration = { version: 2, name: 'broken', sql: 'CREATE TABLE half_done (id INTEGER) STRICT; THIS IS NOT SQL;' };
+const LATEST = MIGRATIONS.at(-1)!.version;
+const V2_OK: Migration = { version: LATEST + 1, name: 'add_notes', sql: 'CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;' };
+const V2_BAD: Migration = { version: LATEST + 1, name: 'broken', sql: 'CREATE TABLE half_done (id INTEGER) STRICT; THIS IS NOT SQL;' };
 
 describe('openDatabase', () => {
   it('fresh DB applies all migrations without a backup', () => {
@@ -43,8 +44,8 @@ describe('openDatabase', () => {
     const dir = tmp();
     close(open(dir));
     const r = open(dir);
-    expect(r).toMatchObject({ safeMode: false, version: 1, backupPath: null });
-    expect((r.db!.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }).n).toBe(1);
+    expect(r).toMatchObject({ safeMode: false, version: LATEST, backupPath: null });
+    expect((r.db!.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }).n).toBe(MIGRATIONS.length);
   });
 
   it('backs up before a pending migration on an existing DB', () => {
@@ -52,10 +53,10 @@ describe('openDatabase', () => {
     close(open(dir));
     const r = open(dir, [...MIGRATIONS, V2_OK]);
     expect(r.safeMode).toBe(false);
-    expect(r.version).toBe(2);
+    expect(r.version).toBe(LATEST + 1);
     expect(r.backupPath).not.toBeNull();
     expect(existsSync(r.backupPath!)).toBe(true);
-    expect(r.backupPath).toMatch(/\.v1\.bak$/);
+    expect(r.backupPath).toMatch(new RegExp(`\\.v${LATEST}\\.bak$`));
   });
 
   it('a failing migration rolls back, keeps the backup, and enters read-only safe mode', () => {
@@ -66,8 +67,8 @@ describe('openDatabase', () => {
 
     const r = open(dir, [...MIGRATIONS, V2_BAD]);
     expect(r.safeMode).toBe(true);
-    expect(r.version).toBe(1);
-    expect(r.safeModeReason).toMatch(/Migration 2 \(broken\) failed/);
+    expect(r.version).toBe(LATEST);
+    expect(r.safeModeReason).toMatch(new RegExp(`Migration ${LATEST + 1} \\(broken\\) failed`));
     expect(r.backupPath && existsSync(r.backupPath)).toBe(true);
     expect(tables(r.db!)).not.toContain('half_done');
     // Existing data survives and the handle refuses writes.
@@ -90,7 +91,7 @@ describe('openDatabase', () => {
     close(open(dir, [...MIGRATIONS, V2_OK]));
     const r = open(dir); // this build only knows v1
     expect(r.safeMode).toBe(true);
-    expect(r.version).toBe(2);
+    expect(r.version).toBe(LATEST + 1);
     expect(r.safeModeReason).toMatch(/newer than this app supports/);
     expect(r.backupPath).toBeNull();
   });
@@ -102,7 +103,7 @@ describe('openDatabase', () => {
     writeFileSync(notADir, 'x');
     const r = open(dir, [...MIGRATIONS, V2_OK], notADir);
     expect(r.safeMode).toBe(true);
-    expect(r.version).toBe(1);
+    expect(r.version).toBe(LATEST);
     expect(r.safeModeReason).toMatch(/Backup before migration failed/);
     expect(tables(r.db!)).not.toContain('notes');
   });
