@@ -4,17 +4,17 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, safeStorage
 import { CHANNELS } from '../shared/ipc/channels';
 import type { Settings } from '../shared/schemas/app';
 import { createRouter, originOf, type Handlers } from './ipc/router';
-import { openDatabase, type OpenResult } from './persistence/db';
+import { openDatabase, scrubBackups, type OpenResult } from './persistence/db';
 import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
 import { createSecretsService } from './secrets';
 import { createSettingsService } from './settings';
 import { createTerminalManager, terminalHandlers, type TerminalManager } from './pty';
 import { createWorkspaceSession, workspaceHandlers } from './workspace-session';
-import { allowedOrigins, APP_ORIGIN, createWindowOptions, hardenSession, hardenWebContents } from './window';
+import { allowedOrigins, APP_ORIGIN, createWindowOptions, devCsp, hardenSession, hardenWebContents, loopbackOrigin } from './window';
 
 const isDevBuild = import.meta.env.DEV;
-const devServerUrl = isDevBuild ? process.env['ELECTRON_RENDERER_URL'] : undefined;
+const devServerUrl = isDevBuild ? process.env['ELECTRON_RENDERER_URL'] : undefined; // loopback only: see loopbackOrigin
 const ALLOWED = allowedOrigins(isDevBuild, devServerUrl);
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -43,7 +43,7 @@ function createMainWindow(): BrowserWindow {
     mainWindow = null;
     void terminals?.killAll();
   });
-  void win.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);
+  void win.loadURL(loopbackOrigin(devServerUrl) ? devServerUrl! : `${APP_ORIGIN}/index.html`);
   return win;
 }
 
@@ -64,7 +64,9 @@ function start(store: OpenResult): void {
     });
     return r.response === 0;
   };
-  const secrets = createSecretsService(store.db, safeStorage, redactor, confirmSecret);
+  const secrets = createSecretsService(store.db, safeStorage, redactor, confirmSecret, Date.now, (id) =>
+    scrubBackups(join(app.getPath('userData'), 'backups'), id),
+  );
   // Secrets saved in earlier runs are redacted from terminal output from startup, not only after a reveal.
   void secrets.registerAll().catch((err: unknown) => log('warn', `secret registration failed: ${String(err)}`));
   // The renderer gets the reason without local paths; the full text stays in the main log.
@@ -137,19 +139,12 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     hardenSession(session.defaultSession);
     protocol.handle('app', createAppProtocolHandler(join(__dirname, '../renderer')));
-    if (devServerUrl) {
+    const devOrigin = isDevBuild ? loopbackOrigin(devServerUrl) : null;
+    if (devOrigin) {
       // Dev-only relaxation for Vite HMR; never part of a production build (ARCHITECTURE §4).
-      const dev = originOf(devServerUrl);
-      const wsDev = dev?.replace(/^http/, 'ws');
       session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
-        cb({
-          responseHeaders: {
-            ...details.responseHeaders,
-            'Content-Security-Policy': [
-              `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${dev} ${wsDev}; object-src 'none'; base-uri 'none'`,
-            ],
-          },
-        });
+        if (originOf(details.url) !== devOrigin) return cb({ responseHeaders: details.responseHeaders });
+        cb({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [devCsp(devOrigin)] } });
       });
     }
 

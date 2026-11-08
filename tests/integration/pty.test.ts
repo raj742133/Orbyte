@@ -87,6 +87,38 @@ describe('terminal manager', () => {
     managers.pop();
   });
 
+  it('redacts a registered secret whose halves arrive far more than the hold time apart', async () => {
+    let emit: (s: string) => void = () => undefined;
+    let exit: (e: { exitCode: number }) => void = () => undefined;
+    const fake: SpawnPty = () =>
+      ({ pid: 1, onData: (cb: typeof emit) => (emit = cb), onExit: (cb: typeof exit) => (exit = cb) }) as never;
+    const t = setup(undefined, fake);
+    t.m.create(80, 24);
+    emit(`key=${SECRET.slice(0, 12)}`);
+    await new Promise((r) => setTimeout(r, 250)); // well past FLUSH_MS and HOLD_MS
+    expect(t.out()).not.toContain(SECRET.slice(0, 12));
+    emit(`${SECRET.slice(12)}
+`);
+    exit({ exitCode: 0 });
+    expect(t.out()).not.toContain('sk-test-terminal');
+    expect(t.out()).toContain('key=[REDACTED]');
+    managers.pop();
+  });
+
+  it('releases a held secret prefix when the shell exits without finishing it', async () => {
+    let emit: (s: string) => void = () => undefined;
+    let exit: (e: { exitCode: number }) => void = () => undefined;
+    const fake: SpawnPty = () =>
+      ({ pid: 1, onData: (cb: typeof emit) => (emit = cb), onExit: (cb: typeof exit) => (exit = cb) }) as never;
+    const t = setup(undefined, fake);
+    t.m.create(80, 24);
+    emit('ok sk-test-term');
+    await new Promise((r) => setTimeout(r, 100));
+    exit({ exitCode: 0 });
+    expect(t.out()).toBe('ok sk-test-term');
+    managers.pop();
+  });
+
   it.runIf(win)('runs PowerShell in the workspace and redacts secrets from output', async () => {
     const t = setup();
     const { id } = t.m.create(120, 30);

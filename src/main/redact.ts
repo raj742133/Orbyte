@@ -22,6 +22,8 @@ const PATTERN_STARTS = ['hf_', 'sk-', 'gh', 'github_pat_', 'AKIA', 'AIza', 'xox'
 const TAIL_RUN = /(?:\b(?:Bearer|Basic)\s+)?[A-Za-z0-9._~+/=-]*$/;
 /** A tail longer than this is released anyway; real keys and tokens are far shorter. */
 export const MAX_HOLDBACK = 16 * 1024;
+/** Shorter prefixes of a registered secret are not pinned: they would stall ordinary output ending in one letter. */
+export const MIN_PINNED_PREFIX = 4;
 
 export interface Redactor {
   register(value: string): void;
@@ -31,6 +33,12 @@ export interface Redactor {
    * because they may be the start of a secret. Emitting `text.slice(0, -n)` never cuts a complete match.
    */
   holdback(text: string): number;
+  /**
+   * The part of holdback() that comes from registered secrets only: a trailing run that is a proper prefix
+   * (at least MIN_PINNED_PREFIX characters) of one. The exact value is known, so streamed output keeps this
+   * back however long the gap, until more output arrives or the stream ends.
+   */
+  pinned(text: string): number;
 }
 
 export function createRedactor(): Redactor {
@@ -44,7 +52,21 @@ export function createRedactor(): Redactor {
     return out;
   };
 
+  const pinnedLen = (text: string): number => {
+    let best = 0;
+    for (const s of secrets) {
+      for (let k = Math.min(s.length - 1, text.length); k >= Math.max(MIN_PINNED_PREFIX, best + 1); k--) {
+        if (text.endsWith(s.slice(0, k))) {
+          best = k;
+          break;
+        }
+      }
+    }
+    return best;
+  };
+
   return {
+    pinned: pinnedLen,
     register(value) {
       if (value.length >= MIN_SECRET_LENGTH) secrets.add(value);
     },

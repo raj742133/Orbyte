@@ -2,7 +2,8 @@
 // Electron-free: index.ts supplies the event sink; tests use the real node-pty under Node.
 // Output is redacted before it leaves main and coalesced into ~16 ms batches.
 // A tail that may be the start of a secret is held back (Redactor.holdback) until more output arrives or
-// HOLD_MS of quiet passes. Residual risk: a secret whose halves arrive more than HOLD_MS apart.
+// HOLD_MS of quiet passes; a prefix of a registered secret is kept until more output or exit, so any gap is safe.
+// Residual risk: an unregistered, pattern-shaped token whose halves arrive more than HOLD_MS apart.
 import { createRequire } from 'node:module';
 import type { IPty } from 'node-pty';
 import type { TerminalDataEvent, TerminalExitEvent, TerminalInfo, TerminalKillResult } from '../shared/schemas/terminal';
@@ -99,19 +100,24 @@ export function createTerminalManager(o: TerminalManagerOptions): TerminalManage
     if (!s) throw new AppError('NOT_FOUND', 'No such terminal');
     return s;
   };
-  /** `final` emits everything (exit, kill, hold expiry); otherwise a possible secret prefix is kept back. */
-  const flush = (id: number, s: Session, final: boolean) => {
+  /**
+   * 'all' emits everything (exit, kill). 'normal' keeps back anything that may start a secret. 'expire' (the hold
+   * timer) releases what may start a pattern-shaped token, but still keeps a prefix of a registered secret, whose
+   * exact value is known, until more output arrives: otherwise a gap longer than HOLD_MS would split it.
+   */
+  const flush = (id: number, s: Session, mode: 'normal' | 'expire' | 'all') => {
     if (s.timer) clearTimeout(s.timer);
     s.timer = null;
     s.holding = false;
     if (!s.buf) return;
-    const cut = s.buf.length - (final ? 0 : o.redactor.holdback(s.buf));
+    const held = mode === 'all' ? 0 : mode === 'expire' ? o.redactor.pinned(s.buf) : o.redactor.holdback(s.buf);
+    const cut = s.buf.length - held;
     const out = s.buf.slice(0, cut);
     s.buf = s.buf.slice(cut);
     if (out) o.sink.data({ id, data: o.redactor.redact(out) });
-    if (s.buf) {
+    if (s.buf && mode === 'normal') {
       s.holding = true;
-      s.timer = setTimeout(() => flush(id, s, true), HOLD_MS);
+      s.timer = setTimeout(() => flush(id, s, 'expire'), HOLD_MS);
     }
   };
 
@@ -134,16 +140,16 @@ export function createTerminalManager(o: TerminalManagerOptions): TerminalManage
       sessions.set(id, s);
       pty.onData((chunk) => {
         s.buf += chunk;
-        if (s.buf.length >= MAX_BATCH) flush(id, s, false);
+        if (s.buf.length >= MAX_BATCH) flush(id, s, 'normal');
         else if (!s.timer || s.holding) {
           if (s.timer) clearTimeout(s.timer);
           s.holding = false;
-          s.timer = setTimeout(() => flush(id, s, false), FLUSH_MS);
+          s.timer = setTimeout(() => flush(id, s, 'normal'), FLUSH_MS);
         }
       });
       pty.onExit(({ exitCode }) => {
         s.exited = true;
-        flush(id, s, true);
+        flush(id, s, 'all');
         sessions.delete(id);
         o.sink.exit({ id, exitCode: Number.isInteger(exitCode) ? exitCode : null });
       });
@@ -176,7 +182,7 @@ export function createTerminalManager(o: TerminalManagerOptions): TerminalManage
       }
       await exited;
       const survivors = await kill(pid, snapshot);
-      flush(id, s, true);
+      flush(id, s, 'all');
       sessions.delete(id);
       return { killed: true, survivors: survivors.length };
     },

@@ -6,6 +6,40 @@ import type { DirEntry, Encoding, Eol, FileContent, ListResult, WriteResult } fr
 import { AppError } from './errors';
 import type { WorkspacePolicy } from './fs-policy';
 import { withLockRetry, type RetryLog } from './fs-retry';
+import { POWERSHELL, run, TASKKILL } from './process';
+
+const ICACLS = join(dirname(TASKKILL), 'icacls.exe');
+const PS_COPY_DACL =
+  "$s=(Get-Acl -LiteralPath $env:ORB_FROM).GetSecurityDescriptorSddlForm('Access');" +
+  '$b=Get-Acl -LiteralPath $env:ORB_TO;$b.SetSecurityDescriptorSddlForm($s,"Access");Set-Acl -LiteralPath $env:ORB_TO -AclObject $b';
+
+/** True when a Windows file has any explicit (non-inherited) ACE, i.e. a rename would silently reset its permissions. */
+export async function hasCustomAcl(file: string): Promise<boolean> {
+  const r = await run(ICACLS, [file], { timeoutMs: 10_000 });
+  if (r.code !== 0) throw new Error(`icacls failed (${r.code})`);
+  const aces = r.stdout.match(/[^\s:]+:(\([^)]*\))+/g) ?? [];
+  return aces.some((a) => !a.includes('(I)'));
+}
+
+/**
+ * Windows: a rename gives the new file the folder's inherited ACL, dropping explicit grants/denies on the old file.
+ * If the target has any explicit ACE, copy its DACL onto the temp file first. Fails closed: a save that cannot
+ * preserve permissions is refused rather than silently widening or narrowing access. Plain files cost one icacls call.
+ */
+async function preserveAcl(from: string, to: string): Promise<void> {
+  if (process.platform !== 'win32') return;
+  try {
+    if (!(await hasCustomAcl(from))) return;
+    const enc = Buffer.from(PS_COPY_DACL, 'utf16le').toString('base64');
+    const r = await run(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], {
+      timeoutMs: 20_000,
+      env: { ...process.env, ORB_FROM: from, ORB_TO: to },
+    });
+    if (r.code !== 0) throw new Error(`Set-Acl failed (${r.code})`);
+  } catch {
+    throw new AppError('INTERNAL', 'Could not preserve the file permissions, so the save was refused');
+  }
+}
 
 export const MAX_READ_BYTES = 5 * 1024 * 1024;
 export const MAX_LIST_ENTRIES = 5000;
@@ -129,6 +163,7 @@ export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks =
       await fh.writeFile(bytes);
       await fh.sync();
       await fh.close();
+      if (target.exists) await preserveAcl(target.abs, tmp);
       await hooks.beforeCommit?.();
       // P2-3: the path must still resolve to the same place with no link on it, and the file must be unchanged.
       const again = await policy.resolveForWrite(rel);

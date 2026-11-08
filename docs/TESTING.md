@@ -50,7 +50,7 @@ Derived from blueprint §16–§17. Each phase runs its own tests plus regressio
 2. **Save conflict:** a stale `expectedHash` returns `CONFLICT` and leaves the file unchanged; a parent swapped for a junction mid-save aborts (unit).
 3. **Git:** status badge shows `M` and the diff contains the added line (E2E); repo-configured fsmonitor, external diff and textconv don't run (integration).
 4. **Path security:** `..`, absolute paths, device names, ADS, UNC and escaping junctions are refused for read, write and list, and the outside file is unchanged (security + E2E through the real bridge). An 8.3 short-name path is tested on Windows (`tests/security/path-policy.test.ts`), as are writes under `.git/` (refused).
-5. **Terminal:** echo round-trips; Kill leaves the shell pid dead with zero survivors; closing the app kills a running shell (E2E).
+5. **Terminal:** (also: registered secret split across a 250 ms gap is redacted; Kill vs a process that keeps spawning leaves no survivors; save keeps an explicit ACL) echo round-trips; Kill leaves the shell pid dead with zero survivors; closing the app kills a running shell (E2E).
 6. **Phase 1 regressions:** the Phase 1 suite still passes, including the CSP test updated for `style-src 'unsafe-inline'`.
 
 ## Commands (defined in Phase 1)

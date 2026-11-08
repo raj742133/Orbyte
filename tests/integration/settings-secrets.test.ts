@@ -1,10 +1,11 @@
 // TESTING.md #8 + #9: settings and secrets through the real router over real node:sqlite.
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRouter, type Handlers } from '../../src/main/ipc/router';
-import { openDatabase, type OpenResult } from '../../src/main/persistence/db';
+import { backupDatabase, openDatabase, scrubBackups, type OpenResult } from '../../src/main/persistence/db';
 import { createTerminalManager, terminalHandlers } from '../../src/main/pty';
 import { createRedactor } from '../../src/main/redact';
 import { createSecretsService, type Encryptor } from '../../src/main/secrets';
@@ -44,7 +45,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
   const secrets = createSecretsService(store.db, enc, redactor, async (action, label) => {
     asked.push(`${action}:${label}`);
     return approve;
-  });
+  }, Date.now, (id) => scrubBackups(join(dir, 'backups'), id));
   const handlers: Handlers = {
     'app:getInfo': () => ({ version: '0.0.0', platform: 'test', safeMode: store.safeMode, safeModeReason: null, startupMs: null }),
     'settings:get': () => settings.get(),
@@ -178,6 +179,30 @@ describe('secrets', () => {
       expect(readFileSync(join(f.parentPath, f.name)).includes(needle), f.name).toBe(false);
     }
     expect(scanned).toBeGreaterThan(0);
+  });
+
+  it('deleting a secret also scrubs it from every backup, and keeps the other secrets there', async () => {
+    const a = boot();
+    const keep = await a.call('secrets:store', { label: 'keep', providerId: 'p', value: 'sk-keep-0123456789-abcdefghij' });
+    const gone = await a.call('secrets:store', { label: 'gone', providerId: 'p', value: PLAINTEXT });
+    const keepId = keep.ok ? (keep.data as { id: string }).id : '';
+    const id = gone.ok ? (gone.data as { id: string }).id : '';
+    const db = a.store.db!;
+    const cipherB64 = (db.prepare('SELECT ciphertext_b64 FROM secret_refs WHERE id = ?').get(id) as { ciphertext_b64: string }).ciphertext_b64;
+    const file = join(a.dir, 'orbyte.sqlite');
+    const b1 = backupDatabase(db, file, join(a.dir, 'backups'), 1, 1);
+    const b2 = backupDatabase(db, file, join(a.dir, 'backups'), 2, 1);
+    for (const b of [b1, b2]) expect(readFileSync(b).includes(Buffer.from(cipherB64, 'utf8')), 'precondition').toBe(true);
+
+    expect(await a.call('secrets:delete', { id })).toEqual({ ok: true, data: { deleted: true } });
+    expect(readdirSync(join(a.dir, 'backups')).filter((f) => !f.endsWith('.bak'))).toEqual([]); // no stray -wal/-shm
+    for (const b of [b1, b2]) {
+      expect(readFileSync(b).includes(Buffer.from(cipherB64, 'utf8')), b).toBe(false);
+      const copy = new DatabaseSync(b, { readOnly: true });
+      const ids = (copy.prepare('SELECT id FROM secret_refs').all() as { id: string }[]).map((r) => r.id);
+      copy.close();
+      expect(ids).toEqual([keepId]);
+    }
   });
 });
 

@@ -9,9 +9,26 @@ export const APP_ORIGIN = 'app://orbyte';
  * Allowed renderer origins, computed once from the build mode (SECURITY P2-4).
  * Production builds allow only app://orbyte.
  */
+/** The dev server is trusted only on a loopback host; anything else (a remote ELECTRON_RENDERER_URL) is ignored. */
+export function loopbackOrigin(url: string | undefined): string | null {
+  const o = url ? originOf(url) : null;
+  if (!o) return null;
+  const { protocol, hostname } = new URL(o);
+  return (protocol === 'http:' || protocol === 'https:') && ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? o : null;
+}
+
 export function allowedOrigins(isDevBuild: boolean, devServerUrl: string | undefined): string[] {
-  const dev = isDevBuild && devServerUrl ? originOf(devServerUrl) : null;
+  const dev = isDevBuild ? loopbackOrigin(devServerUrl) : null;
   return dev ? [APP_ORIGIN, dev] : [APP_ORIGIN];
+}
+
+/**
+ * Dev-only CSP for the Vite server. 'unsafe-inline' scripts exist only for the React Refresh preamble Vite injects
+ * into index.html; it is applied to responses from that one loopback origin, never to app:// or anything else.
+ */
+export function devCsp(devOrigin: string): string {
+  const ws = devOrigin.replace(/^http/, 'ws');
+  return `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${devOrigin} ${ws}; object-src 'none'; base-uri 'none'`;
 }
 
 export function createWindowOptions(preloadPath: string): BrowserWindowConstructorOptions {

@@ -73,6 +73,23 @@ describe('redactor', () => {
     });
   });
 
+  describe('pinned (registered-secret prefix kept for any gap)', () => {
+    const r = createRedactor();
+    r.register('my-provider-key-42');
+    it('pins a long-enough prefix of a registered secret', () => expect(r.pinned('out my-prov')).toBe(7));
+    it('does not pin short prefixes, pattern starts or complete values', () => {
+      expect(r.pinned('out my-')).toBe(0);
+      expect(r.pinned('x ghp_')).toBe(0);
+      expect(r.pinned('done my-provider-key-42')).toBe(0);
+    });
+    it('pins the longest matching prefix across secrets', () => {
+      const s = createRedactor();
+      s.register('abcdefgh-one');
+      s.register('abcdefghij-two');
+      expect(s.pinned('x abcdefghij')).toBe(10);
+    });
+  });
+
   it('log() never writes a registered secret', () => {
     const r = createRedactor();
     r.register('seeded-secret-xyz');
