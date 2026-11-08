@@ -46,7 +46,8 @@ export interface AppendInput {
 }
 
 export interface Recorder {
-  createTask(input: { workspaceId: string; mode?: 'approval-first' }): TaskRun;
+  /** `prompt` is kept in the task.created event so the Assistant can show what was asked. */
+  createTask(input: { workspaceId: string; mode?: 'approval-first'; prompt?: string }): TaskRun;
   getTask(id: string): TaskRun;
   listTasks(limit?: number): TaskRun[];
   setStatus(taskId: string, status: TaskStatus, event?: Omit<AppendInput, 'type'> & { type?: EventType }): TaskRun;
@@ -165,12 +166,12 @@ export function createRecorder(
   }
 
   return {
-    createTask({ workspaceId, mode = 'approval-first' }) {
+    createTask({ workspaceId, mode = 'approval-first', prompt }) {
       const id = newId();
       const t = now();
       tx((d) => {
         d.prepare('INSERT INTO tasks (id, workspace_id, mode, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, workspaceId, mode, 'queued', t, t);
-        insertEvent(d, id, { type: 'task.created', summary: 'Task created', payload: { mode } });
+        insertEvent(d, id, { type: 'task.created', summary: 'Task created', payload: prompt === undefined ? { mode } : { mode, prompt } });
       });
       return getTask(id);
     },

@@ -19,6 +19,12 @@ void useStore.getState().load();
 
 const loading = <p className="muted">Loading…</p>;
 
+function Assistant() {
+  const file = useWs((s) => s.file?.path ?? null);
+  const project = useWs((s) => s.info?.name ?? null);
+  return <AssistantPane api={window.orbyte} context={{ file, project }} />;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App
@@ -28,7 +34,7 @@ createRoot(document.getElementById('root')!).render(
       statusEnd={<FileStatus useWs={useWs} />}
       slots={{
         explorer: <Explorer useWs={useWs} />,
-        assistant: <AssistantPane api={window.orbyte} />,
+        assistant: <Assistant />,
         editor: (
           <Suspense fallback={loading}>
             <EditorPane useWs={useWs} />

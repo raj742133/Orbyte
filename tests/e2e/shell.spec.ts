@@ -31,8 +31,12 @@ test.afterEach(async () => {
 test('#1 launches the shell from app://orbyte with all regions', async () => {
   await expect(page).toHaveTitle('Orbyte');
   expect(page.url()).toBe('app://orbyte/index.html');
-  for (const name of ['Explorer', 'Assistant', 'Terminal', 'Preview']) await expect(page.getByRole('region', { name })).toBeVisible();
+  for (const name of ['Explorer', 'Terminal']) await expect(page.getByRole('region', { name })).toBeVisible();
   await expect(page.getByRole('main', { name: 'Editor' })).toBeVisible();
+  // Assistant and Preview are full-page views reached from the rail.
+  await page.getByRole('button', { name: 'Go to Preview' }).click();
+  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await expect(page.getByRole('contentinfo', { name: 'Status' }).getByRole('status')).toContainText(/v\d+\.\d+\.\d+/);
   await expect(page.getByLabel('Status')).toContainText(/Started in \d+ ms/);
   // Phase 4: the Assistant panel reads the Flight Recorder through the bridge (empty on a fresh profile).
