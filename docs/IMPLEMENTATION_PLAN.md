@@ -77,4 +77,4 @@ P9 needs P5 budgets + P4 recovery + P6 proof.
 | C: Two-pass red team | **Complete** | [SECURITY.md](SECURITY.md) §4–§7. Critical/high findings are mitigated by design with named tests, or accepted and disclosed. Mitigations stay **untested** until their phase |
 | D: Spec lock | **Locked 2026-11-06**, pending user review | This file. Changes from here on follow §5 |
 | Phase 1 exit | **Passed 2026-11-06** | TESTING.md Phase 1 rows; CHANGELOG-DECISIONS Phase 1 |
-| Phase 2 exit | **Passed 2026-11-06**, pending user review | TESTING.md Phase 2 rows; `tests/e2e/workspace.spec.ts`; CHANGELOG-DECISIONS Phase 2; SECURITY §7 items 6–10 |
+| Phase 2 exit | **Passed 2026-11-06**, pending user review | TESTING.md Phase 2 rows; `tests/e2e/workspace.spec.ts`; CHANGELOG-DECISIONS Phase 2; SECURITY §7 items 6–12 |

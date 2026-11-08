@@ -70,4 +70,4 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 - **PTY redaction hold-back** (`HOLD_MS = 30`) joins secrets split across chunks.
 - **Kill re-sweep** (`SWEEP_ROUNDS = 3`) by stale ParentProcessId catches detached children.
 - **New tests:** Windows 8.3 short-name refusal (ran, not skipped); e2e #10 focus ring (computed outline ≥1px — 2px snaps to 1.6px at 125% scaling); e2e #11 a second window with the same origin and preload gets `FORBIDDEN_ORIGIN` at runtime.
-- **Still deferred:** node-pty in a packaged build, fuses and installer (Phase 10); Linux safeStorage (no Linux machine). Still disclosed: dev CSP, bundle size, inline styles, save-by-rename ACL reset.
+- **Still deferred:** node-pty in a packaged build, fuses and installer (Phase 10); Linux safeStorage (no Linux machine). Still disclosed: dev CSP inline script (now loopback-only), bundle size, inline styles (re-tested; Monaco needs them). Risk-review pass: ACL preserved on save, registered-secret hold across gaps, backups scrubbed on secret delete, Kill race test.

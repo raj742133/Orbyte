@@ -69,6 +69,41 @@ describe.runIf(process.platform === 'win32')('killTree', () => {
   }, 20_000);
 });
 
+// The race the sweep exists for: a process that keeps starting detached children while it is being killed.
+// Children are spawned every few ms (capped, so a failure cannot run away) and each pid is printed as it starts;
+// every pid the test saw must be gone once killTree returns, however many were started inside the kill window.
+describe.runIf(process.platform === 'win32')('killTree against a process that keeps spawning', () => {
+  const SPAWNER = `
+const { spawn } = require('node:child_process');
+let n = 0;
+const t = setInterval(() => {
+  if (++n > 300) return clearInterval(t);
+  const g = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', detached: true });
+  console.log(g.pid);
+}, 5);
+`;
+  it.each([1, 2, 3])('leaves none of the children it started behind (run %i)', async () => {
+    const seen = new Set<number>();
+    const c = spawn(NODE, ['-e', SPAWNER], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    let buf = '';
+    c.stdout.on('data', (d: Buffer) => {
+      buf += d.toString();
+      const lines = buf.split(String.fromCharCode(10));
+      buf = lines.pop() ?? '';
+      for (const l of lines) if (/^\d+$/.test(l)) seen.add(Number(l));
+    });
+    const end = Date.now() + 10_000;
+    while (seen.size < 8 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    expect(seen.size).toBeGreaterThanOrEqual(8);
+    const survivors = await killTree(c.pid!); // no snapshot of the children is passed: it must find them itself
+    await new Promise((r) => setTimeout(r, 300)); // output still in the pipe when the spawner died
+    const leftover = [...seen].filter(isAlive);
+    for (const p of leftover) process.kill(p, 'SIGKILL'); // never leak from a failing test
+    expect(survivors).toEqual([]);
+    expect(leftover).toEqual([]);
+  }, 30_000);
+});
+
 describe('run', () => {
   it('passes shell metacharacters as literal argv, never to a shell (R5)', async () => {
     for (const evil of ['a & echo pwned', 'a; echo pwned', 'a | echo pwned', '$(echo pwned)', '`echo pwned`', '"a" && calc']) {

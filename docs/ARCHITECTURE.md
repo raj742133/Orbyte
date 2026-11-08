@@ -51,13 +51,13 @@ tests/{unit,integration,security,e2e,fixtures}/
 - The renderer loads from a custom `app://` protocol in production and the Vite dev server in development. Navigation is restricted to that origin.
 - `setWindowOpenHandler` returns deny. A `will-navigate` guard and `setPermissionRequestHandler` deny everything by default.
 - CSP (production): see `src/main/protocol.ts` (source of truth). Key points: `script-src 'self'`; `style-src 'self' 'unsafe-inline'` (Monaco injects styles); `worker-src 'self'` (no `blob:`, verified in Phase 2); `object-src 'none'`; `form-action 'none'`; `frame-ancestors 'none'`.
-- In dev mode the CSP is relaxed only for the Vite HMR origin, and that relaxation never ships.
+- In dev mode the CSP is relaxed only for responses from a loopback Vite origin, and that relaxation never ships.
 - Electron fuses are set at package time (Phase 10): RunAsNode off, NodeOptions off, NodeCliInspect off, and ASAR integrity on.
 
 ## 5. Persistence
 - `node:sqlite` `DatabaseSync` runs in the main process. It uses WAL mode and a `schema_migrations` table.
 - Migrations are ordered SQL files applied in a single transaction each. A failed migration rolls back and leaves the app read-only, showing an error with a backup path.
-- Before any migration, the DB file is copied to `backups/`, keeping the last 5. These copies may hold ciphertext of secrets deleted later.
+- Before any migration, the DB file is copied to `backups/`, keeping the last 5. Deleting a secret also removes its row from these copies (`scrubBackups`).
 - The startup health check opens the DB read-only first; `secure_delete` is on.
 - Phase 1 tables: `schema_migrations`, `settings(key, value_json, updated_at)`, `secret_refs(id, label, provider_id, ciphertext_b64, created_at)`.
 - Task, event, artifact and checkpoint tables arrive in Phase 4.
