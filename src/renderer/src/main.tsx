@@ -1,6 +1,7 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { AssistantPane } from './AssistantPane';
 import { Explorer } from './Explorer';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
@@ -27,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
       statusEnd={<FileStatus useWs={useWs} />}
       slots={{
         explorer: <Explorer useWs={useWs} />,
+        assistant: <AssistantPane api={window.orbyte} />,
         editor: (
           <Suspense fallback={loading}>
             <EditorPane useWs={useWs} />

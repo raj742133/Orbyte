@@ -49,6 +49,18 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
       warnings: [],
       routedBy: 'orbyte',
     }),
+    'tasks:list': () => [],
+    'tasks:events': () => [],
+    'tasks:export': () => {
+      throw new Error('unused');
+    },
+    'tasks:delete': () => ({ deleted: false }),
+    'approvals:pending': () => [],
+    'approvals:decide': () => null,
+    'tasks:run': () => {
+      throw new Error('unused');
+    },
+    'tasks:cancel': () => ({ cancelled: false }),
     ...over,
   };
 }
@@ -118,6 +130,35 @@ describe('router', () => {
     expect(await r('settings:update', ORIGIN, { theme: 'dark' })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
     expect(await r('secrets:store', ORIGIN, { label: 'a', providerId: 'b', value: 'v' })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
     expect(await r('settings:get', ORIGIN, undefined)).toMatchObject({ ok: true });
+  });
+
+  it('validates approvals:decide and blocks it in safe mode (Phase 4)', async () => {
+    const decide = vi.fn(() => null);
+    const ok = { taskId: '00000000-0000-4000-8000-000000000001', patchId: '00000000-0000-4000-8000-000000000002', decision: 'approve' };
+    const r = router({ handlers: { 'approvals:decide': decide } });
+    expect(await r('approvals:decide', ORIGIN, { ...ok, taskId: '../x' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await r('approvals:decide', ORIGIN, { ...ok, decision: 'apply-and-run' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await r('approvals:decide', ORIGIN, { ...ok, exec: 'rm -rf /' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(decide).not.toHaveBeenCalled();
+    expect(await router({ safe: true, handlers: { 'approvals:decide': decide } })('approvals:decide', ORIGIN, ok)).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    expect(decide).not.toHaveBeenCalled();
+    expect(await r('approvals:decide', ORIGIN, ok)).toEqual({ ok: true, data: null });
+    expect(decide).toHaveBeenCalledOnce();
+  });
+
+  it('validates tasks:run, blocks it in safe mode, and keeps cancel available', async () => {
+    const run = vi.fn(() => {
+      throw new Error('not reached');
+    });
+    const ok = { providerId: '00000000-0000-4000-8000-000000000001', prompt: 'fix it' };
+    const r = router({ handlers: { 'tasks:run': run } });
+    expect(await r('tasks:run', ORIGIN, { ...ok, prompt: '   ' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await r('tasks:run', ORIGIN, { ...ok, prompt: 'x'.repeat(8001) })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await r('tasks:run', ORIGIN, { ...ok, providerId: 'agy' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await r('tasks:run', ORIGIN, { ...ok, command: 'C:\\evil.exe' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ safe: true, handlers: { 'tasks:run': run } })('tasks:run', ORIGIN, ok)).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    expect(run).not.toHaveBeenCalled();
+    expect(await router({ safe: true })('tasks:cancel', ORIGIN, { taskId: '00000000-0000-4000-8000-000000000001' })).toEqual({ ok: true, data: { cancelled: false } });
   });
 
   it('maps AppError to its code and redacts the message', async () => {

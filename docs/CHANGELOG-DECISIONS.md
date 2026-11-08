@@ -91,3 +91,58 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 - The ZeroGPU quota-exhaustion error shape. `classifyGradioFailure` matches on message text and is a heuristic.
 - How a client-passed token is attributed to ZeroGPU quota.
 - Whether the client throws or yields a status event for each failure kind.
+
+## Phase 4: single-agent runtime, approvals, patch engine, Flight Recorder (offline gate)
+
+### Decisions
+- **Approval-first only.** `prepare` stages a patch in memory with the base hash; nothing touches disk until the user approves. Apply goes through `Workspace.write` with the expected hash, so a stale file fails with `CONFLICT` instead of being overwritten.
+- **Model output is untrusted.** Each turn is parsed with a strict Zod `ModelTurn`; any extra key (for example `exec`) fails the task. The runtime has no command, network or credential tools. Steps are bounded (`maxSteps`, default 8).
+- **Flight Recorder, migration v3.** `tasks`, append-only `events` (SQLite triggers refuse UPDATE/DELETE) and `patch_artifacts`. Payloads are redacted (secret-named keys, then registered values) and capped at 64 KB before they are written. Events carry `schemaVersion: 1`.
+- **Recovery never resumes.** On startup, open tasks become `failed` (`task.interrupted`) and pending/approved patches become `expired`. Skipped in safe mode.
+- **IPC.** `tasks:list|events|export` and `approvals:pending` are reads; `approvals:decide` is a write, so safe mode blocks it.
+
+- **Manual task delete, migration v4.** `tasks:delete` (write; blocked in safe mode) removes a finished task with its events and patches in one transaction. The `events_no_delete` trigger now allows a delete only for a task id listed in `purge_gate`, which the recorder fills and empties inside that transaction. Open tasks must be cancelled first. Nothing auto-deletes.
+- **Assistant panel.** Lists pending patches with their diff and Approve/Reject, task history with status, events and patch states, and a two-click Delete for finished tasks. All model and workspace text is rendered as plain text; it polls every 2 s.
+- **Expiry kept.** Staged patches stay in memory and expire on restart; restoring them would put unapproved content on disk. The panel explains an expired patch.
+
+### Deferred
+- No `agent:start` channel and no real model client: live provider calls are not approved. The runtime is exercised with a scripted model in tests only.
+
+## Phase 4 provider slice: Antigravity CLI adapter (offline gate)
+
+### Decisions
+- **Uses the `agy` CLI headless (`-p --output-format stream-json`), not ACP.** The headless flags are documented in detail. The ACP (`agy acp`) method shapes could not be checked without the CLI. ACP can come later behind the same `ModelClient`.
+- **Three auth modes.** In `login` mode the CLI uses its own signed-in session and Google plan quota. `api-key` passes a stored Gemini key in the child env (`GEMINI_API_KEY`) only. `adc` sets `AGY_ADC_AUTH=true`. Ambient `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `AGY_ADC_AUTH` are always removed first, along with `ELECTRON_*`, `ORBYTE_*`, `VITE_*` and `NODE_OPTIONS`.
+- **Login mode needs a stored acknowledgement.** Google's Antigravity terms and FAQ say that wrapping `agy` in third-party apps is not supported on consumer plans and may lead to suspension. The target schema refuses `mode: "login"` unless `loginTermsAcknowledged: true`, and the provider's quota notice repeats the warning. The user chose this mode knowing the risk; Google does not endorse it.
+- **Orbyte never touches the CLI's credentials or config.** It does not read the keyring, copy tokens, or edit `~/.gemini/antigravity-cli/settings.json`. API-key mode needs the user to set `"modelProvider":"gemini"` there themselves.
+- **The CLI's own tools stay off.** No `--mode`, `--sandbox` or `--dangerously-skip-permissions`; the docs say headless tool approvals are soft-denied. The prompt asks for one JSON `ModelTurn`, so file changes still go through `PatchEngine` and the approval broker.
+- **No executable path over IPC.** The target holds `command: "agy"` only. The main process resolves it on PATH (absolute dirs only) and spawns with `shell:false`. `model` cannot start with `-`.
+- **`spawnStream` helper** (`process.ts`): line-streamed stdout, 10 MB cap (stops reading and kills the tree), 4 KB stderr tail, timeout and AbortSignal kill via `killTree`. Prompts over 24k chars are refused (`TOO_LARGE`) to stay under the Windows command-line limit.
+- **Continuity.** The `conversation_id` from the stream is kept per task and passed back with `--conversation`; follow-up turns send only new history.
+- **No migration.** `agent-cli` is a new `kind` value; the target is stored as normalised JSON.
+
+### Unverified (the CLI was never installed or run)
+- Every `agy` flag, event field (`conversation_id`, `status`, `response`, `error`) and status string is taken from the docs.
+- Whether Pro quota applies to `agy -p` in login mode, and what a quota-exhausted error looks like.
+- What killing the process does to a stored conversation.
+
+### Deferred
+- ~~Running it from the app~~: done in the wiring slice below.
+
+## Phase 4 wiring: run Antigravity CLI tasks from the Assistant panel (offline gate)
+
+### Decisions
+- **`tasks:run` takes only `{providerId, prompt}`** (uuid, 1-8000 chars, strict). The command, auth mode and key stay in the stored provider in main. It is a `write` channel, so safe mode blocks it. `tasks:cancel` is `read` so a stop always works.
+- **One run at a time** (`BUSY`). Approvals and the CLI conversation are per run, and the target machine has 8 GB of RAM.
+- **The client is built before the task record.** A missing workspace, a disabled provider, a non-`agent-cli` kind or an invalid stored target fails with no task created.
+- **Tasks are keyed by a hash of the workspace root** (sha256, 16 hex), so the recorder never stores the local path.
+- **`provider.run` event** per CLI call: mode, model, status, duration, stream-event count, conversation id. A recorder failure there cannot break the run.
+- **Quit waits for runs.** `before-quit` aborts every run and waits for the CLI trees to be killed, alongside terminals.
+- **UI:** the Assistant panel shows a Connect form when no enabled `agent-cli` provider exists. The form offers login or ADC mode and an optional model, and login mode needs the terms checkbox before Connect is enabled. When a provider exists, the panel shows a provider select, its quota notice, a prompt box and Run, or Cancel while a task is open. API-key mode is not in this form, because it needs the secrets flow first. All output is shown as text.
+- **E2E #1 locator scoped** to the footer status bar. The terminal panel also has a `role=status` element, so the unscoped locator was ambiguous once the layout showed it.
+
+### Unverified
+- The real `agy` has still never run. Everything above was tested against a fake CLI.
+- The run, cancel and approve flow was not exercised by hand in the app with real data.
+- The new form was not checked in dark mode or at 200% zoom by hand; the worst-case E2E covers the empty state at 1x and 2x zoom.
+- Residual risk: in api-key mode the key stays in memory, in a closure, for the task's lifetime.

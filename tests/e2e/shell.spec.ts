@@ -33,8 +33,18 @@ test('#1 launches the shell from app://orbyte with all regions', async () => {
   expect(page.url()).toBe('app://orbyte/index.html');
   for (const name of ['Explorer', 'Assistant', 'Terminal', 'Preview']) await expect(page.getByRole('region', { name })).toBeVisible();
   await expect(page.getByRole('main', { name: 'Editor' })).toBeVisible();
-  await expect(page.getByRole('status')).toContainText(/v\d+\.\d+\.\d+/);
+  await expect(page.getByRole('contentinfo', { name: 'Status' }).getByRole('status')).toContainText(/v\d+\.\d+\.\d+/);
   await expect(page.getByLabel('Status')).toContainText(/Started in \d+ ms/);
+  // Phase 4: the Assistant panel reads the Flight Recorder through the bridge (empty on a fresh profile).
+  const assistant = page.getByRole('region', { name: 'Assistant' });
+  await expect(assistant.getByText('No patches waiting.')).toBeVisible();
+  await expect(assistant.getByText(/No agent tasks yet/)).toBeVisible();
+  // No provider yet: the Connect form shows, and login mode needs the terms acknowledgement first. Nothing is submitted.
+  const connect = assistant.getByRole('form', { name: 'Connect Antigravity CLI' });
+  await expect(connect).toBeVisible();
+  await expect(connect.getByRole('button', { name: 'Connect' })).toBeDisabled();
+  await connect.getByRole('checkbox').check();
+  await expect(connect.getByRole('button', { name: 'Connect' })).toBeEnabled();
 });
 
 test('#2 renderer is isolated: no Node, no require, frozen minimal bridge', async () => {
@@ -57,7 +67,7 @@ test('#2 renderer is isolated: no Node, no require, frozen minimal bridge', asyn
     process: 'undefined',
     module: 'undefined',
     buffer: 'undefined',
-    keys: ['app', 'events', 'git', 'providers', 'secrets', 'settings', 'terminal', 'workspace'],
+    keys: ['app', 'approvals', 'events', 'git', 'providers', 'secrets', 'settings', 'tasks', 'terminal', 'workspace'],
     settingsKeys: ['get', 'update'],
     frozen: true,
     ipc: 'undefined',

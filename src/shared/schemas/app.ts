@@ -48,6 +48,7 @@ export const ErrorCode = z.enum([
   'GIT_UNAVAILABLE',
   // Phase 3
   'PROVIDER_NOT_FOUND',
+  'PROVIDER_FAILED',
 ]);
 
 export const AppInfo = z

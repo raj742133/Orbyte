@@ -10,6 +10,11 @@ import { log, redactor } from './redact';
 import { createSecretsService } from './secrets';
 import { createProviderRegistry } from './providers/registry';
 import { providerHandlers } from './providers/handlers';
+import { createRecorder } from './agent/recorder';
+import { createApprovalBroker } from './agent/runtime';
+import { agentHandlers } from './agent/handlers';
+import { createTaskRunner, taskRunHandlers, type TaskRunner } from './agent/tasks';
+import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
 import { createTerminalManager, terminalHandlers, type TerminalManager } from './pty';
 import { createWorkspaceSession, workspaceHandlers } from './workspace-session';
@@ -28,6 +33,7 @@ if (userDataOverride) app.setPath('userData', resolve(userDataOverride));
 let mainWindow: BrowserWindow | null = null;
 let startupMs: number | null = null;
 let terminals: TerminalManager | null = null;
+let runner: TaskRunner | null = null;
 
 function applyTheme(theme: Settings['theme']): void {
   nativeTheme.themeSource = theme;
@@ -70,6 +76,16 @@ function start(store: OpenResult): void {
     scrubBackups(join(app.getPath('userData'), 'backups'), id),
   );
   const providers = createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id));
+  // Flight Recorder: work left open by a previous run is recorded as interrupted, never resumed.
+  // In safe mode the (read-only) DB still serves history reads; recovery waits for a normal start.
+  const recorder = createRecorder(store.db, { redactor });
+  const approvals = createApprovalBroker();
+  if (!store.safeMode) try {
+    const rec = recorder.recover();
+    if (rec.tasks || rec.patches) log('info', `recovered ${rec.tasks} interrupted task(s), expired ${rec.patches} patch(es)`);
+  } catch (err) {
+    log('warn', `flight recorder recovery failed: ${String(err)}`);
+  }
   // Secrets saved in earlier runs are redacted from terminal output from startup, not only after a reveal.
   void secrets.registerAll().catch((err: unknown) => log('warn', `secret registration failed: ${String(err)}`));
   // The renderer gets the reason without local paths; the full text stays in the main log.
@@ -92,6 +108,13 @@ function start(store: OpenResult): void {
       exit: (e) => mainWindow?.webContents.send('terminal:exit', e),
     },
   });
+  runner = createTaskRunner({
+    recorder,
+    broker: approvals,
+    provider: (id) => providers.get(id),
+    workspace: () => workspace.workspace(),
+    clientFor: (p, ctx) => modelClientFor(p, { reveal: (id) => secrets.reveal(id), ...ctx }),
+  });
   const handlers: Handlers = {
     'app:getInfo': () => ({
       version: app.getVersion(),
@@ -112,6 +135,8 @@ function start(store: OpenResult): void {
     'secrets:store': (req) => secrets.store(req),
     'secrets:delete': ({ id }) => secrets.remove(id),
     ...providerHandlers(providers),
+    ...agentHandlers(recorder, approvals),
+    ...taskRunHandlers(runner),
     ...workspaceHandlers(workspace, pickFolder),
     ...terminalHandlers(terminals),
   };
@@ -168,12 +193,12 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit());
 
-  // Kill every shell tree before exit (R6); quit waits for the sweep once.
+  // Kill every shell and agent CLI tree before exit (R6); quit waits for the sweep once.
   let cleaned = false;
   app.on('before-quit', (e) => {
-    if (cleaned || !terminals?.count) return;
+    if (cleaned || (!terminals?.count && !runner?.count)) return;
     e.preventDefault();
-    void terminals.killAll().finally(() => {
+    void Promise.all([terminals?.killAll(), runner?.cancelAll()]).finally(() => {
       cleaned = true;
       app.quit();
     });

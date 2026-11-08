@@ -23,6 +23,14 @@ export const CHANNELS = [
   'providers:remove',
   'providers:setEnabled',
   'providers:route',
+  'tasks:list',
+  'tasks:events',
+  'tasks:export',
+  'tasks:delete',
+  'tasks:run',
+  'tasks:cancel',
+  'approvals:pending',
+  'approvals:decide',
 ] as const;
 
 export type Channel = (typeof CHANNELS)[number];

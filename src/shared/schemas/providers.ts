@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { CapabilityState } from './domain';
 
-export const ProviderKind = z.enum(['gradio-space', 'gradio-zerogpu', 'gradio-custom']);
+export const ProviderKind = z.enum(['gradio-space', 'gradio-zerogpu', 'gradio-custom', 'agent-cli']);
 export const Billing = z.enum(['free', 'quota', 'paid', 'unknown']);
 export const Privacy = z.enum(['local', 'hosted-private', 'hosted-public', 'unknown']);
 export const TaskClass = z.enum(['code-edit', 'explain', 'review', 'chat', 'general']);
@@ -50,18 +50,68 @@ export const GradioTarget = z
   .max(300)
   .refine((v) => SPACE_ID.test(v) || /^https:\/\/[^\s/]+(\/\S*)?$/.test(v), 'Expected owner/space or an https URL');
 
+/**
+ * `agent-cli` target: a locally installed Antigravity CLI. There is deliberately no executable path here: a path
+ * registered over IPC would let a compromised renderer run any file. The adapter resolves the fixed name `agy`
+ * from PATH in the main process only.
+ *  - `login`: the CLI's own cached Google sign-in (uses the user's plan quota). Google's terms say wrapping `agy`
+ *    in third-party apps is not supported on consumer plans, so this needs an explicit acknowledgement.
+ *  - `api-key`: GEMINI_API_KEY from the secret store (also needs modelProvider "gemini" in the CLI's own settings).
+ *  - `adc`: Google Cloud Application Default Credentials (AGY_ADC_AUTH=true).
+ */
+export const AgentCliMode = z.enum(['login', 'api-key', 'adc']);
+export const AgentCliTarget = z
+  .object({
+    command: z.literal('agy'),
+    mode: AgentCliMode,
+    loginTermsAcknowledged: z.boolean().default(false),
+    /** A model slug from `agy models`. Must not start with `-` so it can never be read as a flag. */
+    model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/).optional(),
+    timeoutMs: z.number().int().min(10_000).max(1_800_000).default(300_000),
+  })
+  .strict()
+  .refine((t) => t.mode !== 'login' || t.loginTermsAcknowledged, {
+    message: "Login mode requires acknowledging Google's terms",
+    path: ['loginTermsAcknowledged'],
+  });
+export type AgentCliTarget = z.infer<typeof AgentCliTarget>;
+
+export function parseAgentCliTarget(target: string): { ok: true; value: AgentCliTarget } | { ok: false; message: string } {
+  let json: unknown;
+  try {
+    json = JSON.parse(target);
+  } catch {
+    return { ok: false, message: 'Target must be a JSON object' };
+  }
+  const r = AgentCliTarget.safeParse(json);
+  return r.success
+    ? { ok: true, value: r.data }
+    : { ok: false, message: r.error.issues.slice(0, 2).map((i) => `${i.path.join('.') || 'target'} ${i.message}`).join('; ') };
+}
+
 export const ProviderInput = z
   .object({
     label: z.string().trim().min(1).max(100),
     kind: ProviderKind,
-    target: GradioTarget,
+    target: z.string().trim().min(3).max(600),
     secretRefId: z.string().uuid().optional(),
     billing: Billing.default('unknown'),
     privacy: Privacy.default('unknown'),
     /** Measured typical latency in ms, if the user has measured it. */
     latencyMs: z.union([z.number().int().positive(), z.literal('unknown')]).default('unknown'),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.kind === 'agent-cli') {
+      const t = parseAgentCliTarget(v.target);
+      if (!t.ok) ctx.addIssue({ code: 'custom', path: ['target'], message: t.message });
+      else if (t.value.mode === 'api-key' && !v.secretRefId) {
+        ctx.addIssue({ code: 'custom', path: ['secretRefId'], message: 'api-key mode needs a stored secret' });
+      }
+    } else if (!GradioTarget.safeParse(v.target).success) {
+      ctx.addIssue({ code: 'custom', path: ['target'], message: 'Expected owner/space or an https URL' });
+    }
+  });
 
 export const Provider = z
   .object({

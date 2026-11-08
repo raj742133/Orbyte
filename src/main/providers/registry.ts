@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../errors';
 import {
+  AgentCliTarget,
+  parseAgentCliTarget,
   Provider,
   ProviderCapabilities,
   ProviderInput,
@@ -25,7 +27,17 @@ type Row = {
 };
 
 /** The docs do not say how a client-passed token is attributed, so the notice states only what is documented. */
-export function quotaNotice(kind: Provider['kind'], hasToken: boolean): string | null {
+export function quotaNotice(kind: Provider['kind'], hasToken: boolean, target = ''): string | null {
+  if (kind === 'agent-cli') {
+    const t = parseAgentCliTarget(target);
+    const mode = t.ok ? t.value.mode : 'unknown';
+    if (mode === 'login') {
+      return "Antigravity CLI, signed-in mode: runs use your Google plan's quota through the `agy` CLI. Google's terms say wrapping `agy` in third-party apps is not supported on consumer plans and may lead to account suspension. You acknowledged this risk when adding the provider.";
+    }
+    if (mode === 'api-key') return 'Antigravity CLI with a Gemini API key: runs are billed or limited by that key. The CLI also needs modelProvider "gemini" in its own settings.';
+    if (mode === 'adc') return 'Antigravity CLI with Google Cloud credentials: runs are billed to the Cloud project that credentials point at.';
+    return 'Antigravity CLI: the target could not be read, so the quota source is unknown.';
+  }
   if (kind !== 'gradio-zerogpu') return null;
   return hasToken
     ? 'ZeroGPU: calls made with your Hugging Face token may use your daily GPU quota (documented tiers: 2 min unauthenticated, 5 min free, 40 min PRO). How a client-passed token is counted is not documented.'
@@ -52,7 +64,7 @@ function toProvider(r: Row): Provider {
     latencyMs: r.latency_ms ?? 'unknown',
     enabled: r.enabled === 1,
     capabilities: caps,
-    quotaNotice: quotaNotice(kind, r.secret_ref_id !== null),
+    quotaNotice: quotaNotice(kind, r.secret_ref_id !== null, r.target),
     createdAt: Number(r.created_at),
   });
 }
@@ -104,7 +116,8 @@ export function createProviderRegistry(
         id,
         input.label,
         input.kind,
-        input.target,
+        // Stored normalised (defaults applied) so a later read never depends on schema defaults.
+        input.kind === 'agent-cli' ? JSON.stringify(AgentCliTarget.parse(JSON.parse(input.target))) : input.target,
         input.secretRefId ?? null,
         input.billing,
         input.privacy,

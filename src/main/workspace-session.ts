@@ -15,6 +15,8 @@ export interface WorkspaceSession {
   current(): WorkspaceInfo;
   /** Absolute root for main-process use (terminal cwd). */
   root(): string | null;
+  /** The open workspace for main-process services (patch engine). Never exposed over IPC. */
+  workspace(): Workspace | null;
   list(rel: string): Promise<ListResult>;
   read(rel: string): Promise<FileContent>;
   write(rel: string, content: string, expectedHash: string | null): Promise<WriteResult>;
@@ -56,6 +58,7 @@ export function createWorkspaceSession(log?: RetryLog): WorkspaceSession {
     },
     current: info,
     root: () => ws?.root ?? null,
+    workspace: () => ws,
     list: (rel) => need().ws.list(rel),
     read: (rel) => need().ws.read(rel),
     write: (rel, content, hash) => need().ws.write(rel, content, hash),
