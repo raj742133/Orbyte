@@ -1,4 +1,5 @@
 import type { DirEntry, GitStatus } from '../../shared/schemas/workspace';
+import { Icon } from './icons';
 import type { WorkspaceStore } from './workspace-store';
 
 /** Single-letter Git badge for a path: worktree change wins over index change; '?' = untracked. */
@@ -32,7 +33,10 @@ function Tree({ useWs, dir, depth }: { useWs: WorkspaceStore; dir: string; depth
               onClick={() => (isDir ? void toggle(e.path) : void openFile(e.path))}
             >
               <span className="tree-caret" aria-hidden="true">
-                {isDir ? (expanded[e.path] ? '▾' : '▸') : ''}
+                {isDir && <Icon name={expanded[e.path] ? 'chevronDown' : 'chevronRight'} />}
+              </span>
+              <span className={`tree-icon${isDir ? ' is-dir' : ''}`} aria-hidden="true">
+                <Icon name={isDir ? 'folder' : 'file'} />
               </span>
               <span className="tree-name">{e.name}</span>
               {b && (
@@ -55,18 +59,35 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
   const openFolder = useWs((s) => s.openFolder);
   return (
     <div className="explorer">
-      <div className="explorer-head">
-        <button type="button" className="button" onClick={() => void openFolder()}>
-          {info ? 'Open another folder' : 'Open folder'}
-        </button>
-        {info && (
+      {info ? (
+        <div className="explorer-head">
           <p className="explorer-root" title={info.root}>
-            {info.name}
+            <Icon name="folder" />
+            <span className="explorer-name">{info.name}</span>
             {git?.isRepo && git.branch && <span className="branch"> · {git.branch}</span>}
           </p>
-        )}
-      </div>
-      {info ? <Tree useWs={useWs} dir="" depth={0} /> : <p className="muted">No folder open.</p>}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Open another folder"
+            title="Open another folder"
+            onClick={() => void openFolder()}
+          >
+            <Icon name="plus" />
+          </button>
+        </div>
+      ) : (
+        <div className="explorer-empty">
+          <span className="empty-tile" aria-hidden="true">
+            <Icon name="folder" />
+          </span>
+          <p>No folder open.</p>
+          <button type="button" className="button primary" onClick={() => void openFolder()}>
+            Open folder
+          </button>
+        </div>
+      )}
+      {info && <Tree useWs={useWs} dir="" depth={0} />}
     </div>
   );
 }

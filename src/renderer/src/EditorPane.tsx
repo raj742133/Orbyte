@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as monaco from './monaco';
+import { Icon } from './icons';
 import type { WorkspaceStore } from './workspace-store';
 
 const LANG_BY_EXT: Record<string, string> = {
@@ -70,30 +71,48 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   return (
     <div className="editor-pane">
       <div className="editor-toolbar">
-        <span className="editor-file" title={path}>
-          {path ?? 'Open a file to start editing.'}
-          {dirty && (
-            <span className="dirty" aria-label="Unsaved changes">
-              {' '}●
+        {path ? (
+          <span className="editor-tab">
+            <Icon name="fileCode" />
+            <span className="editor-file" title={path}>
+              {path.includes('/') && <span className="tab-dir">{path.slice(0, path.lastIndexOf('/') + 1)}</span>}
+              {path.slice(path.lastIndexOf('/') + 1)}
+              {dirty && (
+                <span className="dirty" aria-label="Unsaved changes">
+                  {' '}●
+                </span>
+              )}
             </span>
-          )}
-        </span>
+          </span>
+        ) : (
+          <span className="editor-file editor-file-empty">Open a file to start editing.</span>
+        )}
         {path && (
-          <>
-            <button type="button" className="button" disabled={!dirty || busy} onClick={() => void save()}>
+          <span className="toolbar-actions">
+            <button type="button" className="button ghost" disabled={!dirty || busy} onClick={() => void save()}>
               Save
             </button>
             <button
               type="button"
-              className="button"
+              className="button ghost"
               aria-pressed={!!diff}
               onClick={() => (diff ? closeDiff() : void showDiff(path))}
             >
               {diff ? 'Hide diff' : 'Show diff'}
             </button>
-          </>
+          </span>
         )}
       </div>
+      {path && (
+        <div className="editor-crumbs" aria-hidden="true">
+          {path.split('/').map((seg, i, all) => (
+            <span key={i} className={i === all.length - 1 ? 'crumb-last' : undefined}>
+              {i > 0 && <Icon name="chevronRight" />}
+              {seg}
+            </span>
+          ))}
+        </div>
+      )}
       {error && (
         <p role="alert" className="error editor-error">
           {error}

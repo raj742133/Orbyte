@@ -4,6 +4,7 @@ import { App } from './App';
 import { Explorer } from './Explorer';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
+import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
 import '../styles/tokens.css';
 import '../styles/app.css';
 
@@ -21,6 +22,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App
       useStore={useStore}
+      title={<WorkspaceTitle useWs={useWs} />}
+      statusStart={<BranchChip useWs={useWs} />}
+      statusEnd={<FileStatus useWs={useWs} />}
       slots={{
         explorer: <Explorer useWs={useWs} />,
         editor: (

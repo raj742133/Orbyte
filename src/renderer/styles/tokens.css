@@ -19,6 +19,21 @@
   --gray-text-dark-3: #9097a0;
   --gray-text-light: #1b1d21;
 
+  /* Navy chrome for the dark theme (Main Workspace mockup). */
+  --navy-1000: #080b10;
+  --navy-950: #0b0f15;
+  --navy-925: #0f141c;
+  --navy-900: #151b25;
+  --navy-850: #1c2330;
+  --navy-800: #262f3e;
+  --navy-500: #6b7588;
+  --navy-text: #e6eaf0;
+  --navy-text-2: #b4bccb;
+  --navy-text-3: #8f99ab;
+  --slate-25: #f8fafc;
+  --slate-50: #f1f4f8;
+  --slate-150: #e3e8ef;
+
   --red-300: #ff8a80;
   --red-700: #b3261e;
   --green-300: #7ee2a8;
@@ -29,7 +44,7 @@
   --blue-300: #8ab4ff;
   --blue-700: #0b57d0;
 
-  --accent-blue: #2f6fdb;
+  --accent-blue: #2563eb;
   --accent-red: #c93a3a;
   --accent-green: #1f7a45;
   --accent-purple: #7246c9;
@@ -62,16 +77,17 @@
 /* ── Layer 2: semantic (per theme) ─────────────────────────────────── */
 [data-theme='dark'] {
   color-scheme: dark;
-  --surface-0: var(--gray-950);
-  --surface-1: var(--gray-925);
-  --surface-2: var(--gray-900);
-  --border-subtle: var(--gray-850);
-  --border-strong: var(--gray-400);
+  --surface-0: var(--navy-950);
+  --surface-1: var(--navy-925);
+  --surface-2: var(--navy-1000);
+  --surface-raised: var(--navy-900);
+  --border-subtle: var(--navy-850);
+  --border-strong: var(--navy-500);
   --focus-color: var(--blue-300);
   --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.45);
-  --text-primary: var(--gray-text-dark);
-  --text-secondary: var(--gray-text-dark-2);
-  --text-muted: var(--gray-text-dark-3);
+  --text-primary: var(--navy-text);
+  --text-secondary: var(--navy-text-2);
+  --text-muted: var(--navy-text-3);
   --status-danger: var(--red-300);
   --status-ok: var(--green-300);
   --status-warn: var(--amber-300);
@@ -82,9 +98,10 @@
 [data-theme='light'] {
   color-scheme: light;
   --surface-0: var(--gray-0);
-  --surface-1: var(--gray-50);
-  --surface-2: var(--gray-100);
-  --border-subtle: var(--gray-200);
+  --surface-1: var(--slate-25);
+  --surface-2: var(--slate-50);
+  --surface-raised: var(--gray-0);
+  --border-subtle: var(--slate-150);
   --border-strong: var(--gray-500);
   --focus-color: var(--blue-700);
   --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.15);
@@ -122,17 +139,25 @@
 :root {
   /* Fixed high-contrast focus colour: several accents fall below 3:1 against the surfaces. */
   --focus-ring: 2px solid var(--focus-color);
-  --sidebar-width: 240px;
-  --assistant-width: 320px;
-  --bottom-panel-height: 200px;
-  --settings-width: 300px;
+  --rail-width: 52px;
+  --titlebar-height: 40px;
+  --tab-height: 36px;
+  --sidebar-width: 248px;
+  --assistant-width: 340px;
+  --bottom-panel-height: 240px;
+  --settings-width: 320px;
   --control-min-height: 28px;
-  --swatch-size: 10px;
-  --icon-size: 14px;
+  --swatch-size: 20px;
+  --icon-size: 15px;
+  --radius-lg: 10px;
+  --hover-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  --selection-bg: color-mix(in srgb, var(--accent-solid) 18%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent-solid) 14%, transparent);
   --press-scale: 0.97;
   --panel-bg: var(--surface-1);
   --panel-header-fg: var(--text-secondary);
   --statusbar-bg: var(--surface-2);
+  --chrome-bg: var(--surface-2);
   --statusbar-fg: var(--text-secondary);
   --option-selected-bg: var(--accent-solid);
   --option-selected-fg: var(--accent-on);
