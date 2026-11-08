@@ -71,3 +71,23 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 - **Kill re-sweep** (`SWEEP_ROUNDS = 3`) by stale ParentProcessId catches detached children.
 - **New tests:** Windows 8.3 short-name refusal (ran, not skipped); e2e #10 focus ring (computed outline ≥1px — 2px snaps to 1.6px at 125% scaling); e2e #11 a second window with the same origin and preload gets `FORBIDDEN_ORIGIN` at runtime.
 - **Still deferred:** node-pty in a packaged build, fuses and installer (Phase 10); Linux safeStorage (no Linux machine). Still disclosed: dev CSP inline script (now loopback-only), bundle size, inline styles (re-tested; Monaco needs them). Risk-review pass: ACL preserved on save, registered-secret hold across gaps, backups scrubbed on secret delete, Kill race test.
+
+## Phase 3: providers, router, Gradio connector (2026-11-08)
+
+### Dependency
+| Package | Version | Why | Impact |
+|---|---|---|---|
+| @gradio/client | 2.7.2 (exact) | Official client; handles the Gradio queue/SSE protocol, which we should not reimplement | Pulls in `fetch-event-stream` ^0.1.5. Node >=18. Loaded by dynamic import from the main process only |
+
+### Decisions
+- **Library only, no live wiring.** No tokens or live Space calls were approved for this phase. The connector is tested against a fake client; `connectGradio` (the real client wrapper) is not exercised. There is deliberately no IPC channel that touches the network.
+- **Nothing assumed.** Endpoints come from `view_api()`; `/predict`, streaming, tool calling and cancellation are never presumed. Every capability is stored `unknown` and changes only with recorded evidence. `unknown` never satisfies a router requirement.
+- **Router is pure and conservative.** One pattern match classifies a task, otherwise `general`. Privacy and billing ceilings also bind a manual provider choice. `routedBy: 'orbyte'` separates Orbyte routing from a Space's internal routing.
+- **Retries.** Only queue-full, cold-start and pre-start transport failures are retried: bounded attempts, full jitter, one shared time budget. Quota and auth stop at once.
+- **Registry migration v2** adds a `providers` table. Corrupt capabilities JSON reads back as `unknown`.
+
+### Unverified (recorded as unknown, not assumed)
+- Whether Gradio cancels a *started* job server-side (`cancel()` is documented only for queued jobs).
+- The ZeroGPU quota-exhaustion error shape. `classifyGradioFailure` matches on message text and is a heuristic.
+- How a client-passed token is attributed to ZeroGPU quota.
+- Whether the client throws or yields a status event for each failure kind.

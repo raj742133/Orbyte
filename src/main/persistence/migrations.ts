@@ -24,4 +24,23 @@ export const MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 2,
+    name: 'providers',
+    sql: `
+      CREATE TABLE providers (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        target TEXT NOT NULL,
+        secret_ref_id TEXT,
+        billing TEXT NOT NULL,
+        privacy TEXT NOT NULL,
+        latency_ms INTEGER,
+        enabled INTEGER NOT NULL,
+        capabilities_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
 ];

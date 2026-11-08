@@ -18,6 +18,11 @@ export const CHANNELS = [
   'terminal:write',
   'terminal:resize',
   'terminal:kill',
+  'providers:list',
+  'providers:add',
+  'providers:remove',
+  'providers:setEnabled',
+  'providers:route',
 ] as const;
 
 export type Channel = (typeof CHANNELS)[number];

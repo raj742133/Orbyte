@@ -57,7 +57,7 @@ test('#2 renderer is isolated: no Node, no require, frozen minimal bridge', asyn
     process: 'undefined',
     module: 'undefined',
     buffer: 'undefined',
-    keys: ['app', 'events', 'git', 'secrets', 'settings', 'terminal', 'workspace'],
+    keys: ['app', 'events', 'git', 'providers', 'secrets', 'settings', 'terminal', 'workspace'],
     settingsKeys: ['get', 'update'],
     frozen: true,
     ipc: 'undefined',
