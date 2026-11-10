@@ -12,7 +12,7 @@ import { Icon, type IconName } from './icons';
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'>;
 type Pending = { taskId: string; patch: PatchArtifact };
 type Detail = { taskId: string; events: AgentEvent[]; artifacts: PatchArtifact[] };
-export type AssistantContext = { file?: string | null; project?: string | null };
+export type AssistantContext = { file?: string | null; project?: string | null; onApplied?: (path: string) => void };
 
 const POLL_MS = 2000;
 const OPEN: readonly TaskRun['status'][] = ['queued', 'running', 'awaiting-approval'];
@@ -157,6 +157,16 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
+
+/** Seconds since the task started, ticking once a second so a long CLI call visibly makes progress. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return <>{Math.max(0, Math.round((now - since) / 1000))}s</>;
+}
 
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -336,6 +346,18 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   const showConnect = providers.length === 0 || connecting;
   const chat = detail && detail.taskId === open ? detail : null;
+
+  // Tell the workspace when a patch lands on disk, once per patch, so the Explorer and Editor show it.
+  const appliedSeen = useRef(new Set<string>());
+  const onApplied = context.onApplied;
+  useEffect(() => {
+    for (const p of chat?.artifacts ?? []) {
+      if (p.state === 'applied' && !appliedSeen.current.has(p.id)) {
+        appliedSeen.current.add(p.id);
+        onApplied?.(p.path);
+      }
+    }
+  }, [chat, onApplied]);
   const created = chat?.events.find((e) => e.type === 'task.created');
   const asked = created ? str(payload(created).prompt) : '';
   const replies = chat ? chat.events.filter((e) => e.type === 'model.response').map((e) => str(payload(e).message)).filter(Boolean) : [];
@@ -422,7 +444,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 </span>
                 <div className="msg-body">
                   <p className="msg-author">
-                    {runs.length > 0 ? 'Antigravity CLI' : 'Agent'}
+                    {selected?.label.replace(/\s*\(.*\)$/, '') ?? 'Antigravity CLI'}
                     <span className="task-status" data-status={openTask.status}>
                       {statusLabel(openTask.status)}
                     </span>
@@ -441,7 +463,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                       {e.summary}
                     </p>
                   ))}
-                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <p className="muted typing">Working…</p>}
+                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <p className="muted typing">Working with the Antigravity CLI… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>}
+                  {openTask.status === 'completed' && replies.length === 0 && chat.artifacts.length === 0 && failures.length === 0 && <p className="muted">The assistant finished without a reply or a change.</p>}
                   {runs.map((e) => (
                     <p key={e.id} className="muted small">
                       {e.summary}

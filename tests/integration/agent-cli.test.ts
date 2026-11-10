@@ -27,6 +27,8 @@ if (mode === 'ok') {
   out({ event: 'init', conversation_id: cid, init: { cwd: 'x' } });
   out({ event: 'step_update', step_update: { conversation_id: cid, step_index: 1, state: 'ACTIVE', text_delta: 'x' } });
   out({ event: 'result', result: { conversation_id: cid, status: 'SUCCESS', response: '{"type":"final","message":"real"}\\n' } });
+} else if (mode === 'empty') {
+  out({ type: 'result', conversation_id: cid, status: 'SUCCESS', response: '   ' });
 } else if (mode === 'auth') {
   process.stderr.write('Error: authentication required. key=' + (process.env.GEMINI_API_KEY ?? '') + '\\n');
   process.exit(1);
@@ -75,6 +77,26 @@ describe('AgentCliTarget schema', () => {
     const t = JSON.stringify({ command: 'agy', mode: 'api-key' });
     expect(ProviderInput.safeParse({ label: 'A', kind: 'agent-cli', target: t }).success).toBe(false);
     expect(ProviderInput.safeParse({ label: 'A', kind: 'agent-cli', target: t, secretRefId: '00000000-0000-4000-8000-0000000000aa' }).success).toBe(true);
+  });
+});
+
+describe('empty reply and prompt', () => {
+  it('fails an empty reply instead of reporting a finished task', async () => {
+    const s = setup('empty');
+    const runs: RunReport[] = [];
+    const client = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, onRun: (r) => runs.push(r) });
+    await expect(client.next({ taskId: 't1', prompt: 'build a page', history: [], signal: live() })).rejects.toThrow(/empty reply/);
+    expect(runs[0]?.status).toBe('failed');
+  });
+  it('tells the model how to create files and lists the project root', async () => {
+    const s = setup('ok');
+    const cwd = mkdtempSync(join(tmpdir(), 'orbyte-ws-'));
+    writeFileSync(join(cwd, 'readme.md'), 'x');
+    const client = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, cwd });
+    await client.next({ taskId: 't2', prompt: 'build a page', history: [], signal: live() });
+    const text = s.calls()[0]!.args[s.calls()[0]!.args.indexOf('-p') + 1]!;
+    expect(text).toMatch(/empty "search"/);
+    expect(text).toMatch(/Project root contains: readme\.md/);
   });
 });
 

@@ -27,6 +27,8 @@ interface WorkspaceState {
   edit(draft: string): void;
   save(): Promise<boolean>;
   refreshGit(): Promise<void>;
+  /** After the assistant writes a file: re-list its folders, refresh git, and open it unless another file is open. */
+  revealChange(path: string): Promise<void>;
   showDiff(path: string): Promise<void>;
   closeDiff(): void;
 }
@@ -116,6 +118,17 @@ export function createWorkspaceStore(api: OrbyteApi) {
         } finally {
           set({ busy: false });
         }
+      },
+
+      async revealChange(path) {
+        if (!get().info) return;
+        const parts = path.split('/');
+        const dirs = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
+        await Promise.all(['', ...dirs].map((d) => list(d)));
+        set((s) => ({ expanded: { ...s.expanded, ...Object.fromEntries(dirs.map((d) => [d, true])) } }));
+        await get().refreshGit();
+        const f = get().file;
+        if (!f || f.path === path) await get().openFile(path); // never replace a different file the user is editing
       },
 
       async refreshGit() {

@@ -28,7 +28,8 @@ const loading = <p className="muted">Loading…</p>;
 function Assistant() {
   const file = useWs((s) => s.file?.path ?? null);
   const project = useWs((s) => s.info?.name ?? null);
-  return <AssistantPane api={window.orbyte} context={{ file, project }} />;
+  const revealChange = useWs((s) => s.revealChange);
+  return <AssistantPane api={window.orbyte} context={{ file, project, onApplied: (p) => void revealChange(p) }} />;
 }
 
 function Themed({ children }: { children: ReactNode }) {
