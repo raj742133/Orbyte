@@ -23,6 +23,8 @@ export interface TaskProgressEvent {
 }
 export interface EventPayloads {
   'tasks:progress': TaskProgressEvent;
+  /** Files in the open workspace changed on disk (debounced). Carries no paths: the renderer re-reads through IPC. */
+  'workspace:changed': { at: number };
   'terminal:data': TerminalDataEvent;
   'terminal:exit': TerminalExitEvent;
 }

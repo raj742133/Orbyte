@@ -90,7 +90,11 @@ function start(store: OpenResult): void {
   void secrets.registerAll().catch((err: unknown) => log('warn', `secret registration failed: ${String(err)}`));
   // The renderer gets the reason without local paths; the full text stays in the main log.
   const publicReason = store.safeModeReason && redactor.redact(store.safeModeReason).replaceAll(app.getPath('userData'), '<userData>');
-  const workspace = createWorkspaceSession((m) => log('warn', m), (abs) => shell.trashItem(abs));
+  const workspace = createWorkspaceSession(
+    (m) => log('warn', m),
+    (abs) => shell.trashItem(abs),
+    () => mainWindow?.webContents.send('workspace:changed', { at: Date.now() }),
+  );
   // Dev/E2E only: open this folder instead of showing the picker. Ignored in packaged builds.
   const e2eWorkspace = app.isPackaged ? undefined : process.env['ORBYTE_E2E_WORKSPACE'];
   const pickFolder = async (): Promise<string | null> => {

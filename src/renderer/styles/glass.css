@@ -26,7 +26,7 @@
 body {
   background:
     radial-gradient(60vmax 45vmax at 12% 8%, color-mix(in srgb, var(--accent-solid) 30%, transparent), transparent 60%),
-    radial-gradient(55vmax 45vmax at 92% 92%, color-mix(in srgb, var(--accent-blue) 24%, transparent), transparent 62%),
+    radial-gradient(55vmax 45vmax at 92% 92%, color-mix(in srgb, var(--accent-solid) 24%, transparent), transparent 62%),
     var(--chrome-bg);
   background-attachment: fixed;
 }

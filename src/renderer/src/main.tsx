@@ -6,6 +6,8 @@ import { App } from './App';
 import { AssistantPane } from './AssistantPane';
 import { Explorer } from './Explorer';
 import { Finder } from './Finder';
+import { CommandPalette } from './CommandPalette';
+import { PreviewPane } from './PreviewPane';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
 import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
@@ -18,11 +20,12 @@ import '../styles/glass.css';
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));
-const TerminalPane = lazy(() => import('./TerminalPane').then((m) => ({ default: m.TerminalPane })));
+const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
 
 const useStore = createAppStore(window.orbyte);
 const useWs = createWorkspaceStore(window.orbyte);
 void useStore.getState().load();
+window.orbyte.events?.on('workspace:changed', () => void useWs.getState().syncFromDisk());
 
 const loading = <p className="muted">Loading…</p>;
 
@@ -53,6 +56,7 @@ createRoot(document.getElementById('root')!).render(
       slots={{
         explorer: <Explorer useWs={useWs} />,
         assistant: <Assistant />,
+        preview: <PreviewPane useWs={useWs} />,
         editor: (
           <Suspense fallback={loading}>
             <EditorPane useWs={useWs} />
@@ -60,12 +64,13 @@ createRoot(document.getElementById('root')!).render(
         ),
         terminal: (
           <Suspense fallback={loading}>
-            <TerminalPane api={window.orbyte} />
+            <BottomPanel api={window.orbyte} useWs={useWs} />
           </Suspense>
         ),
       }}
     />
     <Finder useWs={useWs} api={window.orbyte} />
+    <CommandPalette useWs={useWs} />
     </Themed>
   </StrictMode>,
 );
