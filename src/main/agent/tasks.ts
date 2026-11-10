@@ -17,7 +17,12 @@ export interface TaskRunnerDeps {
   provider: (id: string) => Provider;
   workspace: () => Workspace | null;
   /** Builds the model client for a provider. Throws for kinds that cannot run tasks. */
-  clientFor: (p: Provider, ctx: { cwd: string; onRun: (r: RunReport) => void; model?: string; effort?: string }) => Promise<ModelClient>;
+  clientFor: (
+    p: Provider,
+    ctx: { cwd: string; onRun: (r: RunReport) => void; onStep: (s: { taskId: string | undefined; text: string }) => void; model?: string; effort?: string },
+  ) => Promise<ModelClient>;
+  /** Live progress sink (main -> renderer event). Failures here never affect the run. */
+  onProgress?: (e: { taskId: string; text: string; at: number }) => void;
   maxSteps?: number;
 }
 
@@ -51,6 +56,15 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     }
   };
 
+  const onStep = (s: { taskId: string | undefined; text: string }) => {
+    if (!s.taskId) return;
+    try {
+      deps.onProgress?.({ taskId: s.taskId, text: s.text, at: Date.now() });
+    } catch {
+      /* progress is best-effort */
+    }
+  };
+
   return {
     async start({ providerId, prompt, model: modelOverride, effort }) {
       const ws = deps.workspace();
@@ -59,7 +73,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
       if (active.size > 0) throw new AppError('BUSY', 'A task is already running. Cancel it or wait for it to finish.');
       const provider = deps.provider(providerId);
       if (!provider.enabled) throw new AppError('PROVIDER_FAILED', 'This provider is disabled');
-      const model = await deps.clientFor(provider, { cwd: ws.root, onRun, model: modelOverride, effort });
+      const model = await deps.clientFor(provider, { cwd: ws.root, onRun, onStep, model: modelOverride, effort });
 
       const task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt });
       const ac = new AbortController();

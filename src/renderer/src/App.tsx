@@ -1,4 +1,4 @@
-import { type FocusEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { SIGN_IN_EVENT } from './AssistantPane';
 import { Icon } from './icons';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
@@ -17,6 +17,27 @@ type Area = (typeof PANELS)[number]['area'];
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
 type View = 'workspace' | 'assistant' | 'preview';
 const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' ? a : 'workspace');
+
+// Draggable dividers. Each one owns a CSS size variable on the workbench; defaults stay in tokens.css.
+const SPLITS = [
+  { key: 'sidebar', cssVar: '--sidebar-width', area: 'explorer', axis: 'x', sign: 1, min: 180, max: 520, label: 'Resize Explorer' },
+  { key: 'dock', cssVar: '--dock-width', area: 'assistant', axis: 'x', sign: -1, min: 300, max: 720, label: 'Resize Assistant' },
+  { key: 'bottom', cssVar: '--bottom-panel-height', area: 'terminal', axis: 'y', sign: -1, min: 120, max: 640, label: 'Resize Terminal' },
+] as const;
+type Split = (typeof SPLITS)[number];
+type Sizes = Partial<Record<Split['key'], number>>;
+const LAYOUT_KEY = 'orbyte:layout';
+const clamp = (s: Split, n: number) => Math.round(Math.min(s.max, Math.max(s.min, n)));
+function loadSizes(): Sizes {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Record<string, unknown>;
+    const out: Sizes = {};
+    for (const s of SPLITS) if (typeof raw[s.key] === 'number') out[s.key] = clamp(s, raw[s.key] as number);
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 interface Props {
   useStore: AppStore;
@@ -42,6 +63,48 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
     requestAnimationFrame(() => document.getElementById(`region-${area}`)?.focus());
   };
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [sizes, setSizes] = useState<Sizes>(loadSizes);
+  const [dragging, setDragging] = useState<Split['key'] | null>(null);
+  const drag = useRef<{ pos: number; size: number } | null>(null);
+  const resize = (s: Split, n: number | undefined) =>
+    setSizes((cur) => {
+      const next = { ...cur };
+      if (n == null) delete next[s.key];
+      else next[s.key] = clamp(s, n);
+      try {
+        localStorage.setItem(LAYOUT_KEY, JSON.stringify(next));
+      } catch {
+        /* layout is a convenience; ignore a full or blocked store */
+      }
+      return next;
+    });
+  const measure = (s: Split) => {
+    const r = document.getElementById(`region-${s.area}`)?.getBoundingClientRect();
+    return r ? (s.axis === 'x' ? r.width : r.height) : s.min;
+  };
+  const onSplitDown = (s: Split) => (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { pos: s.axis === 'x' ? e.clientX : e.clientY, size: measure(s) };
+    setDragging(s.key);
+  };
+  const onSplitMove = (s: Split) => (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current || dragging !== s.key) return;
+    resize(s, drag.current.size + s.sign * ((s.axis === 'x' ? e.clientX : e.clientY) - drag.current.pos));
+  };
+  const onSplitUp = () => {
+    drag.current = null;
+    setDragging(null);
+  };
+  const onSplitKey = (s: Split) => (e: KeyboardEvent<HTMLDivElement>) => {
+    const grow = s.axis === 'x' ? (s.sign > 0 ? 'ArrowRight' : 'ArrowLeft') : 'ArrowUp';
+    const shrink = s.axis === 'x' ? (s.sign > 0 ? 'ArrowLeft' : 'ArrowRight') : 'ArrowDown';
+    if (e.key !== grow && e.key !== shrink) return;
+    e.preventDefault();
+    resize(s, measure(s) + (e.key === grow ? 16 : -16));
+  };
+  const sizeStyle: Record<string, string> = {};
+  for (const s of SPLITS) if (sizes[s.key] != null) sizeStyle[s.cssVar] = `${sizes[s.key]}px`;
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   useEffect(() => applyAppearance(settings), [settings]);
@@ -62,7 +125,7 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
   };
 
   return (
-    <div className="workbench" data-view={view} onFocus={onFocus}>
+    <div className="workbench" data-view={view} data-resizing={dragging ? '' : undefined} style={sizeStyle as CSSProperties} onFocus={onFocus}>
       <header className="topbar">
         <h1 className="brand">
           <Icon name="logo" />
@@ -126,6 +189,27 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
           </Tag>
         );
       })}
+      {SPLITS.map((s) => (
+        <div
+          key={s.key}
+          role="separator"
+          tabIndex={0}
+          className={`split split-${s.key}`}
+          aria-label={s.label}
+          aria-orientation={s.axis === 'x' ? 'vertical' : 'horizontal'}
+          aria-valuemin={s.min}
+          aria-valuemax={s.max}
+          aria-valuenow={sizes[s.key]}
+          title="Drag to resize. Double-click to reset."
+          data-dragging={dragging === s.key ? '' : undefined}
+          onPointerDown={onSplitDown(s)}
+          onPointerMove={onSplitMove(s)}
+          onPointerUp={onSplitUp}
+          onPointerCancel={onSplitUp}
+          onDoubleClick={() => resize(s, undefined)}
+          onKeyDown={onSplitKey(s)}
+        />
+      ))}
       <footer className="statusbar" aria-label="Status">
         {statusStart}
         <span role="status">

@@ -63,8 +63,8 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
-  --radius-sm: 5px;
-  --radius-md: 7px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -150,9 +150,13 @@
   --control-min-height: 32px;
   --swatch-size: 20px;
   --icon-size: 15px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --gap: 6px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-panel: 14px;
+  --gap: 8px;
+  --sidebar-min: 180px;
+  --dock-min: 300px;
+  --bottom-min: 120px;
   --card-bg: var(--surface-raised);
   --card-border: 1px solid var(--border-subtle);
   --hover-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);

@@ -9,6 +9,7 @@ export interface ClientDeps {
   reveal: (secretRefId: string) => Promise<string>;
   cwd: string;
   onRun: (r: RunReport) => void;
+  onStep?: AgentCliDeps['onStep'];
   /** Tests inject a fake CLI. */
   resolve?: AgentCliDeps['resolve'];
   /** Per-run overrides from the Assistant composer. */
@@ -22,5 +23,5 @@ export async function modelClientFor(p: Provider, deps: ClientDeps): Promise<Mod
   if (!t.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
   // The key is read once per task and lives only in this closure and the child's environment.
   const key = t.value.mode === 'api-key' && p.secretRefId ? await deps.reveal(p.secretRefId) : undefined;
-  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, resolve: deps.resolve });
+  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve });
 }

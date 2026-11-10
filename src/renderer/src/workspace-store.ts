@@ -14,7 +14,16 @@ interface WorkspaceState {
   /** Directory path ('' = root) -> its entries, once listed. */
   dirs: Record<string, DirEntry[]>;
   expanded: Record<string, boolean>;
+  /** Every open tab, in order. `file` is the active one (null when none are open). */
+  tabs: OpenFile[];
   file: OpenFile | null;
+  /** 1-based caret position of the active editor, for the status bar. */
+  cursor: { line: number; col: number } | null;
+  setCursor(line: number, col: number): void;
+  /** One-shot request for the editor to move the caret (search results). `n` makes repeats distinct. */
+  reveal: { path: string; line: number; n: number } | null;
+  /** Opens a file and, when a line is given, puts the caret there. */
+  openAt(path: string, line?: number): Promise<void>;
   git: GitStatus | null;
   diff: GitDiff | null;
   busy: boolean;
@@ -24,14 +33,42 @@ interface WorkspaceState {
   openFile(path: string): Promise<void>;
   /** Creates a new empty file (path relative to the workspace), refreshes its folder and opens it. */
   createFile(path: string): Promise<boolean>;
+  /** Creates one folder (path relative to the workspace) and shows it. */
+  createFolder(path: string): Promise<boolean>;
+  /** Renames or moves a file or folder; open tabs under it follow the new path. */
+  renameEntry(from: string, to: string): Promise<boolean>;
+  /** Moves a file or folder to the OS trash and closes any tabs under it. */
+  deleteEntry(path: string): Promise<boolean>;
   edit(draft: string): void;
+  /** Makes an already open tab the active one. */
+  activate(path: string): void;
+  /** Closes a tab. A tab with unsaved edits is only closed when `force` is set (the UI asks first). */
+  closeTab(path: string, force?: boolean): boolean;
   save(): Promise<boolean>;
   refreshGit(): Promise<void>;
   /** After the assistant writes a file: re-list its folders, refresh git, and open it unless another file is open. */
   revealChange(path: string): Promise<void>;
-  showDiff(path: string): Promise<void>;
+  showDiff(path: string, staged?: boolean): Promise<void>;
+  stage(paths: string[]): Promise<void>;
+  unstage(paths: string[]): Promise<void>;
+  /** Commits what is staged. Resolves to null on success or the error text. */
+  commit(message: string): Promise<string | null>;
   closeDiff(): void;
 }
+
+/** Keeps `file` (the active tab) in step with `tabs`. */
+const withTabs = (tabs: OpenFile[], activePath: string | null) => ({
+  tabs,
+  file: tabs.find((t) => t.path === activePath) ?? null,
+});
+const isDirty = (f: OpenFile) => f.draft !== f.content;
+
+const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const under = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
+const NAME_ERRORS: Record<string, string> = {
+  CONFLICT: 'An item with that name already exists.',
+  NOT_FOUND: 'That location no longer exists.',
+};
 
 const msg = (r: { message?: string }, fallback: string) => r.message || fallback;
 
@@ -50,7 +87,10 @@ export function createWorkspaceStore(api: OrbyteApi) {
       info: null,
       dirs: {},
       expanded: {},
+      tabs: [],
       file: null,
+      cursor: null,
+      reveal: null,
       git: null,
       diff: null,
       busy: false,
@@ -60,7 +100,7 @@ export function createWorkspaceStore(api: OrbyteApi) {
         const r = await api.workspace.open();
         if (!r.ok) return set({ error: msg(r, 'The folder could not be opened.') });
         if (!r.data) return; // picker cancelled
-        set({ info: r.data, dirs: {}, expanded: {}, file: null, diff: null, error: null });
+        set({ info: r.data, dirs: {}, expanded: {}, ...withTabs([], null), diff: null, error: null });
         await Promise.all([list(''), get().refreshGit()]);
       },
 
@@ -73,7 +113,38 @@ export function createWorkspaceStore(api: OrbyteApi) {
       async openFile(path) {
         const r = await api.workspace.read({ path });
         if (!r.ok) return set({ error: msg(r, 'The file could not be opened.') });
-        set({ file: { ...r.data, draft: r.data.content }, diff: null, error: null });
+        const { tabs, file } = get();
+        const existing = tabs.find((t) => t.path === path);
+        // A tab with unsaved edits keeps them: switching files must never discard work.
+        const next: OpenFile = existing && isDirty(existing) ? existing : { ...r.data, draft: r.data.content };
+        const list2 = existing ? tabs.map((t) => (t.path === path ? next : t)) : [...tabs, next];
+        set({ ...withTabs(list2, path), diff: file?.path === path ? get().diff : null, error: null });
+      },
+
+      async openAt(path, line) {
+        await get().openFile(path);
+        if (line && get().file?.path === path) set({ reveal: { path, line, n: Date.now() } });
+      },
+
+      setCursor(line, col) {
+        const c = get().cursor;
+        if (!c || c.line !== line || c.col !== col) set({ cursor: { line, col } });
+      },
+
+      activate(path) {
+        if (get().file?.path === path || !get().tabs.some((t) => t.path === path)) return;
+        set({ ...withTabs(get().tabs, path), diff: null });
+      },
+
+      closeTab(path, force = false) {
+        const { tabs, file } = get();
+        const i = tabs.findIndex((t) => t.path === path);
+        if (i < 0) return false;
+        if (isDirty(tabs[i]!) && !force) return false;
+        const rest = tabs.filter((t) => t.path !== path);
+        const nextActive = file?.path === path ? (rest[i] ?? rest[i - 1])?.path ?? null : (file?.path ?? null);
+        set({ ...withTabs(rest, nextActive), diff: file?.path === path ? null : get().diff });
+        return true;
       },
 
       async createFile(path) {
@@ -91,9 +162,62 @@ export function createWorkspaceStore(api: OrbyteApi) {
         return true;
       },
 
+      async createFolder(path) {
+        const r = await api.workspace.mkdir({ path });
+        if (!r.ok) {
+          set({ error: NAME_ERRORS[r.code] ?? msg(r, 'The folder could not be created.') });
+          return false;
+        }
+        const parent = parentOf(path);
+        await list(parent);
+        set((s) => ({ expanded: { ...s.expanded, ...(parent ? { [parent]: true } : {}) }, error: null }));
+        return true;
+      },
+
+      async renameEntry(from, to) {
+        const r = await api.workspace.rename({ from, to });
+        if (!r.ok) {
+          set({ error: NAME_ERRORS[r.code] ?? msg(r, 'The item could not be renamed.') });
+          return false;
+        }
+        const move = (p: string) => (under(p, from) ? to + p.slice(from.length) : p);
+        const { tabs, file, expanded } = get();
+        const nextTabs = tabs.map((t) => (under(t.path, from) ? { ...t, path: move(t.path) } : t));
+        const reopen = Object.keys(expanded).filter((k) => expanded[k] && under(k, from)).map(move);
+        set((s) => ({
+          ...withTabs(nextTabs, file ? move(file.path) : null),
+          dirs: Object.fromEntries(Object.entries(s.dirs).filter(([k]) => !under(k, from))),
+          expanded: Object.fromEntries(Object.entries(s.expanded).map(([k, v]) => [move(k), v])),
+          diff: null,
+          error: null,
+        }));
+        await Promise.all([...new Set([parentOf(from), parentOf(to), ...reopen])].map((d) => list(d)));
+        await get().refreshGit();
+        return true;
+      },
+
+      async deleteEntry(path) {
+        const r = await api.workspace.delete({ path });
+        if (!r.ok) {
+          set({ error: msg(r, 'The item could not be deleted.') });
+          return false;
+        }
+        for (const t of get().tabs.filter((x) => under(x.path, path))) get().closeTab(t.path, true);
+        set((s) => ({
+          dirs: Object.fromEntries(Object.entries(s.dirs).filter(([k]) => !under(k, path))),
+          expanded: Object.fromEntries(Object.entries(s.expanded).filter(([k]) => !under(k, path))),
+          error: null,
+        }));
+        await list(parentOf(path));
+        await get().refreshGit();
+        return true;
+      },
+
       edit(draft) {
         const f = get().file;
-        if (f && f.draft !== draft) set({ file: { ...f, draft } });
+        if (!f || f.draft === draft) return;
+        const next = { ...f, draft };
+        set({ tabs: get().tabs.map((t) => (t.path === f.path ? next : t)), file: next });
       },
 
       async save() {
@@ -111,7 +235,11 @@ export function createWorkspaceStore(api: OrbyteApi) {
             });
             return false;
           }
-          set({ file: { ...f, content: f.draft, hash: r.data.hash, size: r.data.size }, error: null });
+          const saved = { ...f, content: f.draft, hash: r.data.hash, size: r.data.size };
+          const cur = get().tabs.find((t) => t.path === f.path);
+          // Keep anything typed while the write was in flight.
+          const merged = cur && cur.draft !== f.draft ? { ...saved, draft: cur.draft } : saved;
+          set({ tabs: get().tabs.map((t) => (t.path === f.path ? merged : t)), file: get().file?.path === f.path ? merged : get().file, error: null });
           await get().refreshGit();
           if (get().diff?.path === f.path) await get().showDiff(f.path);
           return true;
@@ -128,7 +256,13 @@ export function createWorkspaceStore(api: OrbyteApi) {
         set((s) => ({ expanded: { ...s.expanded, ...Object.fromEntries(dirs.map((d) => [d, true])) } }));
         await get().refreshGit();
         const f = get().file;
-        if (!f || f.path === path) await get().openFile(path); // never replace a different file the user is editing
+        const open = get().tabs.some((t) => t.path === path);
+        // Open a new file only when nothing is open; refresh a file that is already a tab (unsaved edits are kept).
+        if (!f || open) {
+          const active = get().file?.path;
+          await get().openFile(path);
+          if (f && active && active !== path) get().activate(active);
+        }
       },
 
       async refreshGit() {
@@ -136,8 +270,28 @@ export function createWorkspaceStore(api: OrbyteApi) {
         set({ git: r.ok ? r.data : null });
       },
 
-      async showDiff(path) {
-        const r = await api.git.diff({ path });
+      async stage(paths) {
+        const r = await api.git.stage({ paths });
+        if (!r.ok) set({ error: msg(r, 'The files could not be staged.') });
+        await get().refreshGit();
+      },
+
+      async unstage(paths) {
+        const r = await api.git.unstage({ paths });
+        if (!r.ok) set({ error: msg(r, 'The files could not be unstaged.') });
+        await get().refreshGit();
+      },
+
+      async commit(message) {
+        const r = await api.git.commit({ message });
+        await get().refreshGit();
+        if (!r.ok) return msg(r, 'The commit failed.');
+        set({ diff: null, error: null });
+        return null;
+      },
+
+      async showDiff(path, staged = false) {
+        const r = await api.git.diff(staged ? { path, staged } : { path });
         if (!r.ok) return set({ error: msg(r, 'The diff could not be loaded.') });
         set({ diff: r.data, error: null });
       },

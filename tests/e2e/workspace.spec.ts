@@ -1,6 +1,6 @@
 // TESTING.md Phase 2 E2E: fixture edit + save, Git diff, terminal process cleanup, path security, in the built app.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -59,7 +59,7 @@ test('opens the fixture, edits and saves a file, and shows its Git diff', async 
 
   await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
   await page.getByRole('button', { name: 'hello.ts' }).click();
-  await expect(page.locator('.editor-file')).toContainText('src/hello.ts');
+  await expect(page.getByRole('tab', { name: /hello\.ts/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.view-lines')).toContainText('greeting');
   // Monaco's worker runs under worker-src 'self' (no blob:) instead of silently falling back to the main thread.
   await expect.poll(() => page.workers().length).toBeGreaterThan(0);
@@ -140,6 +140,9 @@ test('Assistant Sign in opens the Terminal with a running shell (it types only t
       ok: true,
       data: [{ id: '11111111-1111-4111-8111-111111111111', label: 'Antigravity CLI (signed in)', kind: 'agent-cli', target: '{"command":"agy","mode":"login","loginTermsAcknowledged":true}', secretRefId: null, billing: 'subscription', privacy: 'cloud', latencyMs: 'unknown', enabled: true, capabilities: {}, quotaNotice: null, createdAt: 1 }],
     }));
+    // Sign in is offered only after a failed run, so give the panel one.
+    ipcMain.removeHandler('tasks:list');
+    ipcMain.handle('tasks:list', () => ({ ok: true, data: [{ id: 'task-failed-1', workspaceId: 'w1', mode: 'approval-first', status: 'failed', createdAt: 1, updatedAt: 2 }] }));
   });
   await page.reload();
   await page.waitForSelector('.workbench');
@@ -169,4 +172,134 @@ test('Explorer New file creates and opens a file, and the Assistant is docked be
   await page.keyboard.press('Enter');
   await expect(page.locator('.explorer-new [role="alert"]')).toContainText('already exists');
   expect(readFileSync(join(ws, 'README.md'), 'utf8')).toBe('# Fixture\n');
+});
+
+test('Explorer creates folders, renames (tabs follow), and deletes to the trash after a confirm', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await page.getByLabel('New folder name').fill('made');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('treeitem', { name: /made/ })).toBeVisible();
+  expect(existsSync(join(ws, 'made'))).toBe(true);
+
+  // A name that is taken is refused and nothing is overwritten.
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await page.getByLabel('New folder name').fill('src');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.explorer-new [role="alert"]')).toContainText('already exists');
+  await page.keyboard.press('Escape');
+
+  // Context menu on a folder -> New file prefilled with the folder path.
+  await page.getByRole('treeitem', { name: /made/ }).locator('.tree-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'New file' }).click();
+  await page.getByLabel('New file name').fill('made/note.txt');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('treeitem', { name: /note\.txt/ })).toBeVisible();
+
+  // Rename the folder: the open tab follows the new path.
+  await page.getByRole('treeitem', { name: /made/ }).locator('.tree-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel('Rename made').fill('renamed');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('treeitem', { name: /renamed/ })).toBeVisible();
+  expect(existsSync(join(ws, 'renamed', 'note.txt'))).toBe(true);
+  expect(existsSync(join(ws, 'made'))).toBe(false);
+
+  // Delete asks first: cancelling keeps it, accepting removes it.
+  const row = () => page.getByRole('treeitem', { name: /renamed/ }).locator('.tree-row').first();
+  page.once('dialog', (d) => void d.dismiss());
+  await row().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  expect(existsSync(join(ws, 'renamed'))).toBe(true);
+  page.once('dialog', (d) => void d.accept());
+  await row().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page.getByRole('treeitem', { name: /renamed/ })).toHaveCount(0);
+  expect(existsSync(join(ws, 'renamed'))).toBe(false);
+});
+
+test('Ctrl+P opens a file by fuzzy name and Ctrl+Shift+F jumps to a matching line', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+
+  await page.keyboard.press('Control+p');
+  await page.getByLabel('Go to file').fill('hlo');
+  await expect(page.getByRole('listbox', { name: 'Results' }).getByRole('option').first()).toContainText('hello.ts');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Quick open' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible();
+
+  await page.keyboard.press('Control+Shift+f');
+  await page.getByLabel('Search text').fill('GREETING');
+  const hit = page.getByRole('listbox', { name: 'Results' }).getByRole('option').filter({ hasText: 'hello.ts:1' });
+  await expect(hit).toBeVisible();
+  await hit.click();
+  await expect(page.getByRole('dialog', { name: 'Search in files' })).toHaveCount(0);
+
+  await page.keyboard.press('Control+p');
+  await expect(page.getByLabel('Go to file')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Quick open' })).toHaveCount(0);
+});
+
+test('Editor keeps several files open as tabs and never loses unsaved edits when switching', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
+  await page.getByRole('button', { name: 'hello.ts' }).click();
+  await page.getByRole('button', { name: 'README.md' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tab', { name: /README\.md/ })).toHaveAttribute('aria-selected', 'true');
+
+  // Edit README, switch away to hello.ts, and come back: the unsaved text is still there.
+  await page.locator('.editor-host .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('UNSAVED-MARK');
+  await page.getByRole('tab', { name: /hello\.ts/ }).click();
+  await expect(page.locator('.view-lines')).toContainText('greeting');
+  await expect(page.getByRole('tab', { name: /README\.md/ }).getByLabel('Unsaved changes')).toBeVisible();
+  await page.getByRole('tab', { name: /README\.md/ }).click();
+  await expect(page.locator('.view-lines')).toContainText('UNSAVED-MARK');
+  await expect(page.locator('.statusbar')).toContainText(/Ln \d+, Col \d+/);
+  expect(readFileSync(join(ws, 'README.md'), 'utf8')).toBe('# Fixture\n');
+
+  // Closing a clean tab activates its neighbour; closing a dirty one asks first.
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByRole('button', { name: 'Close README.md' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Close README.md' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByRole('tab', { name: /hello\.ts/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Source control stages a saved change, shows the staged diff, and commits it', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
+  await page.getByRole('button', { name: 'hello.ts' }).click();
+  await page.locator('.editor-host .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('export const staged = 1;');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+
+  const scm = page.getByRole('region', { name: 'Source control' });
+  const commit = scm.getByRole('button', { name: /^Commit/ });
+  await expect(scm.getByRole('list', { name: 'Changes' })).toContainText('hello.ts');
+  await expect(commit).toBeDisabled();
+
+  await scm.getByRole('button', { name: 'Stage src/hello.ts' }).click();
+  await expect(scm.getByRole('list', { name: 'Staged changes' })).toContainText('hello.ts');
+  await scm.getByRole('list', { name: 'Staged changes' }).getByRole('button', { name: /hello\.ts/ }).first().click();
+  await expect(page.getByTestId('git-diff')).toContainText('+export const staged = 1;');
+
+  await scm.getByLabel('Commit message').fill('add staged const');
+  await expect(commit).toBeEnabled();
+  await commit.click();
+  await expect(scm.getByRole('status')).toHaveText('Committed.');
+  await expect(scm.getByRole('list', { name: 'Staged changes' })).toHaveCount(0);
+  expect(git(ws, 'log', '-1', '--format=%s').toString().trim()).toBe('add staged const');
 });

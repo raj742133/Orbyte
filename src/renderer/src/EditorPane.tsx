@@ -13,25 +13,44 @@ const LANG_BY_EXT: Record<string, string> = {
 };
 const langFor = (path: string) => LANG_BY_EXT[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext';
 
+// Monaco's stock themes paint an opaque slab; these keep its syntax colours but let the panel surface show through.
+const CLEAR = { 'editor.background': '#00000000', 'editorGutter.background': '#00000000', 'minimap.background': '#00000000' };
+monaco.editor.defineTheme('orbyte-dark', { base: 'vs-dark', inherit: true, rules: [], colors: CLEAR });
+monaco.editor.defineTheme('orbyte-light', { base: 'vs', inherit: true, rules: [], colors: CLEAR });
+
+const modelUri = (p: string) => `/${p}`;
+
 function themeName() {
-  return document.documentElement.dataset.theme === 'light' ? 'vs' : 'vs-dark';
+  return document.documentElement.dataset.theme === 'light' ? 'orbyte-light' : 'orbyte-dark';
 }
 
 export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const host = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<(p: string) => void>(() => {});
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const path = useWs((s) => s.file?.path);
+  const tabs = useWs((s) => s.tabs);
+  const fileHash = useWs((s) => s.file?.hash);
   const dirty = useWs((s) => !!s.file && s.file.draft !== s.file.content);
   const busy = useWs((s) => s.busy);
   const error = useWs((s) => s.error);
   const diff = useWs((s) => s.diff);
-  const { save, edit, showDiff, closeDiff } = useWs.getState();
+  const reveal = useWs((s) => s.reveal);
+  const { save, edit, showDiff, closeDiff, activate, closeTab, setCursor } = useWs.getState();
+  const close = (p: string) => {
+    const t = useWs.getState().tabs.find((x) => x.path === p);
+    if (t && t.draft !== t.content && !window.confirm(`${p.split('/').pop()} has unsaved changes. Close it and discard them?`)) return;
+    closeTab(p, true);
+  };
 
   // One editor instance for the pane's lifetime.
   useEffect(() => {
     const ed = monaco.editor.create(host.current!, {
       automaticLayout: true,
       minimap: { enabled: false },
+      overviewRulerBorder: false,
+      overviewRulerLanes: 0,
+      hideCursorInOverviewRuler: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || undefined,
       theme: themeName(),
       readOnly: true,
@@ -40,6 +59,11 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     });
     ed.onDidChangeModelContent(() => edit(ed.getValue()));
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void useWs.getState().save());
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyW, () => {
+      const p = useWs.getState().file?.path;
+      if (p) closeRef.current(p);
+    });
+    ed.onDidChangeCursorPosition((e) => setCursor(e.position.lineNumber, e.position.column));
     editor.current = ed;
     const themeObserver = new MutationObserver(() => monaco.editor.setTheme(themeName()));
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -51,14 +75,21 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     };
   }, [edit, useWs]);
 
+  closeRef.current = close;
+
   // Swap the model when a different file is opened.
   useEffect(() => {
     const ed = editor.current;
     const f = useWs.getState().file;
     if (!ed) return;
     const old = ed.getModel();
+    if (f && old && path === f.path && old.uri.path === modelUri(f.path)) {
+      // Same file: only replace the text when it was changed from outside (agent patch, reload), never on a save.
+      if (old.getValue() !== f.draft) old.setValue(f.draft);
+      return;
+    }
     if (f) {
-      const model = monaco.editor.createModel(f.draft, langFor(f.path));
+      const model = monaco.editor.createModel(f.draft, langFor(f.path), monaco.Uri.from({ scheme: 'orbyte', path: modelUri(f.path) }));
       model.setEOL(f.eol === 'crlf' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
       ed.setModel(model);
       ed.updateOptions({ readOnly: false });
@@ -67,38 +98,67 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
       ed.updateOptions({ readOnly: true });
     }
     old?.dispose();
-  }, [path, useWs]);
+  }, [path, fileHash, useWs]);
+
+  // Search results: move the caret to the requested line once the right model is showing.
+  useEffect(() => {
+    const ed = editor.current;
+    if (!ed || !reveal || reveal.path !== path) return;
+    const line = Math.min(reveal.line, ed.getModel()?.getLineCount() ?? 1);
+    ed.setPosition({ lineNumber: line, column: 1 });
+    ed.revealLineInCenter(line);
+    ed.focus();
+  }, [reveal, path]);
 
   return (
     <div className="editor-pane">
       <div className="editor-toolbar">
-        {path ? (
-          <span className="editor-tab">
-            <Icon name="fileCode" />
-            <span className="editor-file" title={path}>
-              {path.includes('/') && <span className="tab-dir">{path.slice(0, path.lastIndexOf('/') + 1)}</span>}
-              {path.slice(path.lastIndexOf('/') + 1)}
-              {dirty && (
-                <span className="dirty" aria-label="Unsaved changes">
-                  {' '}●
+        {tabs.length ? (
+          <div className="editor-tabs" role="tablist" aria-label="Open files">
+            {tabs.map((t) => {
+              const name = t.path.slice(t.path.lastIndexOf('/') + 1);
+              const isDirty = t.draft !== t.content;
+              const active = t.path === path;
+              return (
+                <span
+                  key={t.path}
+                  role="tab"
+                  aria-selected={active}
+                  className={`editor-tab${active ? ' active' : ''}`}
+                  title={t.path}
+                  onClick={() => activate(t.path)}
+                  onAuxClick={(e) => e.button === 1 && close(t.path)}
+                >
+                  <Icon name="fileCode" />
+                  <span className="editor-file">{name}</span>
+                  {isDirty && <span className="dirty" aria-label="Unsaved changes">●</span>}
+                  <button
+                    type="button"
+                    className="tab-close"
+                    aria-label={`Close ${name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      close(t.path);
+                    }}
+                  >
+                    ×
+                  </button>
                 </span>
-              )}
-            </span>
-          </span>
+              );
+            })}
+          </div>
         ) : (
           <span className="editor-file editor-file-empty">Open a file to start editing.</span>
         )}
         {path && (
           <span className="toolbar-actions">
             <Button variant="ghost" label="Save" isDisabled={!dirty || busy} onClick={() => void save()} />
-            <button
-              type="button"
-              className="button ghost"
+            <Button
+              variant="ghost"
+              label={diff ? 'Hide diff' : 'Show diff'}
               aria-pressed={!!diff}
               onClick={() => (diff ? closeDiff() : void showDiff(path))}
-            >
-              {diff ? 'Hide diff' : 'Show diff'}
-            </button>
+            />
           </span>
         )}
       </div>

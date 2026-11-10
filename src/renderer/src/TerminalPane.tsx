@@ -12,7 +12,7 @@ import { Icon } from './icons';
 function xtermTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (n: string) => css.getPropertyValue(n).trim() || undefined;
-  return { background: v('--surface-0'), foreground: v('--text-primary'), cursor: v('--text-primary'), selectionBackground: v('--border-strong') };
+  return { background: '#00000000', foreground: v('--text-primary'), cursor: v('--text-primary'), selectionBackground: v('--border-strong') };
 }
 
 type Status =
@@ -35,6 +35,7 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
       cursorBlink: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || undefined,
       scrollback: 5000,
+      allowTransparency: true,
       theme: xtermTheme(),
     });
     const themeObserver = new MutationObserver(() => (t.options.theme = xtermTheme()));

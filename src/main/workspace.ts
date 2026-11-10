@@ -1,8 +1,8 @@
 // Workspace file operations. All paths go through fs-policy; writes are atomic with a hash check (R1, R2, R13, R17).
 import { createHash, randomBytes } from 'node:crypto';
-import { lstat, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
-import type { DirEntry, Encoding, Eol, FileContent, ListResult, WriteResult } from '../shared/schemas/workspace';
+import { lstat, mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
+import { basename, dirname, join, sep } from 'node:path';
+import type { DirEntry, Encoding, Eol, FileContent, ListResult, SearchResult, WriteResult } from '../shared/schemas/workspace';
 import { AppError } from './errors';
 import type { WorkspacePolicy } from './fs-policy';
 import { withLockRetry, type RetryLog } from './fs-retry';
@@ -43,6 +43,10 @@ async function preserveAcl(from: string, to: string): Promise<void> {
 
 export const MAX_READ_BYTES = 5 * 1024 * 1024;
 export const MAX_LIST_ENTRIES = 5000;
+export const MAX_WALK_FILES = 20_000;
+export const MAX_SEARCH_MATCHES = 500;
+const MAX_SEARCH_FILE_BYTES = 1024 * 1024;
+const SKIP_DIRS = new Set(['.git', 'node_modules', '.hg', '.svn']);
 
 export const sha256 = (buf: Uint8Array): string => createHash('sha256').update(buf).digest('hex');
 
@@ -97,13 +101,25 @@ export interface Workspace {
   readonly root: string;
   list(rel: string): Promise<ListResult>;
   read(rel: string): Promise<FileContent>;
+  /** Every regular file path (bounded), skipping .git and node_modules; links are not followed. */
+  files(): Promise<{ files: string[]; truncated: boolean }>;
+  /** Literal text search over text files (bounded). */
+  search(query: string, caseSensitive: boolean): Promise<SearchResult>;
   write(rel: string, content: string, expectedHash: string | null): Promise<WriteResult>;
+  /** Creates one folder; its parent must exist and the name must be free. */
+  mkdir(rel: string): Promise<void>;
+  /** Renames or moves inside the workspace. Never overwrites. */
+  rename(from: string, to: string): Promise<void>;
+  /** Moves to the OS trash (recoverable). Needs the trash hook. */
+  remove(rel: string): Promise<void>;
 }
 
 export interface WorkspaceHooks {
   log?: RetryLog;
   /** Test seam: runs after the temp file is written, before the pre-rename re-checks. */
   beforeCommit?: () => Promise<void>;
+  /** Moves an absolute path to the OS trash (Electron's shell.trashItem). Absent = delete is unavailable. */
+  trash?: (abs: string) => Promise<void>;
 }
 
 export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks = {}): Workspace {
@@ -118,6 +134,66 @@ export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks =
     }));
     entries.sort((a, b) => Number(b.kind === 'dir') - Number(a.kind === 'dir') || a.name.localeCompare(b.name));
     return { entries, truncated: dirents.length > MAX_LIST_ENTRIES };
+  }
+
+  async function files(): Promise<{ files: string[]; truncated: boolean }> {
+    const out: string[] = [];
+    const queue = [''];
+    let truncated = false;
+    while (queue.length && !truncated) {
+      const dir = queue.shift() as string;
+      let dirents;
+      try {
+        const { abs, exists } = await policy.resolveForRead(dir);
+        if (!exists) continue;
+        dirents = await readdir(abs, { withFileTypes: true });
+      } catch {
+        continue; // an unreadable or rejected folder is skipped, not fatal
+      }
+      dirents.sort((a, b) => a.name.localeCompare(b.name));
+      for (const d of dirents) {
+        const rel = joinRel(dir, d.name);
+        if (d.isDirectory()) {
+          if (!SKIP_DIRS.has(d.name)) queue.push(rel);
+        } else if (d.isFile()) {
+          if (out.length >= MAX_WALK_FILES) {
+            truncated = true;
+            break;
+          }
+          out.push(rel);
+        }
+      }
+    }
+    return { files: out, truncated };
+  }
+
+  async function search(query: string, caseSensitive: boolean): Promise<SearchResult> {
+    const needle = caseSensitive ? query : query.toLowerCase();
+    const matches: SearchResult['matches'] = [];
+    const all = await files();
+    let truncated = all.truncated;
+    for (const rel of all.files) {
+      if (matches.length >= MAX_SEARCH_MATCHES) {
+        truncated = true;
+        break;
+      }
+      let content: string;
+      try {
+        const { abs, exists } = await policy.resolveForRead(rel);
+        if (!exists || (await stat(abs)).size > MAX_SEARCH_FILE_BYTES) continue;
+        content = decodeText(await readFile(abs)).content;
+      } catch {
+        continue; // binary, unreadable or rejected: not searchable
+      }
+      const lines = content.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const hay = caseSensitive ? lines[i] as string : (lines[i] as string).toLowerCase();
+        if (!hay.includes(needle)) continue;
+        matches.push({ path: rel, line: i + 1, text: (lines[i] as string).trim().slice(0, 300) });
+        if (matches.length >= MAX_SEARCH_MATCHES) break;
+      }
+    }
+    return { matches, truncated };
   }
 
   async function read(rel: string): Promise<FileContent> {
@@ -182,5 +258,35 @@ export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks =
     return { hash: sha256(bytes), size: bytes.length };
   }
 
-  return { root: policy.root, list, read, write };
+  async function makeDir(rel: string): Promise<void> {
+    if (rel === '') throw new AppError('PATH_REJECTED', 'Path rejected: empty');
+    const target = await policy.resolveForWrite(rel);
+    if (target.exists) throw new AppError('CONFLICT', 'A file or folder with that name already exists.');
+    const parentSt = await lstat(dirname(target.abs)).catch(() => null);
+    if (!parentSt?.isDirectory()) throw new AppError('NOT_FOUND', 'Parent folder does not exist');
+    await mkdir(target.abs);
+  }
+
+  async function renamePath(from: string, to: string): Promise<void> {
+    if (from === '' || to === '') throw new AppError('PATH_REJECTED', 'Path rejected: empty');
+    const src = await policy.resolveForWrite(from);
+    const dst = await policy.resolveForWrite(to);
+    if (!src.exists) throw new AppError('NOT_FOUND', 'The item no longer exists.');
+    const caseOnly = src.abs !== dst.abs && src.abs.toLowerCase() === dst.abs.toLowerCase();
+    if (dst.exists && !caseOnly) throw new AppError('CONFLICT', 'A file or folder with that name already exists.');
+    if (dst.abs.toLowerCase().startsWith(src.abs.toLowerCase() + sep)) throw new AppError('PATH_REJECTED', 'A folder cannot be moved into itself.');
+    const parentSt = await lstat(dirname(dst.abs)).catch(() => null);
+    if (!parentSt?.isDirectory()) throw new AppError('NOT_FOUND', 'Destination folder does not exist');
+    await withLockRetry(`rename ${from}`, () => rename(src.abs, dst.abs), hooks.log);
+  }
+
+  async function removePath(rel: string): Promise<void> {
+    if (rel === '') throw new AppError('PATH_REJECTED', 'Path rejected: empty');
+    if (!hooks.trash) throw new AppError('PROVIDER_FAILED', 'Deleting is not available here.');
+    const target = await policy.resolveForWrite(rel);
+    if (!target.exists) throw new AppError('NOT_FOUND', 'The item no longer exists.');
+    await hooks.trash(target.abs);
+  }
+
+  return { root: policy.root, list, read, files, search, write, mkdir: makeDir, rename: renamePath, remove: removePath };
 }

@@ -38,6 +38,18 @@ export interface AgentCliDeps {
   baseEnv?: NodeJS.ProcessEnv;
   now?: () => number;
   onRun?: (r: RunReport) => void;
+  /** Live progress: one short, scrubbed line per `step_update` event. The text is untrusted display data. */
+  onStep?: (s: { taskId: string | undefined; text: string }) => void;
+}
+
+/** Best-effort one-line summary of a step_update payload (its field names are unverified, so try the common ones). */
+export function stepText(o: Record<string, unknown>): string {
+  const pick = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : '');
+  const label = pick('description') || pick('summary') || pick('title') || pick('text') || pick('message') || pick('step') || pick('name');
+  const kind = pick('tool') || pick('tool_name') || pick('step_type') || pick('kind') || pick('status');
+  const text = [kind && kind !== label ? kind : '', label].filter(Boolean).join(': ');
+  // Real agy step_update events carry step_index / state / text_delta (deltas are partial text, so not shown).
+  return text || (typeof o['step_index'] === 'number' ? `Step ${o['step_index']}${pick('state') ? ` (${pick('state').toLowerCase()})` : ''}` : '');
 }
 
 const MAX_PROMPT_CHARS = 24_000; // keeps the command line well under the Windows limit
@@ -162,6 +174,10 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         const o = nested && typeof nested === 'object' ? { ...top, ...(nested as Record<string, unknown>) } : top;
         const cid = o['conversation_id'];
         if (typeof cid === 'string' && SAFE_ID.test(cid)) conversationId = cid;
+        if (o['event'] === 'step_update' || o['type'] === 'step_update') {
+          const t = stepText(o);
+          if (t) deps.onStep?.({ taskId, text: scrub(t) });
+        }
         if (o['event'] === 'result' || o['type'] === 'result') {
           const status = typeof o['status'] === 'string' ? o['status'] : '';
           if (o['error'] || FAIL_STATUS.test(status)) failure = status || 'ERROR';

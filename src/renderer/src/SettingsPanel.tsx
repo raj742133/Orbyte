@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { ACCENTS, THEMES } from '../../shared/schemas/app';
 import type { AppStore } from './store';
 
@@ -72,9 +73,7 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           {error}
         </p>
       )}
-      <button type="button" className="button ghost settings-close" onClick={onClose}>
-        Close
-      </button>
+      <Button variant="ghost" className="settings-close" label="Close" onClick={onClose} />
     </section>
   );
 }
