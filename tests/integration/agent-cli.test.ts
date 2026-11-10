@@ -116,6 +116,14 @@ describe('createAgentCliClient with the real agy event shape', () => {
     expect(await c.next({ taskId: 't9', prompt: 'x', history: [], signal: live() })).toEqual({ type: 'final', message: 'real' });
     expect(runs[0]).toMatchObject({ status: 'ok', conversationId: 'conv-1' });
   });
+
+  it('reports each step_update as a short live step', async () => {
+    const f = setup('real');
+    const steps: Array<{ taskId: string | undefined; text: string }> = [];
+    const c = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, onStep: (s) => steps.push(s) });
+    await c.next({ taskId: 't9', prompt: 'x', history: [], signal: live() });
+    expect(steps).toEqual([{ taskId: 't9', text: 'Step 1 (active)' }]);
+  });
 });
 
 describe('createAgentCliClient', () => {

@@ -25,18 +25,32 @@ export const WriteRequest = z
     expectedHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
   })
   .strict();
+export const PathRequest = z.object({ path: RelPath }).strict();
+export const RenameRequest = z.object({ from: RelPath, to: RelPath }).strict();
+export const OkResult = z.object({ ok: z.literal(true) }).strict();
+
+export const FilesResult = z.object({ files: z.array(z.string()), truncated: z.boolean() }).strict();
+export const SearchRequest = z
+  .object({ query: z.string().min(1).max(200), caseSensitive: z.boolean().optional() })
+  .strict();
+export const SearchMatch = z.object({ path: z.string(), line: z.number(), text: z.string() }).strict();
+export const SearchResult = z.object({ matches: z.array(SearchMatch), truncated: z.boolean() }).strict();
+
 export const WriteResult = z.object({ hash: z.string(), size: z.number() }).strict();
 
 export const GitFileStatus = z.object({ path: z.string(), index: z.string(), worktree: z.string() }).strict();
 export const GitStatus = z
   .object({ isRepo: z.boolean(), branch: z.string().nullable(), files: z.array(GitFileStatus) })
   .strict();
-export const GitDiffRequest = z.object({ path: RelPath }).strict();
+export const GitDiffRequest = z.object({ path: RelPath, staged: z.boolean().optional() }).strict();
+export const GitPathsRequest = z.object({ paths: z.array(RelPath).min(1).max(500) }).strict();
+export const GitCommitRequest = z.object({ message: z.string().trim().min(1).max(4000) }).strict();
 export const GitDiff = z.object({ path: z.string(), diff: z.string(), truncated: z.boolean() }).strict();
 
 export type WorkspaceInfo = z.infer<typeof WorkspaceInfo>;
 export type DirEntry = z.infer<typeof DirEntry>;
 export type ListResult = z.infer<typeof ListResult>;
+export type SearchResult = z.infer<typeof SearchResult>;
 export type Encoding = z.infer<typeof Encoding>;
 export type Eol = z.infer<typeof Eol>;
 export type FileContent = z.infer<typeof FileContent>;

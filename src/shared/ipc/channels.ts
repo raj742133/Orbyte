@@ -12,8 +12,16 @@ export const CHANNELS = [
   'workspace:list',
   'workspace:read',
   'workspace:write',
+  'workspace:mkdir',
+  'workspace:rename',
+  'workspace:delete',
+  'workspace:files',
+  'workspace:search',
   'git:status',
   'git:diff',
+  'git:stage',
+  'git:unstage',
+  'git:commit',
   'terminal:create',
   'terminal:write',
   'terminal:resize',
@@ -36,7 +44,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>

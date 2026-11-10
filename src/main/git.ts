@@ -1,7 +1,10 @@
-// Read-only Git status and diff (blueprint Phase 2). Absolute git binary, argv only, no pager, no external tools.
+// Git status and diff (blueprint Phase 2) plus stage, unstage and commit (SCM view). No push, pull, checkout or discard.
+// Commit runs with hooks disabled: repo hooks are untrusted code and a commit approval does not authorize them. Absolute git binary, argv only, no pager, no external tools.
 // Residual risk (documented in SECURITY.md): a repo's own .git/config can still define clean/smudge filters that
 // git runs during status. Orbyte disables fsmonitor, ext-diff and textconv, which are the common code-exec paths.
 import type { GitDiff, GitStatus } from '../shared/schemas/workspace';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AppError } from './errors';
 import { splitRelative } from './fs-policy';
 import { run, which, type RunResult } from './process';
@@ -18,9 +21,33 @@ const SAFE_CONFIG = [
   '-c', 'color.ui=false',
 ];
 
+/** A path that does not exist, so git finds no hooks to run. */
+const NO_HOOKS = join(tmpdir(), 'orbyte-no-git-hooks');
+
+function vet(paths: string[]): string[] {
+  return paths.map((p) => {
+    splitRelative(p);
+    if (p === '') throw new AppError('PATH_REJECTED', 'Path rejected: empty');
+    return `:(literal)${p}`;
+  });
+}
+
+function firstLine(text: string, fallback: string): string {
+  return (
+    text
+      .split('\n')
+      .map((l) => l.trim())
+      .find(Boolean)
+      ?.slice(0, 300) ?? fallback
+  );
+}
+
 export interface Git {
   status(): Promise<GitStatus>;
-  diff(rel: string): Promise<GitDiff>;
+  diff(rel: string, staged?: boolean): Promise<GitDiff>;
+  stage(paths: string[]): Promise<void>;
+  unstage(paths: string[]): Promise<void>;
+  commit(message: string): Promise<void>;
 }
 
 export function parsePorcelainV2(out: string, prefix: string): GitStatus {
@@ -81,13 +108,28 @@ export function createGit(root: string, gitPath: string | null = which('git')): 
       if (r.code !== 0) throw new AppError('INTERNAL', 'git status failed');
       return parsePorcelainV2(r.stdout, prefix);
     },
-    async diff(rel) {
+    async diff(rel, staged = false) {
       splitRelative(rel); // same vetting as file paths; rejects '..', absolute, ADS, devices
       if (rel === '') throw new AppError('PATH_REJECTED', 'Path rejected: empty');
-      const r = await git(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', `:(literal)${rel}`], MAX_DIFF_CHARS * 2);
+      const r = await git(['diff', ...(staged ? ['--cached'] : []), '--no-color', '--no-ext-diff', '--no-textconv', '--', `:(literal)${rel}`], MAX_DIFF_CHARS * 2);
       if (r.code !== 0 && !r.truncated) throw new AppError('INTERNAL', 'git diff failed');
       const truncated = r.truncated || r.stdout.length > MAX_DIFF_CHARS;
       return { path: rel, diff: r.stdout.slice(0, MAX_DIFF_CHARS), truncated };
+    },
+    async stage(paths) {
+      const r = await git(['add', '--', ...vet(paths)]);
+      if (r.code !== 0) throw new AppError('INTERNAL', firstLine(r.stderr, 'git add failed'));
+    },
+    async unstage(paths) {
+      const specs = vet(paths);
+      let r = await git(['restore', '--staged', '--', ...specs]);
+      // A repository with no commits has no HEAD to restore from; drop the paths from the index instead.
+      if (r.code !== 0) r = await git(['rm', '--cached', '-r', '-q', '--', ...specs]);
+      if (r.code !== 0) throw new AppError('INTERNAL', firstLine(r.stderr, 'git unstage failed'));
+    },
+    async commit(message) {
+      const r = await git(['-c', `core.hooksPath=${NO_HOOKS}`, 'commit', '--no-verify', '-m', message]);
+      if (r.code !== 0) throw new AppError('INTERNAL', firstLine(r.stderr || r.stdout, 'git commit failed'));
     },
   };
 }

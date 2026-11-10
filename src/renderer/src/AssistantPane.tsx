@@ -9,7 +9,7 @@ import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/ag
 import type { Provider } from '../../shared/schemas/providers';
 import { Icon, type IconName } from './icons';
 
-type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'>;
+type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events'>>;
 type Pending = { taskId: string; patch: PatchArtifact };
 type Detail = { taskId: string; events: AgentEvent[]; artifacts: PatchArtifact[] };
 export type AssistantContext = { file?: string | null; project?: string | null; onApplied?: (path: string) => void };
@@ -171,9 +171,10 @@ function Elapsed({ since }: { since: number }) {
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button
-      type="button"
-      className="button ghost"
+    <Button
+      variant="ghost"
+      label={done ? 'Copied' : 'Copy'}
+      icon={<Icon name={done ? 'check' : 'copy'} />}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(
           () => {
@@ -183,10 +184,7 @@ function CopyButton({ text }: { text: string }) {
           () => undefined,
         );
       }}
-    >
-      <Icon name={done ? 'check' : 'copy'} />
-      {done ? 'Copied' : 'Copy'}
-    </button>
+    />
   );
 }
 
@@ -235,6 +233,7 @@ function isLoginCli(p: Provider | null): boolean {
 
 export function AssistantPane({ api, context = {} }: { api: Api; context?: AssistantContext }) {
   const [pending, setPending] = useState<Pending[]>([]);
+  const [steps, setSteps] = useState<Record<string, string[]>>({});
   const [tasks, setTasks] = useState<TaskRun[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -260,7 +259,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const loadProviders = useCallback(async () => {
     const r = await api.providers.list();
     if (!r.ok) return;
-    const runnable = r.data.filter((p) => p.kind === 'agent-cli' && p.enabled);
+    // The same CLI connected twice is one choice, not two identical rows.
+    const seen = new Set<string>();
+    const runnable = r.data.filter((p) => {
+      const key = `${p.label}\n${p.target}`;
+      if (p.kind !== 'agent-cli' || !p.enabled || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     setProviders(runnable);
     setProviderId((cur) => (runnable.some((p) => p.id === cur) ? cur : (runnable[0]?.id ?? '')));
   }, [api]);
@@ -283,6 +289,18 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     const id = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(id);
   }, [refresh]);
+
+  // Live steps pushed by the main process while the CLI works. Plain text only; the last few are kept per task.
+  useEffect(
+    () =>
+      api.events?.on('tasks:progress', (e) =>
+        setSteps((m) => {
+          const cur = m[e.taskId] ?? [];
+          return cur[cur.length - 1] === e.text ? m : { ...m, [e.taskId]: [...cur, e.text].slice(-8) };
+        }),
+      ),
+    [api],
+  );
 
   const active = tasks?.find((t) => OPEN.includes(t.status)) ?? null;
   const openTask = tasks?.find((t) => t.id === open) ?? null;
@@ -364,6 +382,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const failures = chat ? chat.events.filter((e) => e.type === 'error' || e.type === 'patch.failed') : [];
   const runs = chat ? chat.events.filter((e) => e.type === 'provider.run') : [];
   const pendingIds = new Set(pending.map((p) => p.patch.id));
+  // Orbyte cannot ask agy whether it is signed in, so Sign in is offered only on evidence that it is not:
+  // a failure in the open chat, or the most recently finished task having failed.
+  const lastDone = (tasks ?? []).filter((t) => t.status === 'completed' || t.status === 'failed').sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const showSignIn = isLoginCli(selected) && (failures.length > 0 || lastDone?.status === 'failed');
 
   const providerSelect = (id: string) =>
     providers.length > 0 && (
@@ -387,8 +409,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
         <header className="asst-head">
           <h3 className="asst-title">AI Assistant</h3>
           <span className="asst-head-end">
-            {providerSelect('provider-head')}
-            <button type="button" className="icon-btn primary" aria-label="Add provider" title="Add provider" onClick={() => setConnecting(true)}>
+            <button type="button" className="icon-btn ghost asst-new" aria-label="Start a new chat" title="New chat" onClick={() => setOpen(null)}>
+              <Icon name="pencil" />
+            </button>
+            <button type="button" className="icon-btn ghost" aria-label="Add provider" title="Add provider" onClick={() => setConnecting(true)}>
               <Icon name="plus" />
             </button>
           </span>
@@ -463,7 +487,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                       {e.summary}
                     </p>
                   ))}
-                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <p className="muted typing">Working with the Antigravity CLI… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>}
+                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p>Working with the Antigravity CLI… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{(steps[openTask.id] ?? []).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{(steps[openTask.id] ?? []).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
                   {openTask.status === 'completed' && replies.length === 0 && chat.artifacts.length === 0 && failures.length === 0 && <p className="muted">The assistant finished without a reply or a change.</p>}
                   {runs.map((e) => (
                     <p key={e.id} className="muted small">
@@ -506,22 +530,27 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             {providerSelect('provider-composer')}
             {isLoginCli(selected) && (
               <>
-                <select aria-label="Model" value={runModel} onChange={(e) => setRunModel(e.target.value)} title="Model for this run">
+                <label className="pill-select" title="Model for this run">
+                <select aria-label="Model" value={runModel} onChange={(e) => setRunModel(e.target.value)}>
                   <option value="">Model: default</option>
                   {MODELS.map(([v, l]) => (
                     <option key={v} value={v}>{l}</option>
                   ))}
                 </select>
-                <select aria-label="Effort" value={runEffort} onChange={(e) => setRunEffort(e.target.value)} title="Reasoning effort for this run">
+                <Icon name="chevronDown" />
+                </label>
+                <label className="pill-select" title="Reasoning effort for this run">
+                <select aria-label="Effort" value={runEffort} onChange={(e) => setRunEffort(e.target.value)}>
                   <option value="">Effort: default</option>
                   {EFFORTS.map((v) => (
                     <option key={v} value={v}>{v}</option>
                   ))}
                 </select>
+                <Icon name="chevronDown" />
+                </label>
               </>
             )}
-            {selected?.quotaNotice && <span className="muted small composer-note">{selected.quotaNotice}</span>}
-            {isLoginCli(selected) && (
+            {showSignIn && (
               <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={requestSignIn} tooltip="Opens the Terminal and runs agy, which signs you in through your browser" />
             )}
             <span className="composer-spacer" />
@@ -533,6 +562,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </button>
             )}
           </div>
+          {selected?.quotaNotice && <p className="muted small composer-note">{selected.quotaNotice}</p>}
         </form>
       </div>
 

@@ -51,9 +51,11 @@ export function BranchChip({ useWs }: { useWs: WorkspaceStore }) {
 
 export function FileStatus({ useWs }: { useWs: WorkspaceStore }) {
   const file = useWs((s) => s.file);
+  const cursor = useWs((s) => s.cursor);
   if (!file) return null;
   return (
     <>
+      {cursor && <span>{`Ln ${cursor.line}, Col ${cursor.col}`}</span>}
       <span>{languageOf(file.path)}</span>
       <span>{file.eol === 'crlf' ? 'CRLF' : 'LF'}</span>
     </>

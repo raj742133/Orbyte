@@ -1,7 +1,8 @@
 import { Button } from '@astryxdesign/core/Button';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DirEntry, GitStatus } from '../../shared/schemas/workspace';
 import { Icon } from './icons';
+import { ScmPanel } from './ScmPanel';
 import type { WorkspaceStore } from './workspace-store';
 
 /** Single-letter Git badge for a path: worktree change wins over index change; '?' = untracked. */
@@ -12,7 +13,44 @@ function badge(git: GitStatus | null, path: string): string | null {
   return c || null;
 }
 
-function Tree({ useWs, dir, depth }: { useWs: WorkspaceStore; dir: string; depth: number }) {
+interface Ops {
+  renaming: string | null;
+  setRenaming(p: string | null): void;
+  menu(e: React.MouseEvent, entry: DirEntry): void;
+  remove(entry: DirEntry): void;
+}
+
+function RenameInput({ useWs, entry, ops }: { useWs: WorkspaceStore; entry: DirEntry; ops: Ops }) {
+  const [v, setV] = useState(entry.name);
+  const [cancelled, setCancelled] = useState(false);
+  const done = async () => {
+    const name = v.trim();
+    ops.setRenaming(null);
+    if (cancelled || !name || name === entry.name || /[\\/]/.test(name)) return;
+    const parent = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : '';
+    await useWs.getState().renameEntry(entry.path, parent + name);
+  };
+  return (
+    <input
+      autoFocus
+      className="explorer-new-input tree-rename"
+      aria-label={`Rename ${entry.name}`}
+      value={v}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => void done()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') {
+          setCancelled(true);
+          ops.setRenaming(null);
+        }
+      }}
+    />
+  );
+}
+
+function Tree({ useWs, dir, depth, ops }: { useWs: WorkspaceStore; dir: string; depth: number; ops: Ops }) {
   const entries = useWs((s) => s.dirs[dir]);
   const expanded = useWs((s) => s.expanded);
   const git = useWs((s) => s.git);
@@ -26,8 +64,18 @@ function Tree({ useWs, dir, depth }: { useWs: WorkspaceStore; dir: string; depth
         const b = badge(git, e.path);
         return (
           <li key={e.path} role="treeitem" aria-expanded={isDir ? !!expanded[e.path] : undefined} aria-selected={openPath === e.path}>
+            {ops.renaming === e.path ? (
+              <div className="tree-row" style={{ paddingInlineStart: `calc(${depth} * var(--space-3) + var(--space-2))` }}>
+                <RenameInput useWs={useWs} entry={e} ops={ops} />
+              </div>
+            ) : (
             <button
               type="button"
+              onContextMenu={(ev) => ops.menu(ev, e)}
+              onKeyDown={(ev) => {
+                if (ev.key === 'F2') ops.setRenaming(e.path);
+                if (ev.key === 'Delete') ops.remove(e);
+              }}
               className="tree-row"
               style={{ paddingInlineStart: `calc(${depth} * var(--space-3) + var(--space-2))` }}
               title={e.path}
@@ -47,7 +95,8 @@ function Tree({ useWs, dir, depth }: { useWs: WorkspaceStore; dir: string; depth
                 </span>
               )}
             </button>
-            {isDir && expanded[e.path] && <Tree useWs={useWs} dir={e.path} depth={depth + 1} />}
+            )}
+            {isDir && expanded[e.path] && <Tree useWs={useWs} dir={e.path} depth={depth + 1} ops={ops} />}
           </li>
         );
       })}
@@ -60,15 +109,46 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
   const git = useWs((s) => s.git);
   const openFolder = useWs((s) => s.openFolder);
   const error = useWs((s) => s.error);
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<'file' | 'folder' | null>(null);
   const [name, setName] = useState('');
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; entry: DirEntry } | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('blur', close);
+    };
+  }, [menu]);
+  const startNaming = (kind: 'file' | 'folder', prefix = '') => {
+    setName(prefix);
+    setNaming(kind);
+  };
   const submit = async () => {
-    const path = name.trim().replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!path) return setNaming(false);
-    if (await useWs.getState().createFile(path)) {
+    const path = name.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+    if (!path) return setNaming(null);
+    const st = useWs.getState();
+    if (await (naming === 'folder' ? st.createFolder(path) : st.createFile(path))) {
       setName('');
-      setNaming(false);
+      setNaming(null);
     }
+  };
+  const remove = (entry: DirEntry) => {
+    const dirty = useWs.getState().tabs.filter((t) => (t.path === entry.path || t.path.startsWith(`${entry.path}/`)) && t.draft !== t.content).length;
+    const warn = dirty ? `\n\n${dirty} open file(s) have unsaved changes that will be lost.` : '';
+    if (window.confirm(`Move "${entry.name}" to the Recycle Bin?${warn}`)) void useWs.getState().deleteEntry(entry.path);
+  };
+  const ops: Ops = {
+    renaming,
+    setRenaming,
+    remove,
+    menu: (e, entry) => {
+      e.preventDefault();
+      setMenu({ x: e.clientX, y: e.clientY, entry });
+    },
   };
   return (
     <div className="explorer">
@@ -79,8 +159,11 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             <span className="explorer-name">{info.name}</span>
             {git?.isRepo && git.branch && <span className="branch"> · {git.branch}</span>}
           </p>
-          <button type="button" className="icon-btn" aria-label="New file" title="New file" onClick={() => setNaming(true)}>
+          <button type="button" className="icon-btn" aria-label="New file" title="New file" onClick={() => startNaming('file')}>
             <Icon name="file" />
+          </button>
+          <button type="button" className="icon-btn" aria-label="New folder" title="New folder" onClick={() => startNaming('folder')}>
+            <Icon name="folder" />
           </button>
           <button
             type="button"
@@ -112,16 +195,29 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
           <input
             autoFocus
             className="explorer-new-input"
-            aria-label="New file name"
-            placeholder="folder/name.ts, then Enter"
+            aria-label={naming === 'folder' ? 'New folder name' : 'New file name'}
+            placeholder={naming === 'folder' ? 'folder/name, then Enter' : 'folder/name.ts, then Enter'}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
+            onKeyDown={(e) => e.key === 'Escape' && setNaming(null)}
           />
           {error && <p className="error small" role="alert">{error}</p>}
         </form>
       )}
-      {info && <Tree useWs={useWs} dir="" depth={0} />}
+      {info && <Tree useWs={useWs} dir="" depth={0} ops={ops} />}
+      {info && <ScmPanel useWs={useWs} />}
+      {menu && (
+        <ul className="ctx-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+          {menu.entry.kind === 'dir' && (
+            <>
+              <li role="none"><button type="button" role="menuitem" onClick={() => startNaming('file', `${menu.entry.path}/`)}>New file</button></li>
+              <li role="none"><button type="button" role="menuitem" onClick={() => startNaming('folder', `${menu.entry.path}/`)}>New folder</button></li>
+            </>
+          )}
+          <li role="none"><button type="button" role="menuitem" onClick={() => setRenaming(menu.entry.path)}>Rename</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => remove(menu.entry)}>Delete</button></li>
+        </ul>
+      )}
     </div>
   );
 }

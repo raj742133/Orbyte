@@ -15,7 +15,14 @@ export type OrbyteApi = {
   readonly [N in Namespaces]: { readonly [C in MethodsOf<N> as Split<C>[1]]: Call<C> };
 };
 
+/** One live step from a running agent task. `text` is untrusted model/CLI output: render as plain text only. */
+export interface TaskProgressEvent {
+  taskId: string;
+  text: string;
+  at: number;
+}
 export interface EventPayloads {
+  'tasks:progress': TaskProgressEvent;
   'terminal:data': TerminalDataEvent;
   'terminal:exit': TerminalExitEvent;
 }

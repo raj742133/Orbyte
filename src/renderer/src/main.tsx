@@ -5,6 +5,7 @@ import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { App } from './App';
 import { AssistantPane } from './AssistantPane';
 import { Explorer } from './Explorer';
+import { Finder } from './Finder';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
 import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
@@ -64,6 +65,7 @@ createRoot(document.getElementById('root')!).render(
         ),
       }}
     />
+    <Finder useWs={useWs} api={window.orbyte} />
     </Themed>
   </StrictMode>,
 );
