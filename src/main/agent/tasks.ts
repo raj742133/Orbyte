@@ -17,12 +17,12 @@ export interface TaskRunnerDeps {
   provider: (id: string) => Provider;
   workspace: () => Workspace | null;
   /** Builds the model client for a provider. Throws for kinds that cannot run tasks. */
-  clientFor: (p: Provider, ctx: { cwd: string; onRun: (r: RunReport) => void }) => Promise<ModelClient>;
+  clientFor: (p: Provider, ctx: { cwd: string; onRun: (r: RunReport) => void; model?: string; effort?: string }) => Promise<ModelClient>;
   maxSteps?: number;
 }
 
 export interface TaskRunner {
-  start(input: { providerId: string; prompt: string }): Promise<TaskRun>;
+  start(input: { providerId: string; prompt: string; model?: string; effort?: string }): Promise<TaskRun>;
   cancel(taskId: string): { cancelled: boolean };
   /** Aborts every run and resolves when they have all finished (their process trees are killed). */
   cancelAll(): Promise<void>;
@@ -52,14 +52,14 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   };
 
   return {
-    async start({ providerId, prompt }) {
+    async start({ providerId, prompt, model: modelOverride, effort }) {
       const ws = deps.workspace();
       if (!ws) throw new AppError('NO_WORKSPACE', 'Open a folder before running a task');
       // One run at a time: approvals and the CLI's own conversation state are per run, and the machine is small.
       if (active.size > 0) throw new AppError('BUSY', 'A task is already running. Cancel it or wait for it to finish.');
       const provider = deps.provider(providerId);
       if (!provider.enabled) throw new AppError('PROVIDER_FAILED', 'This provider is disabled');
-      const model = await deps.clientFor(provider, { cwd: ws.root, onRun });
+      const model = await deps.clientFor(provider, { cwd: ws.root, onRun, model: modelOverride, effort });
 
       const task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt });
       const ac = new AbortController();

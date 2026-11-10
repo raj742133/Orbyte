@@ -1,0 +1,112 @@
+/* Liquid-glass layer. Loaded after app.css; only overrides surface paint, never layout.
+   Technique (liquidglassdesign.com guide): backdrop blur + translucent fill + low-opacity border + soft shadow,
+   plus an inset top highlight and a specular edge. Real refraction needs SVG/shader and is not used here.
+   Legibility: fills stay >= 70% opaque so body text keeps its contrast; glass is chrome only, never text itself. */
+
+:root {
+  --glass-blur: 22px;
+  --glass-sat: 160%;
+  --glass-fill: color-mix(in srgb, var(--surface-1) 72%, transparent);
+  --glass-fill-strong: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+  --glass-edge: color-mix(in srgb, var(--text-primary) 16%, transparent);
+  --glass-highlight: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  --glass-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+}
+[data-theme='light'] {
+  --glass-fill: color-mix(in srgb, var(--surface-0) 74%, transparent);
+  --glass-fill-strong: color-mix(in srgb, var(--surface-0) 86%, transparent);
+  --glass-edge: color-mix(in srgb, var(--gray-0, #fff) 70%, var(--border-subtle));
+  --glass-highlight: rgb(255 255 255 / 0.9);
+  --glass-shadow: 0 10px 30px rgb(30 40 70 / 0.14);
+}
+
+/* NOTE: no backdrop-filter on .rail: it would become the containing block of the fixed Settings popover. */
+
+/* A soft colour field behind everything gives the glass something to refract. */
+body {
+  background:
+    radial-gradient(60vmax 45vmax at 12% 8%, color-mix(in srgb, var(--accent-solid) 30%, transparent), transparent 60%),
+    radial-gradient(55vmax 45vmax at 92% 92%, color-mix(in srgb, var(--accent-blue) 24%, transparent), transparent 62%),
+    var(--chrome-bg);
+  background-attachment: fixed;
+}
+.workbench,
+.topbar,
+.statusbar { background: transparent; }
+
+.panel,
+.topbar,
+.statusbar,
+.settings,
+.card,
+.title-pill,
+.composer,
+.bubble,
+.msg-card,
+.explorer-new-input {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+
+.panel,
+.rail,
+.settings {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+}
+.topbar,
+.statusbar {
+  background: var(--glass-fill-strong);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.card,
+.title-pill,
+.composer,
+.bubble,
+.msg-card {
+  background: var(--glass-fill-strong);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.button:not(.primary):not(.ghost),
+.icon-btn {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.button.primary { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 4px 14px color-mix(in srgb, var(--accent-solid) 40%, transparent); }
+.rail-btn[aria-current='true'] { box-shadow: inset 0 1px 0 var(--glass-highlight); }
+
+/* Monaco and the terminal paint their own opaque canvas; keep them readable. */
+.area-editor .panel-body,
+.area-terminal .panel-body { background: color-mix(in srgb, var(--surface-1) 88%, transparent); }
+
+/* Honour OS preferences: no blur/transparency when asked, and in forced-colors mode. */
+@media (prefers-reduced-transparency: reduce) {
+  .panel, .topbar, .statusbar, .settings, .card, .title-pill, .composer, .bubble, .msg-card, .explorer-new-input {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root { --glass-fill: var(--surface-1); --glass-fill-strong: var(--surface-raised); }
+}
+@media (forced-colors: active) {
+  .panel, .topbar, .statusbar, .settings, .card, .title-pill, .composer, .bubble, .msg-card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: Canvas;
+    box-shadow: none;
+  }
+}
+
+/* Astryx adoption: map its colour tokens onto Orbyte's so Astryx components follow theme + accent. */
+[data-astryx-theme] {
+  --color-accent: var(--accent-solid);
+  --color-on-accent: var(--accent-on);
+  --color-text-accent: var(--accent-solid);
+  --color-icon-accent: var(--accent-solid);
+  --color-text-primary: var(--text-primary);
+  --color-icon-primary: var(--text-primary);
+}
+.astryx-button { font-size: var(--text-md); border-radius: var(--radius-md); }

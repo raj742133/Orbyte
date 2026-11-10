@@ -1,3 +1,5 @@
+import { Button } from '@astryxdesign/core/Button';
+import { useState } from 'react';
 import type { DirEntry, GitStatus } from '../../shared/schemas/workspace';
 import { Icon } from './icons';
 import type { WorkspaceStore } from './workspace-store';
@@ -57,6 +59,17 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
   const info = useWs((s) => s.info);
   const git = useWs((s) => s.git);
   const openFolder = useWs((s) => s.openFolder);
+  const error = useWs((s) => s.error);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const submit = async () => {
+    const path = name.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!path) return setNaming(false);
+    if (await useWs.getState().createFile(path)) {
+      setName('');
+      setNaming(false);
+    }
+  };
   return (
     <div className="explorer">
       {info ? (
@@ -66,6 +79,9 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             <span className="explorer-name">{info.name}</span>
             {git?.isRepo && git.branch && <span className="branch"> · {git.branch}</span>}
           </p>
+          <button type="button" className="icon-btn" aria-label="New file" title="New file" onClick={() => setNaming(true)}>
+            <Icon name="file" />
+          </button>
           <button
             type="button"
             className="icon-btn"
@@ -73,7 +89,7 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             title="Open another folder"
             onClick={() => void openFolder()}
           >
-            <Icon name="plus" />
+            <Icon name="folder" />
           </button>
         </div>
       ) : (
@@ -82,10 +98,28 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             <Icon name="folder" />
           </span>
           <p>No folder open.</p>
-          <button type="button" className="button primary" onClick={() => void openFolder()}>
-            Open folder
-          </button>
+          <Button variant="primary" label="Open folder" onClick={() => void openFolder()} />
         </div>
+      )}
+      {info && naming && (
+        <form
+          className="explorer-new"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <input
+            autoFocus
+            className="explorer-new-input"
+            aria-label="New file name"
+            placeholder="folder/name.ts, then Enter"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
+          />
+          {error && <p className="error small" role="alert">{error}</p>}
+        </form>
       )}
       {info && <Tree useWs={useWs} dir="" depth={0} />}
     </div>

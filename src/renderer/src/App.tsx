@@ -1,4 +1,5 @@
 import { type FocusEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { SIGN_IN_EVENT } from './AssistantPane';
 import { Icon } from './icons';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
@@ -44,6 +45,12 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   useEffect(() => applyAppearance(settings), [settings]);
+  // The Assistant's Sign in button: show the Terminal; the Terminal panel starts `agy` itself.
+  useEffect(() => {
+    const h = () => goTo('terminal');
+    window.addEventListener(SIGN_IN_EVENT, h);
+    return () => window.removeEventListener(SIGN_IN_EVENT, h);
+  });
   useEffect(() => {
     performance.mark('orbyte:shell-rendered');
   }, []);

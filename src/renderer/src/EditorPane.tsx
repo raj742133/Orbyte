@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import * as monaco from './monaco';
 import { Icon } from './icons';
 import type { WorkspaceStore } from './workspace-store';
@@ -89,9 +90,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         )}
         {path && (
           <span className="toolbar-actions">
-            <button type="button" className="button ghost" disabled={!dirty || busy} onClick={() => void save()}>
-              Save
-            </button>
+            <Button variant="ghost" label="Save" isDisabled={!dirty || busy} onClick={() => void save()} />
             <button
               type="button"
               className="button ghost"

@@ -53,7 +53,16 @@ export type ModelTurn = z.infer<typeof ModelTurn>;
 
 export const TaskIdRequest = z.object({ taskId: z.string().uuid() }).strict();
 /** Starts a task with a stored provider. The renderer names the provider by id only; never a command or path. */
-export const TaskRunRequest = z.object({ providerId: z.string().uuid(), prompt: z.string().trim().min(1).max(8000) }).strict();
+export const TaskEffort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+export const TaskRunRequest = z
+  .object({
+    providerId: z.string().uuid(),
+    prompt: z.string().trim().min(1).max(8000),
+    /** Per-run overrides; the model slug is validated like the provider's (never starts with `-`). */
+    model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/).optional(),
+    effort: TaskEffort.optional(),
+  })
+  .strict();
 export const TaskCancelResult = z.object({ cancelled: z.boolean() }).strict();
 export const ApprovalDecisionRequest = z
   .object({ taskId: z.string().uuid(), patchId: z.string().uuid(), decision: z.enum(['approve', 'reject']) })

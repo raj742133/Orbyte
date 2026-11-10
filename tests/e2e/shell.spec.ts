@@ -213,7 +213,7 @@ test('#7 corrupt database starts in read-only safe mode and refuses writes', asy
   const dir = mkdtempSync(join(tmpdir(), 'orbyte-e2e-corrupt-'));
   writeFileSync(join(dir, 'orbyte.sqlite'), 'not a database '.repeat(500));
   ({ app, page } = await launch(dir));
-  await expect(page.getByRole('status')).toContainText(/safe mode/i);
+  await expect(page.getByRole('contentinfo', { name: 'Status' }).getByRole('status')).toContainText(/safe mode/i);
   const res = await page.evaluate(() => (window as any).orbyte.settings.update({ theme: 'dark' }));
   expect(res).toMatchObject({ ok: false, code: 'SAFE_MODE' });
   expect(JSON.stringify(await page.evaluate(() => (window as any).orbyte.app.getInfo()))).not.toContain(dir);
