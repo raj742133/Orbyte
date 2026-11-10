@@ -27,6 +27,8 @@ export interface RunReport {
 
 export interface AgentCliDeps {
   target: AgentCliTarget;
+  /** low|medium|high|xhigh|max, passed as --effort. Validated by the IPC schema. */
+  effort?: string;
   /** Reads the stored key on demand (main process only). Required for api-key mode. */
   apiKey?: () => string | undefined;
   /** Where to find the CLI. Defaults to `agy` on PATH. Tests inject a fake. */
@@ -118,6 +120,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         '--output-format',
         'stream-json',
         ...(target.model ? ['--model', target.model] : []),
+        ...(deps.effort ? ['--effort', deps.effort] : []),
         ...(session ? ['--conversation', session.conversationId] : []),
       ];
 
@@ -135,7 +138,11 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         }
         if (!ev || typeof ev !== 'object') return;
         events++;
-        const o = ev as Record<string, unknown>;
+        const top = ev as Record<string, unknown>;
+        // Real agy 1.5.3 nests the payload under a key named after the event ({"event":"result","result":{...}}); older
+        // assumptions had it flat. Accept both.
+        const nested = top[String(top['event'] ?? top['type'])];
+        const o = nested && typeof nested === 'object' ? { ...top, ...(nested as Record<string, unknown>) } : top;
         const cid = o['conversation_id'];
         if (typeof cid === 'string' && SAFE_ID.test(cid)) conversationId = cid;
         if (o['event'] === 'result' || o['type'] === 'result') {

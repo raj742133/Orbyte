@@ -22,6 +22,8 @@ interface WorkspaceState {
   openFolder(): Promise<void>;
   toggle(path: string): Promise<void>;
   openFile(path: string): Promise<void>;
+  /** Creates a new empty file (path relative to the workspace), refreshes its folder and opens it. */
+  createFile(path: string): Promise<boolean>;
   edit(draft: string): void;
   save(): Promise<boolean>;
   refreshGit(): Promise<void>;
@@ -70,6 +72,21 @@ export function createWorkspaceStore(api: OrbyteApi) {
         const r = await api.workspace.read({ path });
         if (!r.ok) return set({ error: msg(r, 'The file could not be opened.') });
         set({ file: { ...r.data, draft: r.data.content }, diff: null, error: null });
+      },
+
+      async createFile(path) {
+        // expectedHash null means "must not exist yet", so this can never overwrite a file.
+        const r = await api.workspace.write({ path, content: '', expectedHash: null });
+        if (!r.ok) {
+          set({ error: r.code === 'CONFLICT' ? 'A file with that name already exists.' : msg(r, 'The file could not be created.') });
+          return false;
+        }
+        const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+        await list(parent);
+        if (parent) set((s) => ({ expanded: { ...s.expanded, [parent]: true } }));
+        await get().refreshGit();
+        await get().openFile(path);
+        return true;
       },
 
       edit(draft) {

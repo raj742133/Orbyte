@@ -2,6 +2,7 @@
 // Context column (current file, project, the fixed tool policy, approvals and chat history).
 // Everything shown here (prompts, paths, diffs, messages) is rendered as text only. Approve/Reject/Delete go
 // through the validated IPC contract; main decides what happens.
+import { Button } from '@astryxdesign/core/Button';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
@@ -44,6 +45,17 @@ const payload = (e: AgentEvent): Record<string, unknown> => {
 };
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
+/** Slugs from `agy models` (2026-11). The CLI stays the authority: an unknown slug fails there with its own message. */
+const MODELS: [string, string][] = [
+  ['gemini-3.8-flash-low', 'Gemini 3.8 Flash (Low), fastest'],
+  ['gemini-3.8-flash-medium', 'Gemini 3.8 Flash (Medium)'],
+  ['gemini-3.8-flash-high', 'Gemini 3.8 Flash (High)'],
+  ['claude-sonnet-4-6', 'Claude Sonnet 4.6 (Thinking)'],
+  ['claude-opus-4-6-thinking', 'Claude Opus 4.6 (Thinking)'],
+  ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
+];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
 /** Adds an Antigravity CLI provider. Only the mode and model are chosen here; the command is always `agy`. */
 function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void }) {
   const [mode, setMode] = useState<'login' | 'adc'>('login');
@@ -75,7 +87,7 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
       <label className="field">
         <span>Sign-in</span>
         <select value={mode} onChange={(e) => setMode(e.target.value as 'login' | 'adc')}>
-          <option value="login">Signed-in Google account (your plan&apos;s quota)</option>
+          <option value="login">Google account (plan quota)</option>
           <option value="adc">Google Cloud credentials (billed to the project)</option>
         </select>
       </label>
@@ -95,13 +107,9 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
         </p>
       )}
       <div className="row-actions">
-        <button type="submit" className="button primary" disabled={busy || (mode === 'login' && !ack)}>
-          Connect
-        </button>
+        <Button type="submit" variant="primary" label="Connect" isDisabled={busy || (mode === 'login' && !ack)} />
         {onCancel && (
-          <button type="button" className="button ghost" onClick={onCancel}>
-            Cancel
-          </button>
+          <Button variant="ghost" label="Cancel" onClick={onCancel} />
         )}
       </div>
     </form>
@@ -188,20 +196,31 @@ function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; p
       <div className="msg-card-actions">
         {pending && (
           <>
-            <button type="button" className="button" disabled={busy} onClick={() => onDecide('approve')} title="Writes this file only if it has not changed since the patch was prepared. Runs nothing.">
-              <Icon name="check" />
-              Approve and write
-            </button>
-            <button type="button" className="button ghost" disabled={busy} onClick={() => onDecide('reject')}>
-              <Icon name="x" />
-              Reject
-            </button>
+            <Button variant="secondary" label="Approve and write" icon={<Icon name="check" />} isDisabled={busy} onClick={() => onDecide('approve')} tooltip="Writes this file only if it has not changed since the patch was prepared. Runs nothing." />
+            <Button variant="ghost" label="Reject" icon={<Icon name="x" />} isDisabled={busy} onClick={() => onDecide('reject')} />
           </>
         )}
         <CopyButton text={patch.diff} />
       </div>
     </div>
   );
+}
+
+/** Asks the shell to open the Terminal and run `agy`, which does its own browser sign-in. Orbyte never sees the credentials. */
+export const SIGN_IN_EVENT = 'orbyte:agy-sign-in';
+/** The Terminal may not be mounted while the Assistant is shown, so the request is also remembered until it is. */
+export const signInRequest = { pending: false };
+const requestSignIn = () => {
+  signInRequest.pending = true;
+  window.dispatchEvent(new Event(SIGN_IN_EVENT));
+};
+function isLoginCli(p: Provider | null): boolean {
+  if (!p || p.kind !== 'agent-cli') return false;
+  try {
+    return (JSON.parse(p.target) as { mode?: unknown }).mode === 'login';
+  } catch {
+    return false;
+  }
 }
 
 export function AssistantPane({ api, context = {} }: { api: Api; context?: AssistantContext }) {
@@ -215,6 +234,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providerId, setProviderId] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [runModel, setRunModel] = useState('');
+  const [runEffort, setRunEffort] = useState('');
   const [connecting, setConnecting] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
 
@@ -277,7 +298,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   const runTask = async () => {
     setBusy(true);
-    const r = await api.tasks.run({ providerId, prompt });
+    const r = await api.tasks.run({ providerId, prompt, ...(runModel ? { model: runModel } : {}), ...(runEffort ? { effort: runEffort as (typeof EFFORTS)[number] } : {}) });
     setBusy(false);
     setError(r.ok ? null : r.message);
     if (r.ok) {
@@ -460,13 +481,29 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           />
           <div className="composer-bar">
             {providerSelect('provider-composer')}
+            {isLoginCli(selected) && (
+              <>
+                <select aria-label="Model" value={runModel} onChange={(e) => setRunModel(e.target.value)} title="Model for this run">
+                  <option value="">Model: default</option>
+                  {MODELS.map(([v, l]) => (
+                    <option key={v} value={v}>{l}</option>
+                  ))}
+                </select>
+                <select aria-label="Effort" value={runEffort} onChange={(e) => setRunEffort(e.target.value)} title="Reasoning effort for this run">
+                  <option value="">Effort: default</option>
+                  {EFFORTS.map((v) => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
+              </>
+            )}
             {selected?.quotaNotice && <span className="muted small composer-note">{selected.quotaNotice}</span>}
+            {isLoginCli(selected) && (
+              <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={requestSignIn} tooltip="Opens the Terminal and runs agy, which signs you in through your browser" />
+            )}
             <span className="composer-spacer" />
             {active ? (
-              <button type="button" className="button" onClick={() => void cancelTask(active.id)}>
-                <Icon name="square" />
-                Cancel task {short(active.id)}
-              </button>
+              <Button variant="secondary" label={`Cancel task ${short(active.id)}`} icon={<Icon name="square" />} onClick={() => void cancelTask(active.id)} />
             ) : (
               <button type="submit" className="icon-btn primary send" aria-label="Run" title="Run" disabled={busy || !prompt.trim() || !providerId}>
                 <Icon name="send" />
@@ -477,10 +514,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
       </div>
 
       <aside className="asst-side" aria-label="Context">
-        <button type="button" className="button primary block" onClick={() => setOpen(null)}>
-          <Icon name="plus" />
-          New Chat
-        </button>
+        <Button variant="primary" width="100%" label="New Chat" icon={<Icon name="plus" />} onClick={() => setOpen(null)} />
 
         <section className="card side-card" aria-labelledby="ctx-h">
           <h3 id="ctx-h" className="side-h">

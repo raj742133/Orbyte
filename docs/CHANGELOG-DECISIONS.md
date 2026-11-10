@@ -146,3 +146,14 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 - The run, cancel and approve flow was not exercised by hand in the app with real data.
 - The new form was not checked in dark mode or at 200% zoom by hand; the worst-case E2E covers the empty state at 1x and 2x zoom.
 - Residual risk: in api-key mode the key stays in memory, in a closure, for the task's lifetime.
+
+## Liquid-glass layer (glass.css), no new dependency
+- Added `src/renderer/styles/glass.css` (loaded after app.css): blur + translucent fill + edge + highlight on panels, bars, cards, composer, settings. Honors prefers-reduced-transparency and forced-colors. `.rail` has no backdrop-filter because it would become the containing block of the fixed Settings popover.
+- liquidglassdesign.com hosts no code (gallery only; its terms bar reuse of gallery images), so only the documented CSS technique is used. liquid-glass-react / SVG displacement not adopted (partial Safari/Firefox support, unverified license, extra dependency).
+- Astryx (meta/astryx, MIT, React 19 + StyleX, beta, 150+ components) NOT adopted yet: it needs the StyleX build plugin in the Vite config, theme packages and replacing Orbyte's own components; the README ships no glass styling and does not mention Electron. Pending a decision.
+
+## Astryx adopted (Button), 2026-11-10
+- Added `@astryxdesign/core`, `@astryxdesign/theme-neutral`, `@stylexjs/stylex` (MIT, Meta). Prebuilt CSS, no build plugin; the app is wrapped in `Theme` (neutral) and its CSS layers load before `tokens.css`/`app.css`/`glass.css`, so Orbyte's unlayered styles win.
+- Impact: renderer only; no Node access or IPC change. Bundle grows (see build output). CSP unchanged (no inline-style failures seen in E2E).
+- Scope so far: Button for Connect/Cancel, Approve/Reject and Open folder. Other controls stay native until each is checked against the E2E suite.
+- Astryx Button renders hidden `role="status"` live regions, so the E2E safe-mode check now scopes its status query to the status bar.

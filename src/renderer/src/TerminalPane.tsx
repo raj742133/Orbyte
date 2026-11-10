@@ -1,9 +1,11 @@
 import { FitAddon } from '@xterm/addon-fit';
+import { Button } from '@astryxdesign/core/Button';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_TERMINAL_INPUT } from '../../shared/schemas/terminal';
 import type { OrbyteBridge } from '../../shared/ipc/api';
+import { SIGN_IN_EVENT, signInRequest } from './AssistantPane';
 import { Icon } from './icons';
 
 /** xterm colours from the theme tokens, so the terminal follows dark/light like the rest of the shell. */
@@ -81,6 +83,26 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
     };
   }, [api]);
 
+  // The Assistant's Sign in button: run the fixed command `agy` (no arguments, nothing from the page) in a terminal.
+  const signIn = useRef<() => void>(() => undefined);
+  signIn.current = () => {
+    void (async () => {
+      if (idRef.current == null) await start();
+      const id = idRef.current;
+      if (id != null) void api.terminal.write({ id, data: 'agy' + String.fromCharCode(13) });
+    })();
+  };
+  useEffect(() => {
+    const run = () => {
+      if (!signInRequest.pending) return;
+      signInRequest.pending = false;
+      signIn.current();
+    };
+    window.addEventListener(SIGN_IN_EVENT, run);
+    run(); // the request may have been made before this panel was mounted
+    return () => window.removeEventListener(SIGN_IN_EVENT, run);
+  }, []);
+
   async function start() {
     const t = term.current!;
     try {
@@ -119,15 +141,9 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
               : 'No terminal running.'}
         </span>
         {status.kind === 'running' ? (
-          <button type="button" className="button ghost" onClick={() => void kill()}>
-            <Icon name="square" />
-            Kill terminal
-          </button>
+          <Button variant="ghost" label="Kill terminal" icon={<Icon name="square" />} onClick={() => void kill()} />
         ) : (
-          <button type="button" className="button ghost" onClick={() => void start()}>
-            <Icon name="plus" />
-            New terminal
-          </button>
+          <Button variant="ghost" label="New terminal" icon={<Icon name="plus" />} onClick={() => void start()} />
         )}
       </div>
       {error && (

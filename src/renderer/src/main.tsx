@@ -1,13 +1,19 @@
-import { lazy, StrictMode, Suspense } from 'react';
+import { lazy, StrictMode, Suspense, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Theme } from '@astryxdesign/core/theme';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { App } from './App';
 import { AssistantPane } from './AssistantPane';
 import { Explorer } from './Explorer';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
 import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
+import '@astryxdesign/core/reset.css';
+import '@astryxdesign/core/astryx.css';
+import '@astryxdesign/theme-neutral/theme.css';
 import '../styles/tokens.css';
 import '../styles/app.css';
+import '../styles/glass.css';
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));
@@ -25,8 +31,18 @@ function Assistant() {
   return <AssistantPane api={window.orbyte} context={{ file, project }} />;
 }
 
+function Themed({ children }: { children: ReactNode }) {
+  const mode = useStore((s) => s.settings.theme);
+  return (
+    <Theme theme={neutralTheme} mode={mode}>
+      {children}
+    </Theme>
+  );
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <Themed>
     <App
       useStore={useStore}
       title={<WorkspaceTitle useWs={useWs} />}
@@ -47,5 +63,6 @@ createRoot(document.getElementById('root')!).render(
         ),
       }}
     />
+    </Themed>
   </StrictMode>,
 );

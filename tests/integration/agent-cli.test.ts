@@ -22,6 +22,11 @@ if (mode === 'ok') {
   process.stdout.write('not json diagnostics\\n');
   out({ type: 'step_update', conversation_id: cid });
   out({ type: 'result', conversation_id: cid, status: 'SUCCESS', response: '\`\`\`json\\n{"type":"final","message":"hi"}\\n\`\`\`' });
+} else if (mode === 'real') {
+  // Shape captured from agy 1.5.3: the payload is nested under a key named after the event.
+  out({ event: 'init', conversation_id: cid, init: { cwd: 'x' } });
+  out({ event: 'step_update', step_update: { conversation_id: cid, step_index: 1, state: 'ACTIVE', text_delta: 'x' } });
+  out({ event: 'result', result: { conversation_id: cid, status: 'SUCCESS', response: '{"type":"final","message":"real"}\\n' } });
 } else if (mode === 'auth') {
   process.stderr.write('Error: authentication required. key=' + (process.env.GEMINI_API_KEY ?? '') + '\\n');
   process.exit(1);
@@ -78,6 +83,16 @@ describe('extractTurn', () => {
     expect(extractTurn('```json\n{"type":"final","message":"a"}\n```')).toEqual({ type: 'final', message: 'a' });
     expect(extractTurn('Sure! {"type":"final","message":"b"} done')).toEqual({ type: 'final', message: 'b' });
     expect(extractTurn('plain words')).toEqual({ type: 'final', message: 'plain words' });
+  });
+});
+
+describe('createAgentCliClient with the real agy event shape', () => {
+  it('reads the nested result and conversation id', async () => {
+    const f = setup('real');
+    const runs: RunReport[] = [];
+    const c = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, onRun: (r) => runs.push(r) });
+    expect(await c.next({ taskId: 't9', prompt: 'x', history: [], signal: live() })).toEqual({ type: 'final', message: 'real' });
+    expect(runs[0]).toMatchObject({ status: 'ok', conversationId: 'conv-1' });
   });
 });
 

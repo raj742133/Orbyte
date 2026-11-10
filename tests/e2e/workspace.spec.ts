@@ -130,3 +130,43 @@ test('closing the app kills a running terminal', async () => {
   await app.close();
   await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
 });
+
+test('Assistant Sign in opens the Terminal with a running shell (it types only the fixed command agy)', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('providers:list');
+    ipcMain.handle('providers:list', () => ({
+      ok: true,
+      data: [{ id: '11111111-1111-4111-8111-111111111111', label: 'Antigravity CLI (signed in)', kind: 'agent-cli', target: '{"command":"agy","mode":"login","loginTermsAcknowledged":true}', secretRefId: null, billing: 'subscription', privacy: 'cloud', latencyMs: 'unknown', enabled: true, capabilities: {}, quotaNotice: null, createdAt: 1 }],
+    }));
+  });
+  await page.reload();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 10_000 });
+  await expect(page.locator('.terminal-host .xterm-rows')).toContainText('agy', { timeout: 15_000 });
+});
+
+test('Explorer New file creates and opens a file, and the Assistant is docked beside the editor', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  // The Assistant is a right-hand dock in the workspace view, not a separate full-screen page.
+  const dock = await page.locator('.area-assistant').boundingBox();
+  const editor = await page.locator('.area-editor').boundingBox();
+  expect(dock && editor && dock.x >= editor.x + editor.width - 1).toBeTruthy();
+  await expect(page.locator('.area-assistant .asst-main')).toBeVisible();
+
+  await page.getByRole('button', { name: 'New file' }).click();
+  await page.getByLabel('New file name').fill('src/created.ts');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('treeitem', { name: /created\.ts/ })).toBeVisible();
+  expect(readFileSync(join(ws, 'src', 'created.ts'), 'utf8')).toBe('');
+  // Never overwrites: creating the same name again is refused.
+  await page.getByRole('button', { name: 'New file' }).click();
+  await page.getByLabel('New file name').fill('README.md');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.explorer-new [role="alert"]')).toContainText('already exists');
+  expect(readFileSync(join(ws, 'README.md'), 'utf8')).toBe('# Fixture\n');
+});
