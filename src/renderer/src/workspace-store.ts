@@ -45,7 +45,11 @@ interface WorkspaceState {
   /** Closes a tab. A tab with unsaved edits is only closed when `force` is set (the UI asks first). */
   closeTab(path: string, force?: boolean): boolean;
   save(): Promise<boolean>;
+  /** Saves every tab with unsaved edits, one after another. Resolves to false if any save failed. */
+  saveAll(): Promise<boolean>;
   refreshGit(): Promise<void>;
+  /** The disk changed under us: re-list every loaded folder (dropping ones that vanished) and refresh git. */
+  syncFromDisk(): Promise<void>;
   /** After the assistant writes a file: re-list its folders, refresh git, and open it unless another file is open. */
   revealChange(path: string): Promise<void>;
   showDiff(path: string, staged?: boolean): Promise<void>;
@@ -248,6 +252,17 @@ export function createWorkspaceStore(api: OrbyteApi) {
         }
       },
 
+      async saveAll() {
+        const before = get().file?.path ?? null;
+        let ok = true;
+        for (const t of get().tabs.filter((x) => x.draft !== x.content)) {
+          get().activate(t.path);
+          if (!(await get().save())) ok = false;
+        }
+        if (before && get().tabs.some((t) => t.path === before)) get().activate(before);
+        return ok;
+      },
+
       async revealChange(path) {
         if (!get().info) return;
         const parts = path.split('/');
@@ -263,6 +278,21 @@ export function createWorkspaceStore(api: OrbyteApi) {
           await get().openFile(path);
           if (f && active && active !== path) get().activate(active);
         }
+      },
+
+      async syncFromDisk() {
+        if (!get().info) return;
+        const paths = Object.keys(get().dirs);
+        const results = await Promise.all(paths.map(async (p) => [p, await api.workspace.list({ path: p })] as const));
+        set((s) => {
+          const dirs = { ...s.dirs };
+          for (const [p, r] of results) {
+            if (r.ok) dirs[p] = r.data.entries;
+            else if (p !== '') delete dirs[p];
+          }
+          return { dirs };
+        });
+        await get().refreshGit();
       },
 
       async refreshGit() {

@@ -250,7 +250,7 @@ test('Editor keeps several files open as tabs and never loses unsaved edits when
   await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
   await page.getByRole('button', { name: 'hello.ts' }).click();
   await page.getByRole('button', { name: 'README.md' }).click();
-  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: /README\.md/ })).toHaveAttribute('aria-selected', 'true');
 
   // Edit README, switch away to hello.ts, and come back: the unsaved text is still there.
@@ -268,10 +268,10 @@ test('Editor keeps several files open as tabs and never loses unsaved edits when
   // Closing a clean tab activates its neighbour; closing a dirty one asks first.
   page.once('dialog', (d) => void d.dismiss());
   await page.getByRole('button', { name: 'Close README.md' }).click();
-  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(2);
   page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Close README.md' }).click();
-  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(1);
   await expect(page.getByRole('tab', { name: /hello\.ts/ })).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -302,4 +302,46 @@ test('Source control stages a saved change, shows the staged diff, and commits i
   await expect(scm.getByRole('status')).toHaveText('Committed.');
   await expect(scm.getByRole('list', { name: 'Staged changes' })).toHaveCount(0);
   expect(git(ws, 'log', '-1', '--format=%s').toString().trim()).toBe('add staged const');
+});
+
+test('terminals open in tabs and each keeps its own shell', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'New terminal' }).first().click();
+  await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'New terminal' }).click();
+  await expect(page.getByRole('tab', { name: /Terminal 2/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 10_000 });
+  await page.getByRole('tab', { name: /Terminal 1/ }).click();
+  await expect(page.getByRole('tab', { name: /Terminal 1/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Close terminal 2' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Kill terminal' }).click();
+  await expect(page.locator('.terminal-status')).toContainText('Exited', { timeout: 10_000 });
+});
+
+test('command palette runs commands, Go to line moves the caret, and the bottom panel switches views', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.keyboard.press('Control+p');
+  await page.getByLabel('Go to file').fill('hello');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible();
+
+  await page.keyboard.press('Control+Shift+p');
+  await page.getByRole('textbox', { name: 'Command' }).fill('save all');
+  await expect(page.getByRole('listbox', { name: 'Commands' }).getByRole('option').first()).toContainText('Save All');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
+
+  await page.keyboard.press('Control+g');
+  await page.getByLabel('Line number').fill('1');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Go to line' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Problems' }).click();
+  await expect(page.getByRole('button', { name: 'Problems' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Output' }).click();
+  await expect(page.getByText('No agent output yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
 });

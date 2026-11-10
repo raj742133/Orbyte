@@ -44,7 +44,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'workspace:changed'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>

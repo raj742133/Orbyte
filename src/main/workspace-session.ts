@@ -7,6 +7,7 @@ import { createWorkspacePolicy, openWorkspaceRoot } from './fs-policy';
 import { createGit, type Git } from './git';
 import type { RetryLog } from './fs-retry';
 import type { Handlers } from './ipc/router';
+import { watchWorkspace, type WorkspaceWatcher } from './watcher';
 import { createWorkspace, type Workspace } from './workspace';
 
 export interface WorkspaceSession {
@@ -55,8 +56,14 @@ export function workspaceHandlers(s: WorkspaceSession, pick: () => Promise<strin
 }
 
 /** `trash` moves an absolute path to the OS trash; index.ts passes shell.trashItem. */
-export function createWorkspaceSession(log?: RetryLog, trash?: (abs: string) => Promise<void>): WorkspaceSession {
+export function createWorkspaceSession(
+  log?: RetryLog,
+  trash?: (abs: string) => Promise<void>,
+  /** Called (debounced) when files under the open root change on disk. */
+  onChanged?: () => void,
+): WorkspaceSession {
   let ws: Workspace | null = null;
+  let watcher: WorkspaceWatcher | null = null;
   let git: Git | null = null;
   const need = () => {
     if (!ws || !git) throw new AppError('NO_WORKSPACE', 'No folder is open');
@@ -71,6 +78,8 @@ export function createWorkspaceSession(log?: RetryLog, trash?: (abs: string) => 
       const root = await openWorkspaceRoot(dir);
       ws = createWorkspace(createWorkspacePolicy(root), { log, trash });
       git = createGit(root);
+      watcher?.close();
+      watcher = onChanged ? watchWorkspace(root, onChanged) : null;
       return info();
     },
     current: info,
