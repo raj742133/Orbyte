@@ -10,6 +10,7 @@
 //  - All CLI output is untrusted. The runtime validates it with ModelTurn before anything acts on it.
 // Unverified against a real `agy` (not installed when this was written): the stream-json field names beyond what the
 // docs list, the exact success status string, and the effect of killing the process on a stored conversation.
+import { readdirSync } from 'node:fs';
 import { AppError } from '../errors';
 import { spawnStream, which } from '../process';
 import type { ModelClient } from '../agent/runtime';
@@ -49,7 +50,23 @@ const ENVELOPE = [
   'To answer or explain: {"type":"final","message":"..."}',
   'To propose file changes: {"type":"patch","message":"...","ops":[{"path":"relative/path","search":"exact existing text","replace":"new text"}]}',
   'Use at most 20 ops. "search" must match the current file text exactly. Never use absolute paths or "..".',
+  'To create a new file use an empty "search" ("") and put the whole file in "replace".',
+  'When the task asks you to create or change something, propose the patch now with sensible defaults (for example a self-contained index.html with inline CSS). Do not ask for requirements first and do not answer with an offer to help.',
 ].join('\n');
+
+/** A short, bounded view of the project root so the model can name real paths. Names are untrusted data. */
+function workspaceHint(cwd: string | undefined): string {
+  if (!cwd) return '';
+  try {
+    const names = readdirSync(cwd, { withFileTypes: true })
+      .filter((d) => !d.name.startsWith('.') && d.name !== 'node_modules')
+      .slice(0, 40)
+      .map((d) => (d.isDirectory() ? `${d.name.slice(0, 80)}/` : d.name.slice(0, 80)));
+    return names.length ? `\n\nProject root contains: ${names.join(', ')}` : '\n\nThe project folder is empty.';
+  } catch {
+    return '';
+  }
+}
 
 /** Environment for the child: the app's own variables and any ambient credential switches are removed first. */
 function childEnv(base: NodeJS.ProcessEnv, mode: AgentCliTarget['mode'], key: string | undefined): NodeJS.ProcessEnv {
@@ -110,7 +127,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
       const session = taskId ? sessions.get(taskId) : undefined;
       const text = session
         ? `Continue the task. New information:\n${history.slice(session.sent).join('\n\n') || '(none)'}\n\nReply with the same JSON format.`
-        : `${ENVELOPE}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
+        : `${ENVELOPE}${workspaceHint(deps.cwd)}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
       if (text.length > MAX_PROMPT_CHARS) throw new AppError('TOO_LARGE', 'The prompt is too large for the CLI');
 
       const args = [
@@ -192,8 +209,15 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
       }
 
       if (taskId && conversationId) sessions.set(taskId, { conversationId, sent: history.length });
+      const turn = extractTurn(response);
+      const t = turn as { type?: unknown; message?: unknown; ops?: unknown };
+      const hasOps = Array.isArray(t.ops) && t.ops.length > 0;
+      if (!hasOps && (typeof t.message !== 'string' || t.message.trim() === '')) {
+        report('failed');
+        throw new AppError('PROVIDER_FAILED', 'The Antigravity CLI returned an empty reply. Try again or rephrase the task.');
+      }
       report('ok');
-      return extractTurn(response);
+      return turn;
     },
   };
 }

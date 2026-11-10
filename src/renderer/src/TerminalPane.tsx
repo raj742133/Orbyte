@@ -151,7 +151,7 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
           {error}
         </p>
       )}
-      <div ref={host} className="terminal-host" data-testid="terminal-host" />
+      <div ref={host} className="terminal-host" data-testid="terminal-host" data-idle={status.kind === 'running' ? undefined : 'true'} />
     </div>
   );
 }

@@ -85,13 +85,16 @@ body {
 .topbar {
   grid-area: top;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-3);
+  /* Room for the native window buttons: whatever lies right of the overlay's titlebar-area (0 when there is none). */
+  padding: 0 calc(var(--space-3) + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) 0 var(--space-3);
   background: var(--chrome-bg);
   border-bottom: 1px solid var(--border-subtle);
+  -webkit-app-region: drag;
 }
+.topbar * { -webkit-app-region: no-drag; }
 
 .brand {
   display: flex;
@@ -723,6 +726,10 @@ body {
   background: var(--surface-0);
   font-family: var(--font-mono);
 }
+/* No shell yet: hide xterm's idle cursor block, which otherwise shows as a stray empty rectangle. */
+.terminal-host[data-idle='true'] .xterm-cursor-layer,
+.terminal-host[data-idle='true'] .xterm-helper-textarea { visibility: hidden; }
+.terminal-host[data-idle='true'] .xterm-rows > div:first-child .xterm-cursor { background: transparent; outline: 0; }
 
 /* ── Status bar ─────────────────────────────────────────────────────── */
 .statusbar {
@@ -1261,7 +1268,12 @@ body {
 }
 .composer textarea:focus-visible { outline: none; }
 .composer textarea::placeholder { color: var(--text-muted); }
-.composer-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.composer-bar select:not(.pill-select select) { max-width: 100%; min-width: 0; }
+.composer-bar .pill-select { max-width: 100%; }
+.composer-spacer { flex: 1 1 0; min-width: 0; }
+.link-btn { padding: 0 var(--space-1); border: 0; background: none; color: var(--accent-solid); font: inherit; text-decoration: underline; cursor: pointer; }
+.link-btn:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .composer-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-spacer { flex: 1; }
 .composer .send .icon { width: 16px; height: 16px; }

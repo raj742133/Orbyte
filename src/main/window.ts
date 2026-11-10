@@ -41,6 +41,10 @@ export function createWindowOptions(preloadPath: string): BrowserWindowConstruct
     title: 'Orbyte',
     backgroundColor: '#16171a',
     autoHideMenuBar: true,
+    // The in-app top bar is the title bar; keep only the native window buttons (transparent overlay, mid-grey glyphs
+    // that read on both themes) so the title is not drawn twice.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#00000000', symbolColor: '#8a8a92', height: 42 },
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
