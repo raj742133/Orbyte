@@ -69,6 +69,16 @@ describe('Flight Recorder', () => {
     expect(rec.events(t.id)).toHaveLength(1);
   });
 
+  it('titles a task from its first prompt line and renames it', () => {
+    const { rec } = setup();
+    const t = rec.createTask({ workspaceId: 'ws', prompt: '  Fix the login bug\nand more detail ' } as never);
+    expect(rec.listTasks()[0]?.title).toBe('Fix the login bug');
+    expect(rec.renameTask(t.id, '  My   chat ').title).toBe('My chat');
+    expect(rec.listTasks()[0]?.title).toBe('My chat');
+    expect(() => rec.renameTask(t.id, '   ')).toThrow();
+    expect(() => rec.renameTask('missing', 'x')).toThrow();
+  });
+
   it('deleteTask removes a finished task with its events and patches; open tasks and other tasks are untouched', () => {
     const { rec, db } = setup();
     const done = rec.createTask({ workspaceId: 'ws' });

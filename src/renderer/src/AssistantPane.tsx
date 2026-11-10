@@ -4,7 +4,7 @@
 // through the validated IPC contract; main decides what happens.
 import { Button } from '@astryxdesign/core/Button';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { OrbyteBridge } from '../../shared/ipc/api';
+import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
 import type { Provider } from '../../shared/schemas/providers';
 import { Icon, type IconName } from './icons';
@@ -54,17 +54,30 @@ const MODELS: [string, string][] = [
   ['claude-opus-4-6-thinking', 'Claude Opus 4.6 (Thinking)'],
   ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
 ];
+/** Claude CLI aliases; the CLI resolves them to the current model and rejects unknown ones itself. */
+const CLAUDE_MODELS: [string, string][] = [
+  ['haiku', 'Claude Haiku, fastest'],
+  ['sonnet', 'Claude Sonnet'],
+  ['opus', 'Claude Opus'],
+];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 /** Adds an Antigravity CLI provider. Only the mode and model are chosen here; the command is always `agy`. */
 function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void }) {
-  const [mode, setMode] = useState<'login' | 'adc'>('login');
+  const [mode, setMode] = useState<'login' | 'adc' | 'claude'>('login');
   const [model, setModel] = useState('');
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const add = async () => {
     setBusy(true);
+    if (mode === 'claude') {
+      const r = await api.providers.add({ label: 'Claude CLI (signed in)', kind: 'claude-code', target: JSON.stringify({ command: 'claude', loginTermsAcknowledged: ack, ...(model.trim() ? { model: model.trim() } : {}) }), billing: 'quota', privacy: 'hosted-private' });
+      setBusy(false);
+      if (r.ok) onAdded(r.data);
+      else setError(r.message);
+      return;
+    }
     const target = JSON.stringify({ command: 'agy', mode, ...(mode === 'login' ? { loginTermsAcknowledged: ack } : {}), ...(model.trim() ? { model: model.trim() } : {}) });
     const r = await api.providers.add({ label: mode === 'login' ? 'Antigravity CLI (signed in)' : 'Antigravity CLI (Cloud credentials)', kind: 'agent-cli', target });
     setBusy(false);
@@ -86,7 +99,8 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
       <p className="muted small">Runs use the agy CLI installed on this computer and its own sign-in. Orbyte never reads that sign-in.</p>
       <label className="field">
         <span>Sign-in</span>
-        <select value={mode} onChange={(e) => setMode(e.target.value as 'login' | 'adc')}>
+        <select value={mode} onChange={(e) => setMode(e.target.value as 'login' | 'adc' | 'claude')}>
+          <option value="claude">Claude CLI (sign in with Anthropic)</option>
           <option value="login">Google account (plan quota)</option>
           <option value="adc">Google Cloud credentials (billed to the project)</option>
         </select>
@@ -95,6 +109,12 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
         <span>Model (optional)</span>
         <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="CLI default" spellCheck={false} />
       </label>
+      {mode === 'claude' && (
+        <label className="check">
+          <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+          <span>I understand that using a claude.ai plan through a third-party app is a grey area in Anthropic's terms (an API key is the documented path), and that the claude CLI runs my own Claude settings and hooks.</span>
+        </label>
+      )}
       {mode === 'login' && (
         <label className="check">
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
@@ -107,7 +127,7 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
         </p>
       )}
       <div className="row-actions">
-        <Button type="submit" variant="primary" label="Connect" isDisabled={busy || (mode === 'login' && !ack)} />
+        <Button type="submit" variant="primary" label="Connect" isDisabled={busy || ((mode === 'login' || mode === 'claude') && !ack)} />
         {onCancel && (
           <Button variant="ghost" label="Cancel" onClick={onCancel} />
         )}
@@ -217,12 +237,48 @@ function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; p
 /** Asks the shell to open the Terminal and run `agy`, which does its own browser sign-in. Orbyte never sees the credentials. */
 export const SIGN_IN_EVENT = 'orbyte:agy-sign-in';
 /** The Terminal may not be mounted while the Assistant is shown, so the request is also remembered until it is. */
-export const signInRequest = { pending: false };
-const requestSignIn = () => {
+const kfmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
+const reset = (s?: number) => {
+  if (!s) return '';
+  const ms = s * 1000 - Date.now();
+  if (ms <= 0) return 'resets now';
+  const h = Math.floor(ms / 3.6e6);
+  return h >= 24 ? `resets in ${Math.floor(h / 24)}d ${h % 24}h` : `resets in ${h}h ${Math.floor((ms % 3.6e6) / 6e4)}m`;
+};
+
+/** Usage a CLI reported on its last run. Shows only what the CLI exposes; plain text. */
+function UsageLine({ usage, cli }: { usage?: UsageEvent; cli: 'claude' | 'agy' }) {
+  if (!usage) return <p className="muted small composer-note">{cli === 'claude' ? 'Usage shows here after the first run.' : 'Antigravity does not expose its limits; token use shows here after a run.'}</p>;
+  const parts: Array<[string, string]> = [];
+  if (usage.fiveHour) parts.push([`5h ${Math.round(usage.fiveHour.used * 100)}%`, reset(usage.fiveHour.resetsAt)]);
+  if (usage.sevenDay) parts.push([`Week ${Math.round(usage.sevenDay.used * 100)}%`, reset(usage.sevenDay.resetsAt)]);
+  if (usage.contextTokens !== undefined) {
+    parts.push([usage.contextWindow ? `Context ${kfmt(usage.contextTokens)} / ${kfmt(usage.contextWindow)} (${Math.max(1, Math.round((usage.contextTokens / usage.contextWindow) * 100))}%)` : `Context ${kfmt(usage.contextTokens)}`, '']);
+  } else if (usage.inputTokens !== undefined) {
+    parts.push([`Last run ${kfmt(usage.inputTokens)} in / ${kfmt(usage.outputTokens ?? 0)} out`, '']);
+  }
+  if (!parts.length) return null;
+  return (
+    <p className="muted small composer-note usage-line" aria-label="Usage">
+      {parts.map(([t, title], i) => (
+        <span key={t} title={title || undefined}>
+          {i > 0 ? ' · ' : ''}
+          {t}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+export const signInRequest: { pending: boolean; cmd: string } = { pending: false, cmd: 'agy' };
+/** Only these two fixed commands can ever be typed into the Terminal by a sign-in request. */
+const requestSignIn = (cmd: 'agy' | 'claude auth login') => {
   signInRequest.pending = true;
+  signInRequest.cmd = cmd;
   window.dispatchEvent(new Event(SIGN_IN_EVENT));
 };
 function isLoginCli(p: Provider | null): boolean {
+  if (p?.kind === 'claude-code') return true;
   if (!p || p.kind !== 'agent-cli') return false;
   try {
     return (JSON.parse(p.target) as { mode?: unknown }).mode === 'login';
@@ -234,6 +290,14 @@ function isLoginCli(p: Provider | null): boolean {
 export function AssistantPane({ api, context = {} }: { api: Api; context?: AssistantContext }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [steps, setSteps] = useState<Record<string, string[]>>({});
+  const [usage, setUsage] = useState<Partial<Record<'claude' | 'agy', UsageEvent>>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('orbyte:usage') ?? '{}') as unknown;
+      return raw && typeof raw === 'object' ? (raw as Partial<Record<'claude' | 'agy', UsageEvent>>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [tasks, setTasks] = useState<TaskRun[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -246,6 +310,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [runModel, setRunModel] = useState('');
   const [runEffort, setRunEffort] = useState('');
   const [connecting, setConnecting] = useState(false);
+  const [histOpen, setHistOpen] = useState(false);
+  const [histQuery, setHistQuery] = useState('');
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
   const chatRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
@@ -263,7 +331,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     const seen = new Set<string>();
     const runnable = r.data.filter((p) => {
       const key = `${p.label}\n${p.target}`;
-      if (p.kind !== 'agent-cli' || !p.enabled || seen.has(key)) return false;
+      if ((p.kind !== 'agent-cli' && p.kind !== 'claude-code') || !p.enabled || seen.has(key)) return false;
       seen.add(key);
       return true;
     });
@@ -297,6 +365,23 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
         setSteps((m) => {
           const cur = m[e.taskId] ?? [];
           return cur[cur.length - 1] === e.text ? m : { ...m, [e.taskId]: [...cur, e.text].slice(-8) };
+        }),
+      ),
+    [api],
+  );
+
+  // Usage the CLIs report after each run (limits are account-wide, so the latest report wins). Kept across restarts.
+  useEffect(
+    () =>
+      api.events?.on('tasks:usage', (u) =>
+        setUsage((m) => {
+          const next = { ...m, [u.cli]: { ...m[u.cli], ...u, fiveHour: u.fiveHour ?? m[u.cli]?.fiveHour, sevenDay: u.sevenDay ?? m[u.cli]?.sevenDay } };
+          try {
+            localStorage.setItem('orbyte:usage', JSON.stringify(next));
+          } catch {
+            /* storage is optional */
+          }
+          return next;
         }),
       ),
     [api],
@@ -362,6 +447,18 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     await refresh();
   };
 
+  const titleOf = (t: TaskRun) => t.title || `Task ${short(t.id)}`;
+  const commitRename = async () => {
+    const id = renaming;
+    const text = renameText.trim();
+    setRenaming(null);
+    if (!id || !text) return;
+    const r = await api.tasks.rename({ taskId: id, title: text });
+    setError(r.ok ? null : r.message);
+    await refresh();
+  };
+  const shownHistory = (tasks ?? []).filter((t) => titleOf(t).toLowerCase().includes(histQuery.trim().toLowerCase()));
+
   const showConnect = providers.length === 0 || connecting;
   const chat = detail && detail.taskId === open ? detail : null;
 
@@ -409,6 +506,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
         <header className="asst-head">
           <h3 className="asst-title">AI Assistant</h3>
           <span className="asst-head-end">
+            <button type="button" className="icon-btn ghost" aria-label="Chat history" title="Chat history" aria-expanded={histOpen} onClick={() => setHistOpen((v) => !v)}>
+              <Icon name="history" />
+            </button>
             <button type="button" className="icon-btn ghost asst-new" aria-label="Start a new chat" title="New chat" onClick={() => setOpen(null)}>
               <Icon name="pencil" />
             </button>
@@ -416,6 +516,89 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               <Icon name="plus" />
             </button>
           </span>
+          {histOpen && (
+            <div className="hist-menu" role="dialog" aria-label="Chat history" onKeyDown={(e) => e.key === 'Escape' && setHistOpen(false)}>
+              <input
+                className="hist-search"
+                type="search"
+                placeholder="Search chats"
+                aria-label="Search chats"
+                autoFocus
+                value={histQuery}
+                onChange={(e) => setHistQuery(e.target.value)}
+              />
+              {shownHistory.length === 0 ? (
+                <p className="muted small hist-empty">{tasks && tasks.length > 0 ? 'No chats match.' : 'No chats yet.'}</p>
+              ) : (
+                <ul className="hist-list">
+                  {shownHistory.map((t) => {
+                    const isOpen = OPEN.includes(t.status);
+                    return (
+                      <li key={t.id} className="hist-item" aria-current={open === t.id ? 'true' : undefined}>
+                        {renaming === t.id ? (
+                          <input
+                            className="hist-rename"
+                            aria-label="Chat title"
+                            autoFocus
+                            maxLength={120}
+                            value={renameText}
+                            onChange={(e) => setRenameText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void commitRename();
+                              if (e.key === 'Escape') {
+                                e.stopPropagation();
+                                setRenaming(null);
+                              }
+                            }}
+                            onBlur={() => void commitRename()}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="hist-open"
+                            onClick={() => {
+                              setOpen(t.id);
+                              setHistOpen(false);
+                            }}
+                          >
+                            <span className="hist-title">{titleOf(t)}</span>
+                            <span className="muted small">
+                              {when(t.createdAt)} · {statusLabel(t.status)}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-btn ghost"
+                          aria-label={`Rename ${titleOf(t)}`}
+                          title="Rename"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setRenaming(t.id);
+                            setRenameText(titleOf(t));
+                          }}
+                        >
+                          <Icon name="pencil" />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn ghost"
+                          disabled={busy || isOpen}
+                          aria-label={confirmDelete === t.id ? `Confirm delete ${titleOf(t)}` : `Delete ${titleOf(t)}`}
+                          title={isOpen ? 'Cancel the task before deleting it' : confirmDelete === t.id ? 'Click again to delete this chat and its history' : 'Delete this chat and its history'}
+                          data-confirm={confirmDelete === t.id || undefined}
+                          onClick={() => void remove(t.id)}
+                          onBlur={() => confirmDelete === t.id && setConfirmDelete(null)}
+                        >
+                          <Icon name={confirmDelete === t.id ? 'check' : 'trash'} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </header>
 
         <div className="asst-chat" ref={chatRef} aria-live="polite">
@@ -533,7 +716,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <label className="pill-select" title="Model for this run">
                 <select aria-label="Model" value={runModel} onChange={(e) => setRunModel(e.target.value)}>
                   <option value="">Model: default</option>
-                  {MODELS.map(([v, l]) => (
+                  {(selected?.kind === 'claude-code' ? CLAUDE_MODELS : MODELS).map(([v, l]) => (
                     <option key={v} value={v}>{l}</option>
                   ))}
                 </select>
@@ -551,7 +734,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </>
             )}
             {showSignIn && (
-              <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={requestSignIn} tooltip="Opens the Terminal and runs agy, which signs you in through your browser" />
+              <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={() => requestSignIn(selected?.kind === 'claude-code' ? 'claude auth login' : 'agy')} tooltip={selected?.kind === 'claude-code' ? 'Opens the Terminal and runs claude auth login, which signs you in through your browser' : 'Opens the Terminal and runs agy, which signs you in through your browser'} />
             )}
             <span className="composer-spacer" />
             {active ? (
@@ -562,6 +745,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </button>
             )}
           </div>
+          <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
           {selected?.quotaNotice && <p className="muted small composer-note">{selected.quotaNotice}</p>}
         </form>
       </div>
@@ -640,7 +824,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                     <button type="button" className="side-item" onClick={() => setOpen(t.id)} title={when(t.createdAt)}>
                       <span className="task-status dot" data-status={t.status} aria-hidden="true" />
                       <span className="side-item-text">
-                        Task {short(t.id)}
+                        {titleOf(t)}
                         <span className="muted small"> · {statusLabel(t.status)}</span>
                       </span>
                     </button>

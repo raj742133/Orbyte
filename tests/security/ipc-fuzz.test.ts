@@ -59,6 +59,7 @@ describe('IPC fuzz', () => {
       'workspace:mkdir': track('workspace:mkdir', { ok: true }),
       'workspace:rename': track('workspace:rename', { ok: true }),
       'workspace:delete': track('workspace:delete', { ok: true }),
+      'workspace:reveal': track('workspace:reveal', { ok: true }),
       'workspace:files': track('workspace:files', { files: [], truncated: false }),
       'workspace:search': track('workspace:search', { matches: [], truncated: false }),
       'git:status': track('git:status', { isRepo: false, branch: null, files: [] }),

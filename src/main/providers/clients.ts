@@ -1,7 +1,8 @@
 // Provider -> ModelClient. Only the Antigravity CLI adapter can run tasks today; other kinds fail clearly.
 import { AppError } from '../errors';
 import type { ModelClient } from '../agent/runtime';
-import { parseAgentCliTarget, type Provider } from '../../shared/schemas/providers';
+import { parseAgentCliTarget, parseClaudeCodeTarget, type Provider } from '../../shared/schemas/providers';
+import { createClaudeCodeClient } from './claude-code';
 import { createAgentCliClient, type AgentCliDeps, type RunReport } from './agent-cli';
 
 export interface ClientDeps {
@@ -18,6 +19,11 @@ export interface ClientDeps {
 }
 
 export async function modelClientFor(p: Provider, deps: ClientDeps): Promise<ModelClient> {
+  if (p.kind === 'claude-code') {
+    const c = parseClaudeCodeTarget(p.target);
+    if (!c.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
+    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve });
+  }
   if (p.kind !== 'agent-cli') throw new AppError('PROVIDER_FAILED', `Tasks cannot run with a ${p.kind} provider yet`);
   const t = parseAgentCliTarget(p.target);
   if (!t.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');

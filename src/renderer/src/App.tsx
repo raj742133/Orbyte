@@ -44,12 +44,14 @@ interface Props {
   slots?: PanelSlots;
   /** Centre of the title bar (workspace name). */
   title?: ReactNode;
+  /** File / Edit / View menu bar next to the brand; receives the pane switcher. */
+  menu?: (goTo: (area: Area) => void) => ReactNode;
   /** Extra status-bar items: before the version, and on the right. */
   statusStart?: ReactNode;
   statusEnd?: ReactNode;
 }
 
-export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Props) {
+export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd }: Props) {
   const settings = useStore((s) => s.settings);
   const info = useStore((s) => s.info);
   const loaded = useStore((s) => s.loaded);
@@ -127,10 +129,13 @@ export function App({ useStore, slots = {}, title, statusStart, statusEnd }: Pro
   return (
     <div className="workbench" data-view={view} data-resizing={dragging ? '' : undefined} style={sizeStyle as CSSProperties} onFocus={onFocus}>
       <header className="topbar">
-        <h1 className="brand">
-          <Icon name="logo" />
-          Orbyte
-        </h1>
+        <div className="brand-row">
+          <h1 className="brand">
+            <Icon name="logo" />
+            Orbyte
+          </h1>
+          {menu?.(goTo)}
+        </div>
         <div className="topbar-title">{title}</div>
       </header>
       <nav className="rail" aria-label="Panels">

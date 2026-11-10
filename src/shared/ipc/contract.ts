@@ -60,6 +60,7 @@ export const CONTRACT = {
   'workspace:mkdir': { request: PathRequest, response: OkResult, permission: 'write' },
   'workspace:rename': { request: RenameRequest, response: OkResult, permission: 'write' },
   'workspace:delete': { request: PathRequest, response: OkResult, permission: 'write' },
+  'workspace:reveal': { request: PathRequest, response: OkResult, permission: 'read' },
   'workspace:files': { request: NoArgs, response: FilesResult, permission: 'read' },
   'workspace:search': { request: SearchRequest, response: SearchResult, permission: 'read' },
   'git:status': { request: NoArgs, response: GitStatus, permission: 'read' },
@@ -87,6 +88,7 @@ export const CONTRACT = {
   'tasks:events': { request: TaskIdRequest, response: z.array(AgentEvent), permission: 'read' },
   'tasks:export': { request: TaskIdRequest, response: TaskExport, permission: 'read' },
   // Deleting history is a write: blocked in safe mode, refused for open tasks.
+  'tasks:rename': { request: z.object({ taskId: z.string().min(1).max(200), title: z.string().trim().min(1).max(120) }).strict(), response: TaskRun, permission: 'write' },
   'tasks:delete': { request: TaskIdRequest, response: z.object({ deleted: z.boolean() }).strict(), permission: 'write' },
   // Running a task spawns a provider process and can stage patches, so it is a write (blocked in safe mode).
   'tasks:run': { request: TaskRunRequest, response: TaskRun, permission: 'write' },

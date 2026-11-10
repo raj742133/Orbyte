@@ -8,6 +8,7 @@ import type { Handlers } from '../ipc/router';
 import type { Provider } from '../../shared/schemas/providers';
 import type { TaskRun } from '../../shared/schemas/domain';
 import type { RunReport } from '../providers/agent-cli';
+import type { UsageEvent } from '../../shared/ipc/api';
 import type { Recorder } from './recorder';
 import { createAgentRuntime, type ApprovalBroker, type ModelClient } from './runtime';
 
@@ -23,6 +24,8 @@ export interface TaskRunnerDeps {
   ) => Promise<ModelClient>;
   /** Live progress sink (main -> renderer event). Failures here never affect the run. */
   onProgress?: (e: { taskId: string; text: string; at: number }) => void;
+  /** Usage a CLI reported after a run (main -> renderer event). Best-effort. */
+  onUsage?: (u: UsageEvent) => void;
   maxSteps?: number;
 }
 
@@ -44,11 +47,18 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   const active = new Map<string, { ac: AbortController; done: Promise<void> }>();
 
   const onRun = (r: RunReport) => {
+    if (r.usage) {
+      try {
+        deps.onUsage?.(r.usage);
+      } catch {
+        /* usage display is best-effort */
+      }
+    }
     if (!r.taskId) return;
     try {
       recorder.append(r.taskId, {
         type: 'provider.run',
-        summary: `Antigravity CLI (${r.mode}) ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s`,
+        summary: `${r.cli ?? 'Antigravity CLI'} (${r.mode}) ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s`,
         payload: { mode: r.mode, model: r.model, status: r.status, durationMs: r.durationMs, events: r.events, conversationId: r.conversationId },
       });
     } catch {

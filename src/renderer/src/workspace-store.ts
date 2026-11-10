@@ -293,6 +293,14 @@ export function createWorkspaceStore(api: OrbyteApi) {
           return { dirs };
         });
         await get().refreshGit();
+        // Reload open tabs that are clean and whose file changed on disk; unsaved edits are never replaced.
+        for (const t of get().tabs.filter((x) => !isDirty(x))) {
+          const r = await api.workspace.read({ path: t.path });
+          const cur = get().tabs.find((x) => x.path === t.path);
+          if (!r.ok || !cur || isDirty(cur) || r.data.hash === cur.hash) continue;
+          const next: OpenFile = { ...r.data, draft: r.data.content };
+          set((s) => ({ ...withTabs(s.tabs.map((x) => (x.path === t.path ? next : x)), s.file?.path ?? null) }));
+        }
       },
 
       async refreshGit() {

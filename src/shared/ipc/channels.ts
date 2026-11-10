@@ -15,6 +15,7 @@ export const CHANNELS = [
   'workspace:mkdir',
   'workspace:rename',
   'workspace:delete',
+  'workspace:reveal',
   'workspace:files',
   'workspace:search',
   'git:status',
@@ -35,6 +36,7 @@ export const CHANNELS = [
   'tasks:events',
   'tasks:export',
   'tasks:delete',
+  'tasks:rename',
   'tasks:run',
   'tasks:cancel',
   'approvals:pending',
@@ -44,7 +46,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'workspace:changed'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>

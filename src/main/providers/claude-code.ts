@@ -1,0 +1,237 @@
+// Claude Code CLI (`claude`) adapter. Implements ModelClient by running `claude -p --output-format stream-json`.
+//
+// Boundaries (see docs/claude-code/):
+//  - Orbyte never reads or stores the CLI's login. Sign-in is `claude auth login`, run by the user in a terminal.
+//  - Runs are read-only: --permission-mode plan and only Read/Glob/Grep are allowed. File changes come back as a
+//    patch proposal (JSON envelope) and go through Orbyte's ApprovalBroker. Nothing here passes bypass flags.
+//  - The CLI still runs the user's own Claude settings and hooks (disclosed in the provider notice).
+//  - All CLI output is untrusted; the runtime validates it with ModelTurn before anything acts on it.
+// Verified against Claude Code 2.1.251: event types, session_id in system/init, --resume, prompt on stdin.
+import { readdirSync } from 'node:fs';
+import { AppError } from '../errors';
+import { spawnStream, which } from '../process';
+import type { ModelClient } from '../agent/runtime';
+import type { ClaudeCodeTarget } from '../../shared/schemas/providers';
+import { extractTurn, type RunReport } from './agent-cli';
+import type { UsageEvent } from '../../shared/ipc/api';
+
+export interface ClaudeCodeDeps {
+  target: ClaudeCodeTarget;
+  effort?: string;
+  resolve?: () => { file: string; prefixArgs: string[] } | null;
+  cwd?: string;
+  baseEnv?: NodeJS.ProcessEnv;
+  now?: () => number;
+  onRun?: (r: RunReport) => void;
+  onStep?: (s: { taskId: string | undefined; text: string }) => void;
+}
+
+const MAX_PROMPT_CHARS = 60_000;
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
+
+const ENVELOPE = [
+  'You are a coding assistant controlled by Orbyte IDE. You may read files with Read, Glob and Grep, but do not edit files or run commands yourself.',
+  'Your final reply must be exactly one JSON object and nothing else.',
+  'To answer or explain: {"type":"final","message":"..."}',
+  'To propose file changes: {"type":"patch","message":"...","ops":[{"path":"relative/path","search":"exact existing text","replace":"new text"}]}',
+  'Use at most 20 ops. "search" must match the current file text exactly. Never use absolute paths or "..".',
+  'To create a new file use an empty "search" ("") and put the whole file in "replace".',
+  'When the task asks you to create or change something, propose the patch now with sensible defaults. Do not ask for requirements first.',
+].join('\n');
+
+function workspaceHint(cwd: string | undefined): string {
+  if (!cwd) return '';
+  try {
+    const names = readdirSync(cwd, { withFileTypes: true })
+      .filter((d) => !d.name.startsWith('.') && d.name !== 'node_modules')
+      .slice(0, 40)
+      .map((d) => (d.isDirectory() ? `${d.name.slice(0, 80)}/` : d.name.slice(0, 80)));
+    return names.length ? `\n\nProject root contains: ${names.join(', ')}` : '\n\nThe project folder is empty.';
+  } catch {
+    return '';
+  }
+}
+
+/** The child gets the user's environment minus the app's own variables and any ambient provider switches. */
+function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (v === undefined) continue;
+    if (/^(ELECTRON_|ORBYTE_|VITE_)/i.test(k) || k === 'NODE_OPTIONS') continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** One short line for a tool_use block, e.g. "Read: src/a.ts". Input is untrusted display data. */
+export function toolText(block: Record<string, unknown>): string {
+  const name = typeof block['name'] === 'string' ? block['name'] : 'tool';
+  const input = block['input'] && typeof block['input'] === 'object' ? (block['input'] as Record<string, unknown>) : {};
+  const arg = ['file_path', 'path', 'pattern', 'command', 'description'].map((k) => input[k]).find((v) => typeof v === 'string');
+  return typeof arg === 'string' ? `${name}: ${arg}` : name;
+}
+
+export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
+  const { target } = deps;
+  const now = deps.now ?? Date.now;
+  const resolve =
+    deps.resolve ??
+    (() => {
+      const file = which('claude');
+      return file ? { file, prefixArgs: [] } : null;
+    });
+  /** Per task: the CLI session id and how much history it has already seen. */
+  const sessions = new Map<string, { sessionId: string; sent: number }>();
+
+  return {
+    async next({ taskId, prompt, history, signal }) {
+      if (signal.aborted) return { type: 'final', message: 'Cancelled' };
+      const cli = resolve();
+      if (!cli) throw new AppError('PROVIDER_FAILED', 'The Claude CLI (claude) was not found on PATH. Install it and sign in first.');
+
+      const session = taskId ? sessions.get(taskId) : undefined;
+      const text = session
+        ? `Continue the task. New information:\n${history.slice(session.sent).join('\n\n') || '(none)'}\n\nReply with the same JSON format.`
+        : `${ENVELOPE}${workspaceHint(deps.cwd)}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
+      if (text.length > MAX_PROMPT_CHARS) throw new AppError('TOO_LARGE', 'The prompt is too large for the CLI');
+
+      const args = [
+        ...cli.prefixArgs,
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--permission-mode',
+        'plan',
+        '--allowedTools',
+        'Read,Glob,Grep',
+        ...(target.model ? ['--model', target.model] : []),
+        ...(deps.effort ? ['--effort', deps.effort] : []),
+        ...(session ? ['--resume', session.sessionId] : []),
+      ];
+
+      let sessionId: string | null = session?.sessionId ?? null;
+      let response: string | null = null;
+      let failure: string | null = null;
+      let events = 0;
+      const usage: UsageEvent = { cli: 'claude', at: now() };
+      let gotUsage = false;
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+      const win = (w: unknown) => {
+        const r = w && typeof w === 'object' ? (w as Record<string, unknown>) : {};
+        const used = num(r['utilization']);
+        return used === undefined ? undefined : { used: Math.min(used, 1), resetsAt: num(r['resetsAt']) };
+      };
+      const started = now();
+      const scrub = (s: string) => s.replace(/sk-ant-[A-Za-z0-9_-]+/g, '[redacted]').replace(/\s+/g, ' ').slice(0, 300);
+      const onLine = (line: string) => {
+        let ev: unknown;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (!ev || typeof ev !== 'object') return;
+        events++;
+        const o = ev as Record<string, unknown>;
+        const sid = o['session_id'];
+        if (typeof sid === 'string' && SAFE_ID.test(sid)) sessionId = sid;
+        if (o['type'] === 'rate_limit_event') {
+          const info = o['rate_limit_info'] as { unifiedWindows?: Record<string, unknown> } | undefined;
+          const w = info?.unifiedWindows;
+          const five = win(w?.['five_hour']);
+          const seven = win(w?.['seven_day']);
+          if (five) usage.fiveHour = five;
+          if (seven) usage.sevenDay = seven;
+          gotUsage ||= !!(five || seven);
+        }
+        if (o['type'] === 'assistant') {
+          // The last call's prompt size is the best estimate of how full the context is.
+          const u = (o['message'] as { usage?: Record<string, unknown> } | undefined)?.usage;
+          if (u && typeof u === 'object') {
+            const ctx = (num(u['input_tokens']) ?? 0) + (num(u['cache_creation_input_tokens']) ?? 0) + (num(u['cache_read_input_tokens']) ?? 0);
+            if (ctx > 0) {
+              usage.contextTokens = ctx;
+              gotUsage = true;
+            }
+          }
+          const content = (o['message'] as { content?: unknown } | undefined)?.content;
+          if (Array.isArray(content)) {
+            for (const b of content) {
+              if (b && typeof b === 'object' && (b as Record<string, unknown>)['type'] === 'tool_use') {
+                deps.onStep?.({ taskId, text: scrub(toolText(b as Record<string, unknown>)) });
+              }
+            }
+          }
+        }
+        if (o['type'] === 'result') {
+          const ru = o['usage'] as Record<string, unknown> | undefined;
+          if (ru && typeof ru === 'object') {
+            usage.inputTokens = (num(ru['input_tokens']) ?? 0) + (num(ru['cache_creation_input_tokens']) ?? 0) + (num(ru['cache_read_input_tokens']) ?? 0);
+            usage.outputTokens = num(ru['output_tokens']);
+            gotUsage = true;
+          }
+          const mu = o['modelUsage'];
+          if (mu && typeof mu === 'object') {
+            const first = Object.values(mu as Record<string, unknown>)[0] as Record<string, unknown> | undefined;
+            const cw = num(first?.['contextWindow']);
+            if (cw) usage.contextWindow = cw;
+          }
+          if (o['is_error'] === true || (typeof o['subtype'] === 'string' && o['subtype'] !== 'success')) {
+            failure = typeof o['subtype'] === 'string' ? o['subtype'] : 'error';
+          } else if (typeof o['result'] === 'string') response = o['result'];
+        }
+      };
+      const report = (status: RunReport['status']) =>
+        deps.onRun?.({ taskId, mode: 'login', model: target.model ?? null, conversationId: sessionId, cli: 'Claude CLI', status, durationMs: now() - started, events, usage: gotUsage ? usage : undefined });
+
+      let res;
+      try {
+        res = await spawnStream(cli.file, args, {
+          cwd: deps.cwd,
+          env: childEnv(deps.baseEnv ?? process.env),
+          timeoutMs: target.timeoutMs,
+          signal,
+          input: text,
+          onLine,
+        });
+      } catch (e) {
+        report('failed');
+        throw new AppError('PROVIDER_FAILED', `The Claude CLI could not be started: ${scrub(e instanceof Error ? e.message : String(e))}`);
+      }
+
+      if (res.cancelled) {
+        report('cancelled');
+        return { type: 'final', message: 'Cancelled' };
+      }
+      if (res.timedOut) {
+        report('timeout');
+        throw new AppError('PROVIDER_FAILED', `The Claude CLI timed out after ${Math.round(target.timeoutMs / 1000)}s`);
+      }
+      if (res.truncated) {
+        report('failed');
+        throw new AppError('PROVIDER_FAILED', 'The Claude CLI produced too much output');
+      }
+      if (failure !== null || res.code !== 0 || response === null) {
+        report('failed');
+        const raw = `${res.stderrTail} ${typeof response === 'string' ? response : ''}`;
+        const hint = /not (logged|signed) in|\/login|authentication|invalid api key|please run/i.test(raw)
+          ? ' It is not signed in: use Sign in, or run `claude auth login` in a terminal.'
+          : '';
+        const err = scrub(res.stderrTail);
+        throw new AppError('PROVIDER_FAILED', `The Claude CLI did not return a result (exit ${res.code ?? 'none'}${failure ? `, ${failure}` : ''}).${hint}${err ? ` ${err}` : ''}`);
+      }
+
+      if (taskId && sessionId) sessions.set(taskId, { sessionId, sent: history.length });
+      const turn = extractTurn(response);
+      const t = turn as { message?: unknown; ops?: unknown };
+      const hasOps = Array.isArray(t.ops) && t.ops.length > 0;
+      if (!hasOps && (typeof t.message !== 'string' || t.message.trim() === '')) {
+        report('failed');
+        throw new AppError('PROVIDER_FAILED', 'The Claude CLI returned an empty reply. Try again or rephrase the task.');
+      }
+      report('ok');
+      return turn;
+    },
+  };
+}

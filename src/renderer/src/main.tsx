@@ -7,6 +7,7 @@ import { AssistantPane } from './AssistantPane';
 import { Explorer } from './Explorer';
 import { Finder } from './Finder';
 import { CommandPalette } from './CommandPalette';
+import { MenuBar } from './MenuBar';
 import { PreviewPane } from './PreviewPane';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
@@ -51,6 +52,7 @@ createRoot(document.getElementById('root')!).render(
     <App
       useStore={useStore}
       title={<WorkspaceTitle useWs={useWs} />}
+      menu={(goTo) => <MenuBar useWs={useWs} goTo={goTo} />}
       statusStart={<BranchChip useWs={useWs} />}
       statusEnd={<FileStatus useWs={useWs} />}
       slots={{

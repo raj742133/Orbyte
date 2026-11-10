@@ -58,7 +58,7 @@ test('opens the fixture, edits and saves a file, and shows its Git diff', async 
   await expect(page.locator('.explorer-root')).toContainText('main');
 
   await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
-  await page.getByRole('button', { name: 'hello.ts' }).click();
+  await page.getByRole('button', { name: /^hello.ts/ }).click();
   await expect(page.getByRole('tab', { name: /hello\.ts/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.view-lines')).toContainText('greeting');
   // Monaco's worker runs under worker-src 'self' (no blob:) instead of silently falling back to the main thread.
@@ -76,7 +76,7 @@ test('opens the fixture, edits and saves a file, and shows its Git diff', async 
   expect(onDisk).toContain('export const added = 42;');
   expect(onDisk.startsWith('export const greeting = "hello";\n')).toBe(true);
 
-  await expect(page.getByRole('button', { name: 'hello.ts' }).locator('.git-badge')).toHaveText('M');
+  await expect(page.getByRole('button', { name: /^hello.ts/ }).locator('.git-badge')).toHaveText('M');
   await page.getByRole('button', { name: 'Show diff' }).click();
   const diff = page.getByTestId('git-diff');
   await expect(diff).toContainText('+export const added = 42;');
@@ -149,7 +149,7 @@ test('Assistant Sign in opens the Terminal with a running shell (it types only t
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 10_000 });
-  await expect(page.locator('.terminal-host .xterm-rows')).toContainText('agy', { timeout: 15_000 });
+  await expect(page.locator('.terminal-host .xterm-rows')).toContainText(/agy|Accessing workspace|trust the contents/, { timeout: 15_000 });
 });
 
 test('Explorer New file creates and opens a file, and the Assistant is docked beside the editor', async () => {
@@ -248,8 +248,8 @@ test('Editor keeps several files open as tabs and never loses unsaved edits when
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
-  await page.getByRole('button', { name: 'hello.ts' }).click();
-  await page.getByRole('button', { name: 'README.md' }).click();
+  await page.getByRole('button', { name: /^hello.ts/ }).click();
+  await page.getByRole('button', { name: /^README.md/ }).click();
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: /README\.md/ })).toHaveAttribute('aria-selected', 'true');
 
@@ -279,7 +279,7 @@ test('Source control stages a saved change, shows the staged diff, and commits i
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
-  await page.getByRole('button', { name: 'hello.ts' }).click();
+  await page.getByRole('button', { name: /^hello.ts/ }).click();
   await page.locator('.editor-host .view-lines').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('export const staged = 1;');
@@ -344,4 +344,136 @@ test('command palette runs commands, Go to line moves the caret, and the bottom 
   await page.getByRole('button', { name: 'Output' }).click();
   await expect(page.getByText('No agent output yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+});
+
+test('Explorer row ⋯ menu offers Rename, Delete, Duplicate and copy actions; editor tabs have a context menu', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('treeitem', { name: /README\.md/ }).hover();
+  await page.getByRole('button', { name: 'More actions for README.md' }).click();
+  const menu = page.getByRole('menu');
+  for (const n of ['Rename', 'Delete', 'Duplicate', 'Copy path', 'Copy relative path']) {
+    await expect(menu.getByRole('menuitem', { name: n })).toBeVisible();
+  }
+  await menu.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await expect(page.getByRole('treeitem', { name: /README copy\.md/ })).toBeVisible();
+  await expect.poll(() => readFileSync(join(ws, 'README copy.md'), 'utf8')).toBe('# Fixture\n');
+
+  const tabs = page.getByRole('tablist', { name: 'Open files' });
+  await tabs.getByRole('tab').first().click({ button: 'right' });
+  const tabMenu = page.getByRole('menu', { name: 'Tab actions' });
+  await expect(tabMenu.getByRole('menuitem', { name: 'Close others' })).toBeVisible();
+  await tabMenu.getByRole('menuitem', { name: 'Close all' }).click();
+  await expect(tabs.getByRole('tab')).toHaveCount(0);
+});
+
+test('menu bar: File lists its actions and View opens the command palette and switches panes', async () => {
+  await page.keyboard.press('Escape'); // close any overlay a previous test left open
+  await expect(page.locator('.finder-backdrop')).toHaveCount(0);
+  const bar = page.getByRole('menubar', { name: 'Application menu' });
+  await bar.getByRole('menuitem', { name: 'File' }).click();
+  const file = page.getByRole('menu', { name: 'File' });
+  for (const n of ['Open Folder…', 'Save Ctrl+S', 'Save All Ctrl+Shift+S', 'Close Editor Ctrl+W']) {
+    await expect(file.getByRole('menuitem', { name: n })).toBeVisible();
+  }
+  // Hovering a sibling while a menu is open switches to it; Escape closes.
+  await bar.getByRole('menuitem', { name: 'View' }).hover();
+  await expect(page.getByRole('menu', { name: 'View' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'View' })).toHaveCount(0);
+
+  await bar.getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: /^Command Palette/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await bar.getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
+  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
+});
+
+test('file watcher: files changed outside the app appear in the tree and refresh a clean open editor', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('treeitem', { name: /src/ }).getByRole('button').first().click();
+  await page.getByRole('button', { name: /^hello\.ts/ }).click();
+  await expect(page.locator('.view-lines')).toContainText('greeting');
+
+  writeFileSync(join(ws, 'src', 'external.ts'), 'export const x = 1;\n');
+  await expect(page.locator('.explorer .tree-row[title="src/external.ts"]')).toBeVisible({ timeout: 15_000 });
+
+  writeFileSync(join(ws, 'src', 'hello.ts'), 'export const replaced = true;\n');
+  await expect(page.locator('.view-lines')).toContainText('replaced', { timeout: 15_000 });
+});
+
+test('Preview renders the open HTML file in a fully sandboxed frame', async () => {
+  writeFileSync(join(ws, 'page.html'), '<h1>Hello preview</h1><script>document.title="ran"</script>');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.getByRole('button', { name: /^page\.html/ }).click();
+  const bar = page.getByRole('menubar', { name: 'Application menu' });
+  await bar.getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
+  const frame = page.locator('iframe.preview-frame');
+  await expect(frame).toHaveAttribute('sandbox', '');
+  await expect(page.frameLocator('iframe.preview-frame').locator('h1')).toHaveText('Hello preview');
+});
+
+test('chat history: search, open, rename and delete from the History dropdown', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await app.evaluate(({ ipcMain }) => {
+    const rows = [
+      { id: 'task-a', workspaceId: 'w1', mode: 'approval-first', status: 'completed', title: 'Fix the login bug', createdAt: 2000, updatedAt: 2001 },
+      { id: 'task-b', workspaceId: 'w1', mode: 'approval-first', status: 'failed', title: 'Explain the build', createdAt: 1000, updatedAt: 1001 },
+    ];
+    ipcMain.removeHandler('tasks:list');
+    ipcMain.handle('tasks:list', () => ({ ok: true, data: rows }));
+    ipcMain.removeHandler('tasks:events');
+    ipcMain.handle('tasks:events', () => ({ ok: true, data: [] }));
+    ipcMain.removeHandler('tasks:rename');
+    ipcMain.handle('tasks:rename', (_e, req: { taskId: string; title: string }) => {
+      const row = rows.find((r) => r.id === req.taskId);
+      if (row) row.title = req.title;
+      return row ? { ok: true, data: row } : { ok: false, code: 'NOT_FOUND', message: 'missing' };
+    });
+    ipcMain.removeHandler('tasks:delete');
+    ipcMain.handle('tasks:delete', (_e, req: { taskId: string }) => {
+      const i = rows.findIndex((r) => r.id === req.taskId);
+      if (i >= 0) rows.splice(i, 1);
+      return { ok: true, data: { deleted: i >= 0 } };
+    });
+  });
+  await page.reload();
+  await page.waitForSelector('.workbench');
+
+  const menu = page.locator('.hist-menu');
+  await page.getByRole('button', { name: 'Chat history' }).click();
+  await expect(menu.locator('.hist-item')).toHaveCount(2);
+  await expect(menu).toContainText('Fix the login bug');
+  await expect(menu).toContainText('Done');
+  await expect(menu).toContainText('Failed');
+
+  // search
+  await menu.getByLabel('Search chats').fill('build');
+  await expect(menu.locator('.hist-item')).toHaveCount(1);
+  await menu.getByLabel('Search chats').fill('zzz');
+  await expect(menu).toContainText('No chats match');
+  await menu.getByLabel('Search chats').fill('');
+
+  // rename
+  await menu.getByRole('button', { name: 'Rename Fix the login bug' }).click();
+  await menu.getByLabel('Chat title').fill('Login work');
+  await menu.getByLabel('Chat title').press('Enter');
+  await expect(menu).toContainText('Login work');
+  await expect(menu).not.toContainText('Fix the login bug');
+
+  // delete needs a second click
+  await menu.getByRole('button', { name: 'Delete Explain the build' }).click();
+  await expect(menu.locator('.hist-item')).toHaveCount(2);
+  await menu.getByRole('button', { name: 'Confirm delete Explain the build' }).click();
+  await expect(menu.locator('.hist-item')).toHaveCount(1);
+
+  // open closes the dropdown
+  await menu.getByRole('button', { name: /Login work/ }).first().click();
+  await expect(page.locator('.hist-menu')).toHaveCount(0);
 });

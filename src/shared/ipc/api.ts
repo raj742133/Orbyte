@@ -21,8 +21,22 @@ export interface TaskProgressEvent {
   text: string;
   at: number;
 }
+/** Usage reported by a CLI after a run. Every field is optional: a CLI only reports what it exposes. Display only. */
+export interface UsageEvent {
+  cli: 'claude' | 'agy';
+  at: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  /** Tokens in the model's context after the last call, and the model's window when the CLI reports it. */
+  contextTokens?: number;
+  contextWindow?: number;
+  /** Subscription windows: used is 0..1, resetsAt is epoch seconds. */
+  fiveHour?: { used: number; resetsAt?: number };
+  sevenDay?: { used: number; resetsAt?: number };
+}
 export interface EventPayloads {
   'tasks:progress': TaskProgressEvent;
+  'tasks:usage': UsageEvent;
   /** Files in the open workspace changed on disk (debounced). Carries no paths: the renderer re-reads through IPC. */
   'workspace:changed': { at: number };
   'terminal:data': TerminalDataEvent;

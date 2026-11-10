@@ -59,6 +59,8 @@ export interface StreamOptions {
   env?: NodeJS.ProcessEnv;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** Written to the child's stdin, then closed. Without it stdin is ignored. */
+  input?: string;
   /** Total stdout cap; exceeding it kills the process and sets `truncated`. */
   maxBytes?: number;
   /** Called once per complete stdout line. Must not throw. */
@@ -79,7 +81,9 @@ export function spawnStream(file: string, args: readonly string[], opts: StreamO
   return new Promise((resolve, reject) => {
     const result = (o: Partial<StreamResult>): StreamResult => ({ code: null, timedOut: false, cancelled: false, truncated: false, stderrTail: '', ...o });
     if (opts.signal?.aborted) return resolve(result({ cancelled: true }));
-    const child = spawn(file, args, { cwd: opts.cwd, env: opts.env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(file, args, { cwd: opts.cwd, env: opts.env, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(opts.input); // undefined closes stdin immediately, like 'ignore'
     const max = opts.maxBytes ?? 10 * 1024 * 1024;
     let timedOut = false;
     let cancelled = false;
