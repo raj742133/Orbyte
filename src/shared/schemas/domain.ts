@@ -43,6 +43,8 @@ export const TaskRun = z
     mode: z.enum(['approval-first', 'autonomous']),
     status: TaskStatus,
     routeDecisionId: z.string().optional(),
+    /** Chat title: the first message unless renamed. */
+    title: z.string().max(120).optional(),
     createdAt: z.number(),
     updatedAt: z.number(),
   })

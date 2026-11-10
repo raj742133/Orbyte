@@ -3,7 +3,7 @@ import type { Handlers } from '../ipc/router';
 import type { Recorder } from './recorder';
 import type { ApprovalBroker } from './runtime';
 
-export type AgentChannels = 'tasks:list' | 'tasks:events' | 'tasks:export' | 'tasks:delete' | 'approvals:pending' | 'approvals:decide';
+export type AgentChannels = 'tasks:list' | 'tasks:events' | 'tasks:export' | 'tasks:delete' | 'tasks:rename' | 'approvals:pending' | 'approvals:decide';
 
 export function agentHandlers(recorder: Recorder, broker: ApprovalBroker): Pick<Handlers, AgentChannels> {
   return {
@@ -11,6 +11,7 @@ export function agentHandlers(recorder: Recorder, broker: ApprovalBroker): Pick<
     'tasks:events': ({ taskId }) => recorder.events(taskId),
     'tasks:export': ({ taskId }) => recorder.export(taskId),
     'tasks:delete': ({ taskId }) => recorder.deleteTask(taskId),
+    'tasks:rename': ({ taskId, title }) => recorder.renameTask(taskId, title),
     // Only patches that are actually waiting in the broker; the redacted diff comes from the recorder.
     'approvals:pending': () =>
       broker.pending().flatMap(({ taskId, patchId }) => {

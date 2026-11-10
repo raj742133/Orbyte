@@ -1095,6 +1095,16 @@ body {
   border-bottom: var(--card-border);
 }
 .asst-title { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.asst-head { position: relative; }
+.hist-menu { position: absolute; top: calc(100% + 4px); right: var(--space-2); z-index: 30; width: min(340px, calc(100% - 16px)); max-height: 60vh; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border-radius: 12px; background: var(--surface-raised, var(--bg-elevated, #1c1c22)); border: 1px solid var(--border, rgba(255,255,255,.12)); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+.hist-search, .hist-rename { width: 100%; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border, rgba(255,255,255,.12)); background: transparent; color: inherit; font: inherit; }
+.hist-list { list-style: none; margin: 0; padding: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.hist-item { display: flex; align-items: center; gap: var(--space-1); }
+.hist-item[aria-current="true"] .hist-open { background: var(--selection-bg); }
+.hist-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.hist-open:hover { background: var(--hover-bg, rgba(255,255,255,.06)); }
+.hist-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-empty { margin: 0; padding: var(--space-2); }
 .asst-head-end { display: flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
 
 .icon-btn.primary {
@@ -1559,3 +1569,44 @@ body {
 .problem[data-severity='error'] .problem-msg::before { content: '● '; color: #e5484d; }
 .problem[data-severity='warning'] .problem-msg::before { content: '● '; color: #f5a524; }
 .problem-loc { opacity: .6; white-space: nowrap; }
+
+/* Explorer row "more actions" (⋯) button: appears on hover / focus / selection. */
+li[role='treeitem'] { position: relative; }
+.tree-more {
+  position: absolute;
+  right: 6px;
+  top: 0;
+  height: 26px;
+  width: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, inherit);
+  cursor: pointer;
+  opacity: 0;
+}
+li[role='treeitem']:hover > .tree-more,
+.tree-more:focus-visible,
+li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1; }
+.tree-more:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+
+/* Menu bar (File / Edit / View) beside the brand. */
+.brand-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.menubar { display: flex; gap: 2px; }
+.menubar-group { position: relative; }
+.menubar-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm, 13px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.menubar-btn:hover, .menubar-btn[aria-expanded='true'] { background: color-mix(in srgb, currentColor 12%, transparent); }
+.menubar-menu { position: absolute; left: 0; top: calc(100% + 4px); min-width: 210px; z-index: 50; }
+.menubar-menu button { display: flex; justify-content: space-between; gap: 24px; width: 100%; }
+.menubar-hint { opacity: 0.6; }
+/* Below this width the topbar has no room for it; everything in it stays reachable from the command palette. */
+@media (max-width: 720px) { .menubar { display: none; } }

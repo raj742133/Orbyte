@@ -112,6 +112,8 @@ export interface Workspace {
   rename(from: string, to: string): Promise<void>;
   /** Moves to the OS trash (recoverable). Needs the trash hook. */
   remove(rel: string): Promise<void>;
+  /** Shows an existing item in the OS file manager (Electron's shell.showItemInFolder). Never opens or runs it. */
+  reveal(rel: string): Promise<void>;
 }
 
 export interface WorkspaceHooks {
@@ -120,6 +122,8 @@ export interface WorkspaceHooks {
   beforeCommit?: () => Promise<void>;
   /** Moves an absolute path to the OS trash (Electron's shell.trashItem). Absent = delete is unavailable. */
   trash?: (abs: string) => Promise<void>;
+  /** Shows an absolute path in the OS file manager. Absent = reveal is unavailable. */
+  reveal?: (abs: string) => void;
 }
 
 export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks = {}): Workspace {
@@ -288,5 +292,12 @@ export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks =
     await hooks.trash(target.abs);
   }
 
-  return { root: policy.root, list, read, files, search, write, mkdir: makeDir, rename: renamePath, remove: removePath };
+  async function revealPath(rel: string): Promise<void> {
+    if (!hooks.reveal) throw new AppError('PROVIDER_FAILED', 'Revealing is not available here.');
+    const target = await policy.resolveForWrite(rel);
+    if (!target.exists) throw new AppError('NOT_FOUND', 'The item no longer exists.');
+    hooks.reveal(target.abs);
+  }
+
+  return { root: policy.root, list, read, files, search, write, mkdir: makeDir, rename: renamePath, remove: removePath, reveal: revealPath };
 }

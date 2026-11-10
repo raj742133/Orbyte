@@ -15,6 +15,7 @@ import { AppError } from '../errors';
 import { spawnStream, which } from '../process';
 import type { ModelClient } from '../agent/runtime';
 import type { AgentCliTarget } from '../../shared/schemas/providers';
+import type { UsageEvent } from '../../shared/ipc/api';
 
 export interface RunReport {
   taskId: string | undefined;
@@ -24,6 +25,10 @@ export interface RunReport {
   status: 'ok' | 'failed' | 'cancelled' | 'timeout';
   durationMs: number;
   events: number;
+  /** Display name of the CLI; defaults to Antigravity CLI. */
+  cli?: string;
+  /** Usage the CLI reported for this run, if any (display only). */
+  usage?: UsageEvent;
 }
 
 export interface AgentCliDeps {
@@ -157,6 +162,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
       let response: string | null = null;
       let failure: string | null = null;
       let events = 0;
+      let usage: UsageEvent | undefined;
       const started = now();
       const onLine = (line: string) => {
         let ev: unknown;
@@ -179,6 +185,14 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
           if (t) deps.onStep?.({ taskId, text: scrub(t) });
         }
         if (o['event'] === 'result' || o['type'] === 'result') {
+          const u = o['usage'];
+          if (u && typeof u === 'object') {
+            const n = (k: string) => {
+              const v = (u as Record<string, unknown>)[k];
+              return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+            };
+            usage = { cli: 'agy', at: Date.now(), inputTokens: n('input_tokens'), outputTokens: n('output_tokens') };
+          }
           const status = typeof o['status'] === 'string' ? o['status'] : '';
           if (o['error'] || FAIL_STATUS.test(status)) failure = status || 'ERROR';
           else if (typeof o['response'] === 'string') response = o['response'];
@@ -186,7 +200,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
       };
 
       const report = (status: RunReport['status']) =>
-        deps.onRun?.({ taskId, mode: target.mode, model: target.model ?? null, conversationId, status, durationMs: now() - started, events });
+        deps.onRun?.({ taskId, mode: target.mode, model: target.model ?? null, conversationId, status, durationMs: now() - started, events, usage });
       const scrub = (s: string) => (key ? s.split(key).join('[redacted]') : s).replace(/\s+/g, ' ').slice(0, 300);
 
       let res;

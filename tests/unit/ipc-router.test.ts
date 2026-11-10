@@ -25,6 +25,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'workspace:mkdir': () => ({ ok: true as const }),
     'workspace:rename': () => ({ ok: true as const }),
     'workspace:delete': () => ({ ok: true as const }),
+    'workspace:reveal': () => ({ ok: true as const }),
     'workspace:files': () => ({ files: [], truncated: false }),
     'workspace:search': () => ({ matches: [], truncated: false }),
     'git:status': () => ({ isRepo: false, branch: null, files: [] }),
@@ -63,6 +64,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
       throw new Error('unused');
     },
     'tasks:delete': () => ({ deleted: false }),
+    'tasks:rename': () => ({ id: 't', workspaceId: 'w', mode: 'approval-first', status: 'completed', createdAt: 1, updatedAt: 1 }),
     'approvals:pending': () => [],
     'approvals:decide': () => null,
     'tasks:run': () => {

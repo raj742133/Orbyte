@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { CapabilityState } from './domain';
 
-export const ProviderKind = z.enum(['gradio-space', 'gradio-zerogpu', 'gradio-custom', 'agent-cli']);
+export const ProviderKind = z.enum(['gradio-space', 'gradio-zerogpu', 'gradio-custom', 'agent-cli', 'claude-code']);
 export const Billing = z.enum(['free', 'quota', 'paid', 'unknown']);
 export const Privacy = z.enum(['local', 'hosted-private', 'hosted-public', 'unknown']);
 export const TaskClass = z.enum(['code-edit', 'explain', 'review', 'chat', 'general']);
@@ -89,6 +89,37 @@ export function parseAgentCliTarget(target: string): { ok: true; value: AgentCli
     : { ok: false, message: r.error.issues.slice(0, 2).map((i) => `${i.path.join('.') || 'target'} ${i.message}`).join('; ') };
 }
 
+/**
+ * `claude-code` target: the locally installed Claude Code CLI, resolved by fixed name from PATH in the main process.
+ * Orbyte never reads its credentials; sign-in happens in the CLI itself (`claude auth login`). Runs are read-only
+ * (plan mode, Read/Glob/Grep only); file changes come back as patch proposals through Orbyte's approval flow.
+ * Signing in with a claude.ai plan through a third-party app is a grey area in Anthropic's terms, so it needs an
+ * explicit acknowledgement.
+ */
+export const ClaudeCodeTarget = z
+  .object({
+    command: z.literal('claude'),
+    loginTermsAcknowledged: z.boolean().default(false),
+    model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:\-\[\]]{0,99}$/).optional(),
+    timeoutMs: z.number().int().min(10_000).max(1_800_000).default(300_000),
+  })
+  .strict()
+  .refine((t) => t.loginTermsAcknowledged, { message: 'Acknowledge the sign-in terms notice first', path: ['loginTermsAcknowledged'] });
+export type ClaudeCodeTarget = z.infer<typeof ClaudeCodeTarget>;
+
+export function parseClaudeCodeTarget(target: string): { ok: true; value: ClaudeCodeTarget } | { ok: false; message: string } {
+  let json: unknown;
+  try {
+    json = JSON.parse(target);
+  } catch {
+    return { ok: false, message: 'Target must be a JSON object' };
+  }
+  const r = ClaudeCodeTarget.safeParse(json);
+  return r.success
+    ? { ok: true, value: r.data }
+    : { ok: false, message: r.error.issues.slice(0, 2).map((i) => `${i.path.join('.') || 'target'} ${i.message}`).join('; ') };
+}
+
 export const ProviderInput = z
   .object({
     label: z.string().trim().min(1).max(100),
@@ -108,6 +139,9 @@ export const ProviderInput = z
       else if (t.value.mode === 'api-key' && !v.secretRefId) {
         ctx.addIssue({ code: 'custom', path: ['secretRefId'], message: 'api-key mode needs a stored secret' });
       }
+    } else if (v.kind === 'claude-code') {
+      const t = parseClaudeCodeTarget(v.target);
+      if (!t.ok) ctx.addIssue({ code: 'custom', path: ['target'], message: t.message });
     } else if (!GradioTarget.safeParse(v.target).success) {
       ctx.addIssue({ code: 'custom', path: ['target'], message: 'Expected owner/space or an https URL' });
     }

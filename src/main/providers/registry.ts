@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../errors';
 import {
   AgentCliTarget,
+  ClaudeCodeTarget,
   parseAgentCliTarget,
   Provider,
   ProviderCapabilities,
@@ -37,6 +38,9 @@ export function quotaNotice(kind: Provider['kind'], hasToken: boolean, target = 
     if (mode === 'api-key') return 'Antigravity CLI with a Gemini API key: runs are billed or limited by that key. The CLI also needs modelProvider "gemini" in its own settings.';
     if (mode === 'adc') return 'Antigravity CLI with Google Cloud credentials: runs are billed to the Cloud project that credentials point at.';
     return 'Antigravity CLI: the target could not be read, so the quota source is unknown.';
+  }
+  if (kind === 'claude-code') {
+    return "Claude CLI: runs use the plan or key the `claude` CLI is signed in with. Using a claude.ai plan through a third-party app is a grey area in Anthropic's terms (an API key is the documented path). The CLI also runs your own Claude settings and hooks. You acknowledged this when adding the provider.";
   }
   if (kind !== 'gradio-zerogpu') return null;
   return hasToken
@@ -117,7 +121,11 @@ export function createProviderRegistry(
         input.label,
         input.kind,
         // Stored normalised (defaults applied) so a later read never depends on schema defaults.
-        input.kind === 'agent-cli' ? JSON.stringify(AgentCliTarget.parse(JSON.parse(input.target))) : input.target,
+        input.kind === 'agent-cli'
+          ? JSON.stringify(AgentCliTarget.parse(JSON.parse(input.target)))
+          : input.kind === 'claude-code'
+            ? JSON.stringify(ClaudeCodeTarget.parse(JSON.parse(input.target)))
+            : input.target,
         input.secretRefId ?? null,
         input.billing,
         input.privacy,

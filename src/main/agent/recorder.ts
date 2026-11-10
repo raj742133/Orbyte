@@ -50,6 +50,8 @@ export interface Recorder {
   createTask(input: { workspaceId: string; mode?: 'approval-first'; prompt?: string }): TaskRun;
   getTask(id: string): TaskRun;
   listTasks(limit?: number): TaskRun[];
+  /** Renames a chat. Display only: events stay append-only. */
+  renameTask(taskId: string, title: string): TaskRun;
   setStatus(taskId: string, status: TaskStatus, event?: Omit<AppendInput, 'type'> & { type?: EventType }): TaskRun;
   append(taskId: string, e: AppendInput): AgentEvent;
   events(taskId: string): AgentEvent[];
@@ -63,7 +65,13 @@ export interface Recorder {
   export(taskId: string): { schemaVersion: typeof EVENT_SCHEMA_VERSION; task: TaskRun; events: AgentEvent[]; artifacts: PatchArtifact[] };
 }
 
-type TaskRow = { id: string; workspace_id: string; mode: string; status: string; created_at: number; updated_at: number };
+type TaskRow = { id: string; workspace_id: string; mode: string; status: string; created_at: number; updated_at: number; title?: string | null };
+
+/** One-line chat title from a prompt. */
+const titleOf = (prompt: string) => {
+  const line = prompt.trim().split(/\r?\n/)[0]!.trim().replace(/\s+/g, ' ');
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+};
 type EventRow = {
   id: string;
   schema_version: number;
@@ -78,7 +86,7 @@ type EventRow = {
 type PatchRow = { id: string; task_id: string; path: string; base_hash: string | null; new_hash: string; diff: string; state: string; created_at: number; updated_at: number };
 
 const toTask = (r: TaskRow) =>
-  TaskRun.parse({ id: r.id, workspaceId: r.workspace_id, mode: r.mode, status: r.status, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+  TaskRun.parse({ id: r.id, workspaceId: r.workspace_id, mode: r.mode, status: r.status, ...(r.title ? { title: r.title } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const toEvent = (r: EventRow) =>
   AgentEvent.parse({
     id: r.id,
@@ -170,14 +178,34 @@ export function createRecorder(
       const id = newId();
       const t = now();
       tx((d) => {
-        d.prepare('INSERT INTO tasks (id, workspace_id, mode, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, workspaceId, mode, 'queued', t, t);
+        d.prepare('INSERT INTO tasks (id, workspace_id, mode, status, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, workspaceId, mode, 'queued', prompt ? r.redact(titleOf(prompt)) || null : null, t, t);
         insertEvent(d, id, { type: 'task.created', summary: 'Task created', payload: prompt === undefined ? { mode } : { mode, prompt } });
       });
       return getTask(id);
     },
     getTask,
     listTasks(limit = 100) {
-      return (need().prepare('SELECT * FROM tasks ORDER BY created_at DESC, id LIMIT ?').all(limit) as TaskRow[]).map(toTask);
+      const d = need();
+      return (d.prepare('SELECT * FROM tasks ORDER BY created_at DESC, id LIMIT ?').all(limit) as TaskRow[]).map((row) => {
+        if (!row.title) {
+          // Tasks made before titles existed: derive one from the recorded first message.
+          const ev = d.prepare("SELECT payload_json FROM events WHERE task_id = ? AND type = 'task.created' ORDER BY seq LIMIT 1").get(row.id) as { payload_json: string } | undefined;
+          try {
+            const p = (ev ? JSON.parse(ev.payload_json) : {}) as { prompt?: unknown };
+            if (typeof p.prompt === 'string' && p.prompt.trim()) row = { ...row, title: titleOf(p.prompt) };
+          } catch {
+            /* no usable prompt: the UI falls back to the task id */
+          }
+        }
+        return toTask(row);
+      });
+    },
+    renameTask(taskId, title) {
+      const t = title.trim().replace(/\s+/g, ' ').slice(0, 120);
+      if (!t) throw new AppError('VALIDATION', 'A chat title cannot be empty');
+      const res = need().prepare('UPDATE tasks SET title = ? WHERE id = ?').run(r.redact(t), taskId);
+      if (Number(res.changes) === 0) throw new AppError('NOT_FOUND', 'Task not found');
+      return getTask(taskId);
     },
     setStatus(taskId, status, e) {
       tx((d) => setStatusIn(d, taskId, status, e));

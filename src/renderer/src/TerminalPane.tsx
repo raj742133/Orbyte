@@ -24,7 +24,7 @@ interface ViewCtl {
   start(): Promise<void>;
   kill(): Promise<void>;
   /** Runs the fixed command `agy` (nothing from the page) in this session, starting it first if needed. */
-  signIn(): Promise<void>;
+  signIn(cmd: string): Promise<void>;
   focus(): void;
 }
 
@@ -139,10 +139,10 @@ function TerminalView({
       if (!r.ok) onError(r.message || 'The terminal could not be stopped.');
       else if (r.data.survivors > 0) onError(`${r.data.survivors} child process(es) survived termination.`);
     },
-    async signIn() {
+    async signIn(cmd: string) {
       if (idRef.current == null) await start();
       const id = idRef.current;
-      if (id != null) void api.terminal.write({ id, data: 'agy' + String.fromCharCode(13) });
+      if (id != null) void api.terminal.write({ id, data: cmd + String.fromCharCode(13) });
     },
     focus: () => term.current?.focus(),
   }));
@@ -232,7 +232,7 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
     const run = () => {
       if (!signInRequest.pending) return;
       signInRequest.pending = false;
-      void ctls.current.get(activeRef.current)?.signIn();
+      void ctls.current.get(activeRef.current)?.signIn(signInRequest.cmd);
     };
     window.addEventListener(SIGN_IN_EVENT, run);
     run(); // the request may have been made before this panel was mounted

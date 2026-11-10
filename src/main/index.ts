@@ -94,6 +94,7 @@ function start(store: OpenResult): void {
     (m) => log('warn', m),
     (abs) => shell.trashItem(abs),
     () => mainWindow?.webContents.send('workspace:changed', { at: Date.now() }),
+    (abs) => shell.showItemInFolder(abs),
   );
   // Dev/E2E only: open this folder instead of showing the picker. Ignored in packaged builds.
   const e2eWorkspace = app.isPackaged ? undefined : process.env['ORBYTE_E2E_WORKSPACE'];
@@ -119,6 +120,7 @@ function start(store: OpenResult): void {
     workspace: () => workspace.workspace(),
     clientFor: (p, ctx) => modelClientFor(p, { reveal: (id) => secrets.reveal(id), ...ctx }),
     onProgress: (e) => mainWindow?.webContents.send('tasks:progress', e),
+    onUsage: (u) => mainWindow?.webContents.send('tasks:usage', u),
   });
   const handlers: Handlers = {
     'app:getInfo': () => ({

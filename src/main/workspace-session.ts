@@ -24,6 +24,7 @@ export interface WorkspaceSession {
   mkdir(rel: string): Promise<{ ok: true }>;
   rename(from: string, to: string): Promise<{ ok: true }>;
   remove(rel: string): Promise<{ ok: true }>;
+  reveal(rel: string): Promise<{ ok: true }>;
   files(): Promise<{ files: string[]; truncated: boolean }>;
   search(query: string, caseSensitive: boolean): Promise<SearchResult>;
   gitStatus(): Promise<GitStatus>;
@@ -45,6 +46,7 @@ export function workspaceHandlers(s: WorkspaceSession, pick: () => Promise<strin
     'workspace:mkdir': ({ path }: { path: string }) => s.mkdir(path),
     'workspace:rename': ({ from, to }: { from: string; to: string }) => s.rename(from, to),
     'workspace:delete': ({ path }: { path: string }) => s.remove(path),
+    'workspace:reveal': ({ path }: { path: string }) => s.reveal(path),
     'workspace:files': () => s.files(),
     'workspace:search': (r: { query: string; caseSensitive?: boolean | undefined }) => s.search(r.query, r.caseSensitive ?? false),
     'git:status': () => s.gitStatus(),
@@ -61,6 +63,8 @@ export function createWorkspaceSession(
   trash?: (abs: string) => Promise<void>,
   /** Called (debounced) when files under the open root change on disk. */
   onChanged?: () => void,
+  /** Shows an absolute path in the OS file manager; index.ts passes shell.showItemInFolder. */
+  reveal?: (abs: string) => void,
 ): WorkspaceSession {
   let ws: Workspace | null = null;
   let watcher: WorkspaceWatcher | null = null;
@@ -76,7 +80,7 @@ export function createWorkspaceSession(
       const dir = await pick();
       if (dir === null) return info();
       const root = await openWorkspaceRoot(dir);
-      ws = createWorkspace(createWorkspacePolicy(root), { log, trash });
+      ws = createWorkspace(createWorkspacePolicy(root), { log, trash, reveal });
       git = createGit(root);
       watcher?.close();
       watcher = onChanged ? watchWorkspace(root, onChanged) : null;
@@ -91,6 +95,7 @@ export function createWorkspaceSession(
     mkdir: async (rel) => (await need().ws.mkdir(rel), { ok: true as const }),
     rename: async (from, to) => (await need().ws.rename(from, to), { ok: true as const }),
     remove: async (rel) => (await need().ws.remove(rel), { ok: true as const }),
+    reveal: async (rel) => (await need().ws.reveal(rel), { ok: true as const }),
     files: () => need().ws.files(),
     search: (q, cs) => need().ws.search(q, cs),
     gitStatus: () => need().git.status(),

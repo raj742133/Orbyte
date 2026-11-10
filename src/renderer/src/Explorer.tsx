@@ -17,6 +17,7 @@ interface Ops {
   renaming: string | null;
   setRenaming(p: string | null): void;
   menu(e: React.MouseEvent, entry: DirEntry): void;
+  more(e: React.MouseEvent<HTMLElement>, entry: DirEntry): void;
   remove(entry: DirEntry): void;
 }
 
@@ -96,6 +97,20 @@ function Tree({ useWs, dir, depth, ops }: { useWs: WorkspaceStore; dir: string; 
               )}
             </button>
             )}
+            {ops.renaming !== e.path && (
+              <button
+                type="button"
+                className="tree-more"
+                aria-label={`More actions for ${e.name}`}
+                aria-haspopup="menu"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  ops.more(ev, e);
+                }}
+              >
+                ⋯
+              </button>
+            )}
             {isDir && expanded[e.path] && <Tree useWs={useWs} dir={e.path} depth={depth + 1} ops={ops} />}
           </li>
         );
@@ -141,6 +156,29 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
     const warn = dirty ? `\n\n${dirty} open file(s) have unsaved changes that will be lost.` : '';
     if (window.confirm(`Move "${entry.name}" to the Recycle Bin?${warn}`)) void useWs.getState().deleteEntry(entry.path);
   };
+  const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => undefined);
+  const absolute = (rel: string) => {
+    const root = info?.root ?? '';
+    const sep = root.includes('\\') ? '\\' : '/';
+    return `${root}${sep}${rel.split('/').join(sep)}`;
+  };
+  const duplicate = async (entry: DirEntry) => {
+    const st = useWs.getState();
+    const r = await window.orbyte.workspace.read({ path: entry.path });
+    if (!r.ok) return;
+    const dir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : '';
+    const dot = entry.name.lastIndexOf('.');
+    const stem = dot > 0 ? entry.name.slice(0, dot) : entry.name;
+    const ext = dot > 0 ? entry.name.slice(dot) : '';
+    const taken = new Set((st.dirs[dir.replace(/\/$/, '')] ?? []).map((x) => x.name));
+    let n = 1;
+    let name = `${stem} copy${ext}`;
+    while (taken.has(name)) name = `${stem} copy ${++n}${ext}`;
+    if (await st.createFile(dir + name)) {
+      st.edit(r.data.content);
+      await st.save();
+    }
+  };
   const ops: Ops = {
     renaming,
     setRenaming,
@@ -148,6 +186,10 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
     menu: (e, entry) => {
       e.preventDefault();
       setMenu({ x: e.clientX, y: e.clientY, entry });
+    },
+    more: (e, entry) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      setMenu({ x: Math.max(8, r.right - 190), y: r.bottom + 2, entry });
     },
   };
   return (
@@ -160,10 +202,16 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             {git?.isRepo && git.branch && <span className="branch"> · {git.branch}</span>}
           </p>
           <button type="button" className="icon-btn" aria-label="New file" title="New file" onClick={() => startNaming('file')}>
-            <Icon name="file" />
+            <Icon name="filePlus" />
           </button>
           <button type="button" className="icon-btn" aria-label="New folder" title="New folder" onClick={() => startNaming('folder')}>
-            <Icon name="folder" />
+            <Icon name="folderPlus" />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Refresh Explorer" title="Refresh Explorer" onClick={() => void useWs.getState().syncFromDisk()}>
+            <Icon name="refresh" />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Collapse all folders" title="Collapse all folders" onClick={() => useWs.setState({ expanded: {} })}>
+            <Icon name="collapseAll" />
           </button>
           <button
             type="button"
@@ -172,7 +220,7 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             title="Open another folder"
             onClick={() => void openFolder()}
           >
-            <Icon name="folder" />
+            <Icon name="folderOpen" />
           </button>
         </div>
       ) : (
@@ -215,6 +263,12 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             </>
           )}
           <li role="none"><button type="button" role="menuitem" onClick={() => setRenaming(menu.entry.path)}>Rename</button></li>
+          {menu.entry.kind === 'file' && (
+            <li role="none"><button type="button" role="menuitem" onClick={() => void duplicate(menu.entry)}>Duplicate</button></li>
+          )}
+          <li role="none"><button type="button" role="menuitem" onClick={() => void window.orbyte.workspace.reveal({ path: menu.entry.path })}>Reveal in File Explorer</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => copy(absolute(menu.entry.path))}>Copy path</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => copy(menu.entry.path)}>Copy relative path</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => remove(menu.entry)}>Delete</button></li>
         </ul>
       )}

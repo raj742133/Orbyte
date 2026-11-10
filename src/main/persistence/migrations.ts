@@ -97,4 +97,10 @@ export const MIGRATIONS: readonly Migration[] = [
         BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
     `,
   },
+  {
+    version: 5,
+    name: 'task_title',
+    // A chat title: set from the first message and renamable. Nullable; older tasks fall back to their first message.
+    sql: 'ALTER TABLE tasks ADD COLUMN title TEXT;',
+  },
 ];

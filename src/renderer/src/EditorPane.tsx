@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import * as monaco from './monaco';
 import { Icon } from './icons';
@@ -37,6 +37,25 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const diff = useWs((s) => s.diff);
   const reveal = useWs((s) => s.reveal);
   const { save, edit, showDiff, closeDiff, activate, closeTab, setCursor } = useWs.getState();
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; path: string } | null>(null);
+  useEffect(() => {
+    if (!tabMenu) return;
+    const off = () => setTabMenu(null);
+    window.addEventListener('click', off);
+    window.addEventListener('blur', off);
+    return () => {
+      window.removeEventListener('click', off);
+      window.removeEventListener('blur', off);
+    };
+  }, [tabMenu]);
+  const copyText = (t: string) => void navigator.clipboard?.writeText(t).catch(() => undefined);
+  const absPath = (rel: string) => {
+    const root = useWs.getState().info?.root ?? '';
+    const sep = root.includes(String.fromCharCode(92)) ? String.fromCharCode(92) : '/';
+    return `${root}${sep}${rel.split('/').join(sep)}`;
+  };
+  /** Closes the given tabs; ones with unsaved edits are kept (nothing is discarded from a bulk close). */
+  const closeMany = (paths: string[]) => paths.forEach((p) => closeTab(p));
   const close = (p: string) => {
     const t = useWs.getState().tabs.find((x) => x.path === p);
     if (t && t.draft !== t.content && !window.confirm(`${p.split('/').pop()} has unsaved changes. Close it and discard them?`)) return;
@@ -127,6 +146,10 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
                   className={`editor-tab${active ? ' active' : ''}`}
                   title={t.path}
                   onClick={() => activate(t.path)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setTabMenu({ x: e.clientX, y: e.clientY, path: t.path });
+                  }}
                   onAuxClick={(e) => e.button === 1 && close(t.path)}
                 >
                   <Icon name="fileCode" />
@@ -178,6 +201,15 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         </p>
       )}
       <div ref={host} className="editor-host" data-testid="editor-host" />
+      {tabMenu && (
+        <ul className="ctx-menu" role="menu" aria-label="Tab actions" style={{ left: tabMenu.x, top: tabMenu.y }}>
+          <li role="none"><button type="button" role="menuitem" onClick={() => close(tabMenu.path)}>Close</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => closeMany(tabs.filter((t) => t.path !== tabMenu.path).map((t) => t.path))}>Close others</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => closeMany(tabs.map((t) => t.path))}>Close all</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => copyText(absPath(tabMenu.path))}>Copy path</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => copyText(tabMenu.path)}>Copy relative path</button></li>
+        </ul>
+      )}
       {diff && (
         <section className="diff" aria-label={`Git diff for ${diff.path}`}>
           <pre data-testid="git-diff">{diff.diff || 'No changes against HEAD.'}</pre>

@@ -1,0 +1,110 @@
+// File / Edit / View menu bar. Every entry is a fixed built-in action (the same ones the command palette and the
+// keyboard shortcuts run); nothing here executes user or model supplied text.
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import type { WorkspaceStore } from './workspace-store';
+
+interface Item {
+  label: string;
+  hint?: string;
+  run(): void;
+}
+
+const fire = (key: string, extra: KeyboardEventInit = {}) =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, ...extra }));
+
+export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'editor' | 'assistant' | 'terminal' | 'preview') => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const ws = () => useWs.getState();
+
+  const menus: Record<string, Item[]> = {
+    File: [
+      { label: 'Open Folder…', run: () => void ws().openFolder() },
+      { label: 'Save', hint: 'Ctrl+S', run: () => void ws().save() },
+      { label: 'Save All', hint: 'Ctrl+Shift+S', run: () => void ws().saveAll() },
+      {
+        label: 'Close Editor',
+        hint: 'Ctrl+W',
+        run: () => {
+          const f = ws().file;
+          if (f && f.draft === f.content) ws().closeTab(f.path);
+        },
+      },
+    ],
+    Edit: [
+      { label: 'Go to File…', hint: 'Ctrl+P', run: () => fire('p') },
+      { label: 'Find in Files', hint: 'Ctrl+Shift+F', run: () => fire('f', { shiftKey: true }) },
+      { label: 'Go to Line…', hint: 'Ctrl+G', run: () => fire('g') },
+      { label: 'Refresh Explorer', run: () => void ws().syncFromDisk() },
+    ],
+    View: [
+      { label: 'Command Palette…', hint: 'Ctrl+Shift+P', run: () => fire('p', { shiftKey: true }) },
+      { label: 'Explorer', run: () => goTo('explorer') },
+      { label: 'Editor', run: () => goTo('editor') },
+      { label: 'Assistant', run: () => goTo('assistant') },
+      { label: 'Terminal', run: () => goTo('terminal') },
+      { label: 'Preview', run: () => goTo('preview') },
+    ],
+  };
+  const names = Object.keys(menus);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(null);
+    };
+    window.addEventListener('mousedown', away);
+    window.addEventListener('blur', () => setOpen(null));
+    return () => window.removeEventListener('mousedown', away);
+  }, [open]);
+
+  const onKey = (e: KeyboardEvent) => {
+    if (!open) return;
+    if (e.key === 'Escape') setOpen(null);
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const i = names.indexOf(open);
+      setOpen(names[(i + (e.key === 'ArrowRight' ? 1 : names.length - 1)) % names.length] ?? null);
+    }
+  };
+
+  return (
+    <div className="menubar" role="menubar" aria-label="Application menu" ref={root} onKeyDown={onKey}>
+      {names.map((name) => (
+        <div key={name} className="menubar-group">
+          <button
+            type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={open === name}
+            className="menubar-btn"
+            onClick={() => setOpen(open === name ? null : name)}
+            onMouseEnter={() => open && setOpen(name)}
+          >
+            {name}
+          </button>
+          {open === name && (
+            <ul className="ctx-menu menubar-menu" role="menu" aria-label={name}>
+              {menus[name]!.map((it) => (
+                <li key={it.label} role="none">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(null);
+                      // Run after the menu has closed so a command that opens an overlay is not fighting it for focus.
+                      setTimeout(it.run, 0);
+                    }}
+                  >
+                    <span>{it.label}</span>
+                    {it.hint && <span className="menubar-hint">{it.hint}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
