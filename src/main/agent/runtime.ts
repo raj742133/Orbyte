@@ -54,7 +54,8 @@ export interface ModelClient {
 }
 
 export interface AgentRuntime {
-  run(taskId: string, prompt: string, signal: AbortSignal): Promise<'completed' | 'failed' | 'cancelled'>;
+  /** `seed` is the earlier conversation of a continued chat; it is given to the model as context. */
+  run(taskId: string, prompt: string, signal: AbortSignal, seed?: string[]): Promise<'completed' | 'failed' | 'cancelled'>;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -128,8 +129,8 @@ export function createAgentRuntime(deps: {
   }
 
   return {
-    async run(taskId, prompt, signal) {
-      const history: string[] = [];
+    async run(taskId, prompt, signal, seed) {
+      const history: string[] = seed ? [...seed] : [];
       rec.setStatus(taskId, 'running');
       try {
         for (let i = 0; i < maxSteps; i++) {

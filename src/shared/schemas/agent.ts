@@ -6,6 +6,7 @@ export const EVENT_SCHEMA_VERSION = 1 as const;
 
 export const EventType = z.enum([
   'task.created',
+  'user.message',
   'task.status',
   'task.interrupted',
   'model.response',
@@ -58,6 +59,8 @@ export const TaskRunRequest = z
   .object({
     providerId: z.string().uuid(),
     prompt: z.string().trim().min(1).max(8000),
+    /** Continue this existing chat (a follow-up) instead of starting a new one. */
+    taskId: z.string().min(1).max(100).optional(),
     /** Per-run overrides; the model slug is validated like the provider's (never starts with `-`). */
     model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/).optional(),
     effort: TaskEffort.optional(),

@@ -1,7 +1,7 @@
 // Task runner wiring: provider -> client -> runtime -> recorder, against a fake `agy` (a Node script).
 // The real CLI was never run. These tests pin Orbyte's behaviour: provider.run event, cancel, one run at a time,
 // and the failures that must not create a task.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -85,6 +85,34 @@ describe('task runner', () => {
     const run = s.recorder.events(task.id).find((e) => e.type === 'provider.run');
     expect(run?.summary).toMatch(/^Antigravity CLI \(login\) ok in \d+\.\ds$/);
     expect(JSON.parse(run!.redactedPayloadJson)).toMatchObject({ mode: 'login', status: 'ok', conversationId: 'conv-9' });
+  }, 20_000);
+
+  it('continues an existing chat: same task, follow-up recorded, earlier turns given to the model', async () => {
+    const s = await setup('ok');
+    const first = await s.runner.start(req(s.p));
+    await s.runner.settled(first.id);
+    const second = await s.runner.start({ providerId: s.p.id, prompt: 'and now the second thing', taskId: first.id });
+    expect(second.id).toBe(first.id);
+    await s.runner.settled(first.id);
+    const ev = s.recorder.events(first.id);
+    expect(ev.filter((e) => e.type === 'task.created')).toHaveLength(1);
+    expect(ev.filter((e) => e.type === 'user.message').map((e) => JSON.parse(e.redactedPayloadJson).prompt)).toEqual(['and now the second thing']);
+    expect(ev.filter((e) => e.type === 'model.response')).toHaveLength(2);
+    expect(s.recorder.getTask(first.id).status).toBe('completed');
+    const log = readFileSync(process.env['FAKE_LOG']!, 'utf8').split('\n').filter(Boolean);
+    expect(log).toHaveLength(2);
+    expect(log[1]).toContain('Earlier, the user asked: say done');
+    expect(log[1]).toContain('Earlier, you replied: done');
+    expect(log[1]).toContain('and now the second thing');
+  }, 20_000);
+
+  it('refuses a follow-up while the chat is running or for an unknown chat', async () => {
+    const s = await setup('hang');
+    const t = await s.runner.start(req(s.p));
+    await expect(s.runner.start({ providerId: s.p.id, prompt: 'x', taskId: t.id })).rejects.toMatchObject({ code: 'BUSY' });
+    s.runner.cancel(t.id);
+    await s.runner.settled(t.id);
+    await expect(s.runner.start({ providerId: s.p.id, prompt: 'x', taskId: 'nope' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   }, 20_000);
 
   it('allows one run at a time, and cancel kills the CLI and marks the task cancelled', async () => {

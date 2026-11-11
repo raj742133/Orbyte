@@ -3,7 +3,7 @@
 // Everything shown here (prompts, paths, diffs, messages) is rendered as text only. Approve/Reject/Delete go
 // through the validated IPC contract; main decides what happens.
 import { Button } from '@astryxdesign/core/Button';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
 import type { Provider } from '../../shared/schemas/providers';
@@ -411,7 +411,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   const runTask = async () => {
     setBusy(true);
-    const r = await api.tasks.run({ providerId, prompt, ...(runModel ? { model: runModel } : {}), ...(runEffort ? { effort: runEffort as (typeof EFFORTS)[number] } : {}) });
+    const r = await api.tasks.run({ providerId, prompt, ...(open && openTask ? { taskId: open } : {}), ...(runModel ? { model: runModel } : {}), ...(runEffort ? { effort: runEffort as (typeof EFFORTS)[number] } : {}) });
     setBusy(false);
     setError(r.ok ? null : r.message);
     if (r.ok) {
@@ -473,9 +473,16 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
       }
     }
   }, [chat, onApplied]);
-  const created = chat?.events.find((e) => e.type === 'task.created');
-  const asked = created ? str(payload(created).prompt) : '';
-  const replies = chat ? chat.events.filter((e) => e.type === 'model.response').map((e) => str(payload(e).message)).filter(Boolean) : [];
+  // The chat as turns: each prompt (first message or follow-up) with the replies that came after it.
+  const turns: Array<{ asked: string; replies: string[] }> = [];
+  for (const e of chat?.events ?? []) {
+    if (e.type === 'task.created' || e.type === 'user.message') turns.push({ asked: str(payload(e).prompt), replies: [] });
+    else if (e.type === 'model.response') {
+      const m = str(payload(e).message);
+      if (m) (turns[turns.length - 1] ?? turns[turns.push({ asked: '', replies: [] }) - 1]!).replies.push(m);
+    }
+  }
+  const replies = turns[turns.length - 1]?.replies ?? [];
   const failures = chat ? chat.events.filter((e) => e.type === 'error' || e.type === 'patch.failed') : [];
   const runs = chat ? chat.events.filter((e) => e.type === 'provider.run') : [];
   const pendingIds = new Set(pending.map((p) => p.patch.id));
@@ -639,11 +646,35 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
           {chat && openTask && (
             <>
+              {turns.slice(0, -1).map((t, i) => (
+                <Fragment key={i}>
+                  <div className="msg msg-user">
+                    <span className="avatar user" aria-hidden="true">
+                      <Icon name="user" />
+                    </span>
+                    <p className="bubble">{t.asked || <span className="muted">Prompt not recorded for this task.</span>}</p>
+                  </div>
+                  {t.replies.length > 0 && (
+                    <div className="msg msg-assistant">
+                      <span className="avatar" aria-hidden="true">
+                        <Icon name="logo" />
+                      </span>
+                      <div className="msg-body">
+                        {t.replies.map((m, j) => (
+                          <p key={j} className="msg-text">
+                            {m}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </Fragment>
+              ))}
               <div className="msg msg-user">
                 <span className="avatar user" aria-hidden="true">
                   <Icon name="user" />
                 </span>
-                <p className="bubble">{asked || <span className="muted">Prompt not recorded for this task.</span>}</p>
+                <p className="bubble">{turns[turns.length - 1]?.asked || <span className="muted">Prompt not recorded for this task.</span>}</p>
               </div>
               <div className="msg msg-assistant">
                 <span className="avatar" aria-hidden="true">
@@ -670,7 +701,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                       {e.summary}
                     </p>
                   ))}
-                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p>Working with the Antigravity CLI… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{(steps[openTask.id] ?? []).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{(steps[openTask.id] ?? []).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
+                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p>Working with {selected?.label ?? "the assistant"}… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{(steps[openTask.id] ?? []).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{(steps[openTask.id] ?? []).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
                   {openTask.status === 'completed' && replies.length === 0 && chat.artifacts.length === 0 && failures.length === 0 && <p className="muted">The assistant finished without a reply or a change.</p>}
                   {runs.map((e) => (
                     <p key={e.id} className="muted small">
@@ -685,7 +716,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
         <form
           className="composer"
-          aria-label="New task"
+          aria-label={open ? 'Follow-up' : 'New task'}
           onSubmit={(e) => {
             e.preventDefault();
             if (!active && prompt.trim() && providerId) void runTask();
