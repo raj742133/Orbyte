@@ -30,7 +30,7 @@ import {
   TerminalWriteRequest,
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
-import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest } from '../schemas/agent';
+import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -93,6 +93,8 @@ export const CONTRACT = {
   // Running a task spawns a provider process and can stage patches, so it is a write (blocked in safe mode).
   'tasks:run': { request: TaskRunRequest, response: TaskRun, permission: 'write' },
   // Stopping only ever reduces activity, so it stays available.
+  // Reverting the agent's applied patches writes files, so it is a write (blocked in safe mode).
+  'tasks:undo': { request: TaskIdRequest, response: TaskUndoResult, permission: 'write' },
   'tasks:cancel': { request: TaskIdRequest, response: TaskCancelResult, permission: 'read' },
   'approvals:pending': {
     request: NoArgs,

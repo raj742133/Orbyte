@@ -65,6 +65,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
       throw new Error('unused');
     },
     'tasks:cancel': () => ({ cancelled: false }),
+    'tasks:undo': () => ({ undone: 0, skipped: 0 }),
     ...workspaceHandlers(createWorkspaceSession(), async () => null),
     ...terminalHandlers(createTerminalManager({ sink: { data: () => undefined, exit: () => undefined }, redactor: createRedactor(), cwd: () => null })),
   };

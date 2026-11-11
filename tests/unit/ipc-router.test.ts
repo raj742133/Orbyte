@@ -71,6 +71,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
       throw new Error('unused');
     },
     'tasks:cancel': () => ({ cancelled: false }),
+    'tasks:undo': () => ({ undone: 0, skipped: 0 }),
     ...over,
   };
 }
