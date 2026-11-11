@@ -172,6 +172,15 @@ describe('router', () => {
     expect(await router({ safe: true })('tasks:cancel', ORIGIN, { taskId: '00000000-0000-4000-8000-000000000001' })).toEqual({ ok: true, data: { cancelled: false } });
   });
 
+  it('validates tasks:undo and blocks it in safe mode (Phase 5)', async () => {
+    const undo = vi.fn(() => ({ undone: 0, skipped: 0 }));
+    const id = '00000000-0000-4000-8000-000000000001';
+    expect(await router({ handlers: { 'tasks:undo': undo } })('tasks:undo', ORIGIN, { taskId: 'x' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ safe: true, handlers: { 'tasks:undo': undo } })('tasks:undo', ORIGIN, { taskId: id })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    expect(undo).not.toHaveBeenCalled();
+    expect(await router({ handlers: { 'tasks:undo': undo } })('tasks:undo', ORIGIN, { taskId: id })).toEqual({ ok: true, data: { undone: 0, skipped: 0 } });
+  });
+
   it('maps AppError to its code and redacts the message', async () => {
     const r = router({
       handlers: {
