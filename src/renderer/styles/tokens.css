@@ -154,9 +154,6 @@
   --radius-xl: 14px;
   --radius-panel: 14px;
   --gap: 8px;
-  --sidebar-min: 180px;
-  --dock-min: 300px;
-  --bottom-min: 120px;
   --card-bg: var(--surface-raised);
   --card-border: 1px solid var(--border-subtle);
   --hover-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
