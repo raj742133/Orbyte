@@ -140,4 +140,22 @@ describe('Flight Recorder', () => {
     expect(() => rec.createTask({ workspaceId: 'ws' })).toThrow(expect.objectContaining({ code: 'SAFE_MODE' }));
     expect(() => rec.listTasks()).toThrow(expect.objectContaining({ code: 'SAFE_MODE' }));
   });
+
+  it('a chat with follow-ups is still listed and complete after a restart', () => {
+    const { rec, db, file, dir } = setup();
+    const t = rec.createTask({ workspaceId: 'ws', prompt: 'first' });
+    rec.append(t.id, { type: 'model.response', summary: 'a', payload: { type: 'final', message: 'one' } });
+    rec.setStatus(t.id, 'completed');
+    rec.append(t.id, { type: 'user.message', summary: 'Follow-up', payload: { prompt: 'second' } });
+    rec.append(t.id, { type: 'model.response', summary: 'b', payload: { type: 'final', message: 'two' } });
+    rec.setStatus(t.id, 'completed');
+    db.close();
+    const rec2 = createRecorder(openDatabase({ file, backupsDir: join(dir, 'b') }).db);
+    rec2.recover();
+    expect(rec2.listTasks().map((x) => x.id)).toEqual([t.id]);
+    const types = rec2.events(t.id).map((e) => e.type);
+    expect(types.filter((x) => x === 'user.message')).toHaveLength(1);
+    expect(types.filter((x) => x === 'model.response')).toHaveLength(2);
+    expect(rec2.getTask(t.id).status).toBe('completed');
+  });
 });

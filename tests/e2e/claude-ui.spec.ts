@@ -59,3 +59,39 @@ test('Claude provider shows its usage line after a run, and offers claude auth l
   await expect(page.locator('.asst')).toContainText(/Context.*52/);
   await page.locator('.asst').screenshot({ path: join(tmpdir(), 'orbyte-usage-line.png') });
 });
+
+test('a follow-up typed in an open chat continues that chat; New chat starts a separate one', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { __runs: unknown[] };
+    g.__runs = [];
+    const ev = (id: string, type: string, payload: object) => ({ id, schemaVersion: 1, taskId: 'task-1', agentId: 'a', timestamp: 1, type, summary: type, redactedPayloadJson: JSON.stringify(payload) });
+    const task = { id: 'task-1', workspaceId: 'w1', mode: 'approval-first', status: 'completed', title: 'first question', createdAt: 1, updatedAt: 2 };
+    ipcMain.removeHandler('providers:list');
+    ipcMain.handle('providers:list', () => ({ ok: true, data: [{ id: '22222222-2222-4222-8222-222222222222', label: 'Claude Code', kind: 'claude-code', target: '{"command":"claude","loginTermsAcknowledged":true}', secretRefId: null, billing: 'subscription', privacy: 'cloud', latencyMs: 'unknown', enabled: true, capabilities: {}, quotaNotice: null, createdAt: 1 }] }));
+    ipcMain.removeHandler('tasks:list');
+    ipcMain.handle('tasks:list', () => ({ ok: true, data: [task] }));
+    ipcMain.removeHandler('tasks:export');
+    ipcMain.handle('tasks:export', () => ({ ok: true, data: { schemaVersion: 1, task, artifacts: [], events: [ev('e1', 'task.created', { prompt: 'first question' }), ev('e2', 'model.response', { type: 'final', message: 'first answer', ops: [] })] } }));
+    ipcMain.removeHandler('tasks:run');
+    ipcMain.handle('tasks:run', (_e, req) => {
+      g.__runs.push(req);
+      return { ok: true, data: task };
+    });
+  });
+  await page.reload();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  await page.getByRole('button', { name: 'Chat history' }).click();
+  await page.getByText('first question').first().click();
+  await expect(page.locator('.asst-chat')).toContainText('first answer');
+  await page.locator('#asst-prompt').fill('follow up');
+  await page.locator('#asst-prompt').press('Enter');
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __runs: Array<{ taskId?: string; prompt: string }> }).__runs.map((r) => [r.taskId ?? null, r.prompt]))).toEqual([['task-1', 'follow up']]);
+  await page.getByRole('button', { name: 'New Chat', exact: true }).click();
+  await page.locator('#asst-prompt').fill('brand new');
+  await page.locator('#asst-prompt').press('Enter');
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __runs: Array<{ taskId?: string }> }).__runs.length)).toBe(2);
+  expect(await app.evaluate(() => (globalThis as unknown as { __runs: Array<{ taskId?: string }> }).__runs[1]!.taskId ?? null)).toBeNull();
+});
