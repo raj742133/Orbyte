@@ -95,3 +95,42 @@ test('a follow-up typed in an open chat continues that chat; New chat starts a s
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __runs: Array<{ taskId?: string }> }).__runs.length)).toBe(2);
   expect(await app.evaluate(() => (globalThis as unknown as { __runs: Array<{ taskId?: string }> }).__runs[1]!.taskId ?? null)).toBeNull();
 });
+
+test('Autonomous mode is opt-in per run and an applied chat offers Undo this run', async () => {
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { __runs: unknown[]; __undo: number };
+    g.__runs = [];
+    g.__undo = 0;
+    const ev = (id: string, type: string, payload: object) => ({ id, schemaVersion: 1, taskId: 'task-1', agentId: 'a', timestamp: 1, type, summary: type, redactedPayloadJson: JSON.stringify(payload) });
+    const task = { id: 'task-1', workspaceId: 'w1', mode: 'autonomous', status: 'completed', title: 'first question', createdAt: 1, updatedAt: 2 };
+    ipcMain.removeHandler('providers:list');
+    ipcMain.handle('providers:list', () => ({ ok: true, data: [{ id: '22222222-2222-4222-8222-222222222222', label: 'Claude Code', kind: 'claude-code', target: '{"command":"claude","loginTermsAcknowledged":true}', secretRefId: null, billing: 'subscription', privacy: 'cloud', latencyMs: 'unknown', enabled: true, capabilities: {}, quotaNotice: null, createdAt: 1 }] }));
+    ipcMain.removeHandler('tasks:list');
+    ipcMain.handle('tasks:list', () => ({ ok: true, data: [task] }));
+    ipcMain.removeHandler('tasks:export');
+    ipcMain.handle('tasks:export', () => ({ ok: true, data: { schemaVersion: 1, task, artifacts: [], events: [ev('e1', 'task.created', { prompt: 'first question' }), ev('e2', 'patch.applied', {})] } }));
+    ipcMain.removeHandler('tasks:run');
+    ipcMain.handle('tasks:run', (_e, req) => {
+      g.__runs.push(req);
+      return { ok: true, data: task };
+    });
+    ipcMain.removeHandler('tasks:undo');
+    ipcMain.handle('tasks:undo', () => {
+      g.__undo++;
+      return { ok: true, data: { undone: 1, skipped: 1 } };
+    });
+  });
+  await page.reload();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  await page.getByRole('button', { name: 'Chat history' }).click();
+  await page.getByText('first question').first().click();
+  await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('ask');
+  await page.getByLabel('Mode', { exact: true }).selectOption('auto');
+  await page.locator('#asst-prompt').fill('edit things');
+  await page.locator('#asst-prompt').press('Enter');
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __runs: Array<{ autonomous?: boolean }> }).__runs[0]?.autonomous)).toBe(true);
+  await page.getByRole('button', { name: 'Undo this run' }).click();
+  await expect(page.locator('.asst')).toContainText('Undone 1 change, left 1 you edited since');
+  expect(await app.evaluate(() => (globalThis as unknown as { __undo: number }).__undo)).toBe(1);
+});

@@ -309,6 +309,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [prompt, setPrompt] = useState('');
   const [runModel, setRunModel] = useState('');
   const [runEffort, setRunEffort] = useState('');
+  const [autonomous, setAutonomous] = useState(false);
+  const [undoNote, setUndoNote] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
   const [histQuery, setHistQuery] = useState('');
@@ -411,14 +413,25 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   const runTask = async () => {
     setBusy(true);
-    const r = await api.tasks.run({ providerId, prompt, ...(open && openTask ? { taskId: open } : {}), ...(runModel ? { model: runModel } : {}), ...(runEffort ? { effort: runEffort as (typeof EFFORTS)[number] } : {}) });
+    const r = await api.tasks.run({ providerId, prompt, ...(open && openTask ? { taskId: open } : {}), ...(runModel ? { model: runModel } : {}), ...(runEffort ? { effort: runEffort as (typeof EFFORTS)[number] } : {}), ...(autonomous ? { autonomous: true } : {}) });
     setBusy(false);
+    setUndoNote(null);
     setError(r.ok ? null : r.message);
     if (r.ok) {
       setPrompt('');
       setOpen(r.data.id);
     }
     await refresh();
+  };
+
+  const undoRun = async (taskId: string) => {
+    setBusy(true);
+    const r = await api.tasks.undo({ taskId });
+    setBusy(false);
+    setError(r.ok ? null : r.message);
+    setUndoNote(r.ok ? `Undone ${r.data.undone} change${r.data.undone === 1 ? '' : 's'}${r.data.skipped ? `, left ${r.data.skipped} you edited since` : ''}.` : null);
+    await refresh();
+    await loadDetail(taskId);
   };
 
   const cancelTask = async (taskId: string) => {
@@ -447,6 +460,11 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     await refresh();
   };
 
+  // Undo is offered while the newest applied change has not been followed by an undo.
+  const canUndo = (ev: AgentEvent[]) => {
+    const lastApplied = ev.map((e) => e.type).lastIndexOf('patch.applied');
+    return lastApplied > ev.map((e) => e.type).lastIndexOf('task.undone');
+  };
   const titleOf = (t: TaskRun) => t.title || `Task ${short(t.id)}`;
   const commitRename = async () => {
     const id = renaming;
@@ -764,6 +782,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 </label>
               </>
             )}
+            <label className="pill-select" title="Approval-first asks before every change. Autonomous applies safe file changes by itself within limits; sensitive files, commands and network always ask.">
+              <select aria-label="Mode" value={autonomous ? 'auto' : 'ask'} onChange={(e) => setAutonomous(e.target.value === 'auto')}>
+                <option value="ask">Approval-first</option>
+                <option value="auto">Autonomous</option>
+              </select>
+              <Icon name="chevronDown" />
+            </label>
             {showSignIn && (
               <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={() => requestSignIn(selected?.kind === 'claude-code' ? 'claude auth login' : 'agy')} tooltip={selected?.kind === 'claude-code' ? 'Opens the Terminal and runs claude auth login, which signs you in through your browser' : 'Opens the Terminal and runs agy, which signs you in through your browser'} />
             )}
@@ -777,6 +802,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             )}
           </div>
           <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
+          {open && !active && chat && canUndo(chat.events) && (
+            <p className="muted small composer-note">
+              <Button variant="ghost" label="Undo this run" onClick={() => void undoRun(open)} isDisabled={busy} tooltip="Reverts this chat's applied changes, newest first. Files you edited since are left alone." />
+              {undoNote ? ` ${undoNote}` : ''}
+            </p>
+          )}
           {selected?.quotaNotice && <p className="muted small composer-note">{selected.quotaNotice}</p>}
         </form>
       </div>

@@ -67,13 +67,15 @@ export function makeDiff(path: string, before: string, after: string): string {
   return lines.join('\n');
 }
 
-export type PatchState = 'pending' | 'approved' | 'rejected' | 'applied' | 'failed';
+export type PatchState = 'pending' | 'approved' | 'rejected' | 'applied' | 'failed' | 'reverted';
 
 export interface StagedPatch {
   id: string;
   path: string;
   /** Hash of the file when the patch was prepared; null when creating. */
   baseHash: string | null;
+  /** Checkpoint: the file's content before the patch; null when the patch created the file. */
+  before: string | null;
   newContent: string;
   newHash: string;
   diff: string;
@@ -86,6 +88,8 @@ export interface PatchEngine {
   approve(id: string): StagedPatch;
   reject(id: string): StagedPatch;
   apply(id: string): Promise<StagedPatch>;
+  /** Restores the checkpoint of an applied patch; refuses if the file changed since (CONFLICT). */
+  revert(id: string): Promise<StagedPatch>;
   get(id: string): StagedPatch;
 }
 
@@ -122,6 +126,7 @@ export function createPatchEngine(ws: Workspace, newId: () => string = randomUUI
       id: newId(),
       path: op.path,
       baseHash,
+      before: exists ? before : null,
       newContent: after,
       newHash: sha256(Buffer.from(after)),
       diff: makeDiff(op.path, before, after),
@@ -152,5 +157,16 @@ export function createPatchEngine(ws: Workspace, newId: () => string = randomUUI
     return { ...p };
   }
 
-  return { prepare, approve: (id) => transition(id, 'pending', 'approved'), reject: (id) => transition(id, 'pending', 'rejected'), apply, get: (id) => ({ ...get(id) }) };
+  async function revert(id: string): Promise<StagedPatch> {
+    const p = get(id);
+    if (p.state !== 'applied') throw new AppError('VALIDATION', `Patch is ${p.state}, not applied`);
+    const now = await ws.read(p.path); // throws NOT_FOUND if the user already deleted it
+    if (now.hash !== p.newHash) throw new AppError('CONFLICT', `${p.path} changed after the agent wrote it; not reverting`);
+    if (p.before === null) await ws.remove(p.path);
+    else await ws.write(p.path, p.before, p.newHash);
+    p.state = 'reverted';
+    return { ...p };
+  }
+
+  return { prepare, revert, approve: (id) => transition(id, 'pending', 'approved'), reject: (id) => transition(id, 'pending', 'rejected'), apply, get: (id) => ({ ...get(id) }) };
 }

@@ -47,7 +47,7 @@ export interface AppendInput {
 
 export interface Recorder {
   /** `prompt` is kept in the task.created event so the Assistant can show what was asked. */
-  createTask(input: { workspaceId: string; mode?: 'approval-first'; prompt?: string }): TaskRun;
+  createTask(input: { workspaceId: string; mode?: 'approval-first' | 'autonomous'; prompt?: string }): TaskRun;
   getTask(id: string): TaskRun;
   listTasks(limit?: number): TaskRun[];
   /** Renames a chat. Display only: events stay append-only. */

@@ -10,7 +10,8 @@ import type { TaskRun } from '../../shared/schemas/domain';
 import type { RunReport } from '../providers/agent-cli';
 import type { UsageEvent } from '../../shared/ipc/api';
 import type { Recorder } from './recorder';
-import { createAgentRuntime, type ApprovalBroker, type ModelClient } from './runtime';
+import { createAgentRuntime, DEFAULT_AUTONOMY, type ApprovalBroker, type Autonomy, type ModelClient } from './runtime';
+import type { PatchEngine } from '../patch/engine';
 
 export interface TaskRunnerDeps {
   recorder: Recorder;
@@ -27,10 +28,14 @@ export interface TaskRunnerDeps {
   /** Usage a CLI reported after a run (main -> renderer event). Best-effort. */
   onUsage?: (u: UsageEvent) => void;
   maxSteps?: number;
+  /** Budgets for autonomous runs (tests lower them). */
+  autonomy?: Autonomy;
 }
 
 export interface TaskRunner {
-  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string }): Promise<TaskRun>;
+  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string; autonomous?: boolean }): Promise<TaskRun>;
+  /** Reverts the chat's applied patches, newest first. Files edited since are left alone and counted as skipped. */
+  undo(taskId: string): Promise<{ undone: number; skipped: number }>;
   cancel(taskId: string): { cancelled: boolean };
   /** Aborts every run and resolves when they have all finished (their process trees are killed). */
   cancelAll(): Promise<void>;
@@ -70,6 +75,8 @@ export function conversationOf(events: ReadonlyArray<{ type: string; redactedPay
 export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   const { recorder } = deps;
   const active = new Map<string, { ac: AbortController; done: Promise<void> }>();
+  /** Checkpoints per chat: the engine that holds each applied patch's prior content. In memory only. */
+  const checkpoints = new Map<string, Array<{ engine: PatchEngine; id: string }>>();
 
   const onRun = (r: RunReport) => {
     if (r.usage) {
@@ -101,7 +108,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   };
 
   return {
-    async start({ providerId, prompt, taskId, model: modelOverride, effort }) {
+    async start({ providerId, prompt, taskId, model: modelOverride, effort, autonomous }) {
       const ws = deps.workspace();
       if (!ws) throw new AppError('NO_WORKSPACE', 'Open a folder before running a task');
       // One run at a time: approvals and the CLI's own conversation state are per run, and the machine is small.
@@ -119,10 +126,21 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         seed = conversationOf(recorder.events(taskId));
         recorder.append(taskId, { type: 'user.message', summary: 'Follow-up', payload: { prompt } });
       } else {
-        task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt });
+        task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt, ...(autonomous ? { mode: 'autonomous' as const } : {}) });
       }
       const ac = new AbortController();
-      const runtime = createAgentRuntime({ engine: createPatchEngine(ws), recorder, model, broker: deps.broker, maxSteps: deps.maxSteps });
+      const engine = createPatchEngine(ws);
+      const cps = checkpoints.get(task.id) ?? [];
+      checkpoints.set(task.id, cps);
+      const runtime = createAgentRuntime({
+        engine,
+        recorder,
+        model,
+        broker: deps.broker,
+        maxSteps: deps.maxSteps,
+        ...(autonomous ? { autonomy: deps.autonomy ?? DEFAULT_AUTONOMY } : {}),
+        onApplied: (id) => cps.push({ engine, id }),
+      });
       const done = runtime
         .run(task.id, prompt, ac.signal, seed)
         .catch(() => undefined) // run() records its own failures
@@ -131,6 +149,24 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         });
       active.set(task.id, { ac, done });
       return recorder.getTask(task.id);
+    },
+    async undo(taskId) {
+      if (active.has(taskId)) throw new AppError('BUSY', 'Wait for the run to finish or cancel it before undoing');
+      recorder.getTask(taskId); // NOT_FOUND for an unknown chat
+      let undone = 0;
+      let skipped = 0;
+      for (const { engine, id } of [...(checkpoints.get(taskId) ?? [])].reverse()) {
+        try {
+          const p = await engine.revert(id);
+          recorder.append(taskId, { type: 'task.undone', summary: `Reverted ${p.path}`, payload: { path: p.path } });
+          undone++;
+        } catch (e) {
+          skipped++;
+          recorder.append(taskId, { type: 'task.undone', summary: `Left ${engine.get(id).path}: ${e instanceof Error ? e.message : String(e)}`, payload: { skipped: true } });
+        }
+      }
+      checkpoints.delete(taskId);
+      return { undone, skipped };
     },
     cancel(taskId) {
       const t = active.get(taskId);
@@ -150,9 +186,10 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   };
 }
 
-export function taskRunHandlers(runner: TaskRunner): Pick<Handlers, 'tasks:run' | 'tasks:cancel'> {
+export function taskRunHandlers(runner: TaskRunner): Pick<Handlers, 'tasks:run' | 'tasks:cancel' | 'tasks:undo'> {
   return {
     'tasks:run': (req) => runner.start(req),
     'tasks:cancel': ({ taskId }) => runner.cancel(taskId),
+    'tasks:undo': ({ taskId }) => runner.undo(taskId),
   };
 }

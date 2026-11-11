@@ -8,6 +8,33 @@ import { ModelTurn } from '../../shared/schemas/agent';
 
 export type Decision = 'approve' | 'reject';
 
+/** Bounded autonomy (Phase 5). Present only when the renderer opted this run in; the model cannot set it. */
+export interface Autonomy {
+  maxSteps: number;
+  maxPatches: number;
+  maxFiles: number;
+  maxMs: number;
+}
+export const DEFAULT_AUTONOMY: Autonomy = { maxSteps: 20, maxPatches: 10, maxFiles: 10, maxMs: 10 * 60_000 };
+
+const SENSITIVE_FILES = new Set(['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', '.npmrc', '.yarnrc', '.yarnrc.yml']);
+const SENSITIVE_DIRS = new Set(['.github', '.vscode', '.husky', '.idea']);
+
+/** Files that can run code or change trust when written. These always need a click, even in autonomous mode. */
+export function isSensitivePath(p: string): boolean {
+  const segs = p
+    .replace(/\\/g, '/')
+    .split('/')
+    // Windows ignores trailing dots/spaces and treats `name:stream` as the same file.
+    .map((s) => s.split(':')[0]!.replace(/[. ]+$/, '').toLowerCase())
+    .filter((s) => s !== '' && s !== '.');
+  if (segs.length === 0) return true;
+  if (segs.some((s) => s.startsWith('.git') || s.startsWith('.orbyte') || SENSITIVE_DIRS.has(s))) return true;
+  const base = segs[segs.length - 1]!;
+  // 8.3 short names (PACKAG~1.JSO) cannot be mapped reliably, so any `~digit` name needs a click.
+  return base.startsWith('.env') || SENSITIVE_FILES.has(base) || /~\d/.test(base);
+}
+
 class Cancelled extends Error {}
 
 /** Holds one pending decision per patch. Only decide() (the IPC approvals:decide handler) can resolve it. */
@@ -67,9 +94,24 @@ export function createAgentRuntime(deps: {
   model: ModelClient;
   broker: ApprovalBroker;
   maxSteps?: number;
+  autonomy?: Autonomy;
+  /** Called after a patch was written to disk (checkpoint bookkeeping). */
+  onApplied?: (patchId: string) => void;
 }): AgentRuntime {
   const { engine, recorder: rec, model, broker } = deps;
-  const maxSteps = deps.maxSteps ?? 8;
+  const maxSteps = deps.maxSteps ?? deps.autonomy?.maxSteps ?? 8;
+  const auto = { patches: 0, files: new Set<string>(), startedAt: Date.now() };
+
+  /** Why this patch still needs a click in autonomous mode, or null when it may be auto-approved. */
+  function manualReason(path: string): string | null {
+    const a = deps.autonomy;
+    if (!a) return 'approval-first mode';
+    if (isSensitivePath(path)) return 'sensitive path';
+    if (auto.patches >= a.maxPatches) return 'patch budget reached';
+    if (!auto.files.has(path) && auto.files.size >= a.maxFiles) return 'file budget reached';
+    if (Date.now() - auto.startedAt >= a.maxMs) return 'time budget reached';
+    return null;
+  }
 
   async function step(taskId: string, prompt: string, history: string[], signal: AbortSignal): Promise<'final' | 'continue'> {
     const raw = await model.next({ taskId, prompt, history, signal });
@@ -83,6 +125,7 @@ export function createAgentRuntime(deps: {
     if (turn.type === 'final') return 'final';
 
     for (const op of turn.ops) {
+      if (signal.aborted) throw new Cancelled();
       let patch;
       try {
         patch = await engine.prepare(op);
@@ -93,15 +136,22 @@ export function createAgentRuntime(deps: {
       }
       rec.savePatch(taskId, { id: patch.id, path: patch.path, baseHash: patch.baseHash, newHash: patch.newHash, diff: patch.diff });
       rec.append(taskId, { type: 'patch.prepared', summary: `Prepared ${patch.path}`, artifactId: patch.id, payload: { path: patch.path } });
-      rec.setStatus(taskId, 'awaiting-approval', { type: 'approval.requested', summary: `Approve change to ${patch.path}?`, artifactId: patch.id });
+      const reason = manualReason(patch.path);
+      const isAuto = reason === null;
 
       let decision: Decision;
-      try {
-        decision = await broker.wait(taskId, patch.id, signal);
-      } catch (e) {
-        engine.reject(patch.id);
-        rec.setPatchState(patch.id, 'expired');
-        throw e;
+      if (isAuto) {
+        decision = 'approve';
+      } else {
+        const why = deps.autonomy ? ` (needs approval: ${reason})` : '';
+        rec.setStatus(taskId, 'awaiting-approval', { type: 'approval.requested', summary: `Approve change to ${patch.path}?${why}`, artifactId: patch.id });
+        try {
+          decision = await broker.wait(taskId, patch.id, signal);
+        } catch (e) {
+          engine.reject(patch.id);
+          rec.setPatchState(patch.id, 'expired');
+          throw e;
+        }
       }
 
       if (decision === 'reject') {
@@ -113,11 +163,16 @@ export function createAgentRuntime(deps: {
       }
       engine.approve(patch.id);
       rec.setPatchState(patch.id, 'approved');
-      rec.setStatus(taskId, 'running', { type: 'approval.granted', summary: `Approved ${patch.path}`, artifactId: patch.id });
+      rec.setStatus(taskId, 'running', isAuto ? { type: 'approval.granted', summary: `Auto-approved ${patch.path} (autonomous mode)`, artifactId: patch.id, payload: { auto: true } } : { type: 'approval.granted', summary: `Approved ${patch.path}`, artifactId: patch.id });
       try {
         await engine.apply(patch.id); // re-checks the base hash; a stale patch throws CONFLICT
         rec.setPatchState(patch.id, 'applied');
         rec.append(taskId, { type: 'patch.applied', summary: `Applied ${patch.path}`, artifactId: patch.id });
+        if (isAuto) {
+          auto.patches++;
+          auto.files.add(patch.path);
+        }
+        deps.onApplied?.(patch.id);
         history.push(`Applied the change to ${patch.path}.`);
       } catch (e) {
         rec.setPatchState(patch.id, 'failed');
