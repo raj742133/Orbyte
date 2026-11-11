@@ -126,6 +126,7 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
   const error = useWs((s) => s.error);
   const [naming, setNaming] = useState<'file' | 'folder' | null>(null);
   const [name, setName] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; entry: DirEntry } | null>(null);
   useEffect(() => {
@@ -140,6 +141,7 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
   }, [menu]);
   const startNaming = (kind: 'file' | 'folder', prefix = '') => {
     setName(prefix);
+    setCreateError(null);
     setNaming(kind);
   };
   const submit = async () => {
@@ -149,6 +151,10 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
     if (await (naming === 'folder' ? st.createFolder(path) : st.createFile(path))) {
       setName('');
       setNaming(null);
+      setCreateError(null);
+    } else {
+      // Kept locally: a directory refresh (file watcher) clears the store's error, which would hide this one.
+      setCreateError(useWs.getState().error);
     }
   };
   const remove = (entry: DirEntry) => {
@@ -246,10 +252,13 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             aria-label={naming === 'folder' ? 'New folder name' : 'New file name'}
             placeholder={naming === 'folder' ? 'folder/name, then Enter' : 'folder/name.ts, then Enter'}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              setCreateError(null);
+            }}
             onKeyDown={(e) => e.key === 'Escape' && setNaming(null)}
           />
-          {error && <p className="error small" role="alert">{error}</p>}
+          {(createError ?? error) && <p className="error small" role="alert">{createError ?? error}</p>}
         </form>
       )}
       {info && <Tree useWs={useWs} dir="" depth={0} ops={ops} />}

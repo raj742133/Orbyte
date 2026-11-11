@@ -1,0 +1,61 @@
+// Claude Code provider in the Assistant: usage line and the signed-out path (stubbed provider; no real CLI is run).
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+
+let app: ElectronApplication;
+let page: Page;
+
+test.beforeEach(async () => {
+  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-cc-'));
+  const ws = join(base, 'fixture');
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(ws, 'README.md'), '# Fixture\n');
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: ws });
+  const env = { ...process.env, ORBYTE_USER_DATA_DIR: join(base, 'userdata'), ORBYTE_E2E_WORKSPACE: ws } as Record<string, string>;
+  delete env['ELECTRON_RENDERER_URL'];
+  delete env['ELECTRON_RUN_AS_NODE'];
+  app = await electron.launch({ args: ['.'], env });
+  page = await app.firstWindow();
+  await page.waitForSelector('.workbench');
+});
+test.afterEach(async () => {
+  await app?.close();
+});
+
+test('Claude provider shows its usage line after a run, and offers claude auth login when signed out', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('providers:list');
+    ipcMain.handle('providers:list', () => ({
+      ok: true,
+      data: [{ id: '22222222-2222-4222-8222-222222222222', label: 'Claude Code', kind: 'claude-code', target: '{"command":"claude","loginTermsAcknowledged":true}', secretRefId: null, billing: 'subscription', privacy: 'cloud', latencyMs: 'unknown', enabled: true, capabilities: {}, quotaNotice: null, createdAt: 1 }],
+    }));
+    ipcMain.removeHandler('tasks:list');
+    ipcMain.handle('tasks:list', () => ({ ok: true, data: [{ id: 'task-failed-1', workspaceId: 'w1', mode: 'approval-first', status: 'failed', createdAt: 1, updatedAt: 2 }] }));
+  });
+  await page.reload();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  // Signed-out evidence (last task failed): Sign in is offered and runs the Claude sign-in command.
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  // Usage reported by a run appears under the composer.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.send('tasks:usage', {
+      cli: 'claude',
+      at: Date.now(),
+      contextTokens: 52000,
+      contextWindow: 1000000,
+      fiveHour: { used: 0.25, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
+      sevenDay: { used: 0.39 },
+    });
+  });
+  const line = page.locator('.asst').getByText(/5h 25%/);
+  await expect(line).toBeVisible();
+  await expect(page.locator('.asst')).toContainText('Week 39%');
+  await expect(page.locator('.asst')).toContainText(/Context.*52/);
+  await page.locator('.asst').screenshot({ path: join(tmpdir(), 'orbyte-usage-line.png') });
+});
