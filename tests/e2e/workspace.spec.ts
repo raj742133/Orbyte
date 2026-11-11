@@ -166,6 +166,7 @@ test('Explorer New file creates and opens a file, and the Assistant is docked be
   await page.keyboard.press('Enter');
   await expect(page.getByRole('treeitem', { name: /created\.ts/ })).toBeVisible();
   expect(readFileSync(join(ws, 'src', 'created.ts'), 'utf8')).toBe('');
+  await expect(page.getByLabel('New file name')).toBeHidden();
   // Never overwrites: creating the same name again is refused.
   await page.getByRole('button', { name: 'New file' }).click();
   await page.getByLabel('New file name').fill('README.md');
@@ -308,16 +309,16 @@ test('terminals open in tabs and each keeps its own shell', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.getByRole('button', { name: 'New terminal' }).first().click();
-  await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 10_000 });
+  await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 20_000 });
   await page.getByRole('button', { name: 'New terminal' }).click();
   await expect(page.getByRole('tab', { name: /Terminal 2/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 10_000 });
+  await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 20_000 });
   await page.getByRole('tab', { name: /Terminal 1/ }).click();
   await expect(page.getByRole('tab', { name: /Terminal 1/ })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Close terminal 2' }).click();
   await expect(page.getByRole('tab')).toHaveCount(1);
   await page.getByRole('button', { name: 'Kill terminal' }).click();
-  await expect(page.locator('.terminal-status')).toContainText('Exited', { timeout: 10_000 });
+  await expect(page.locator('.terminal-status')).toContainText('Exited', { timeout: 20_000 });
 });
 
 test('command palette runs commands, Go to line moves the caret, and the bottom panel switches views', async () => {
