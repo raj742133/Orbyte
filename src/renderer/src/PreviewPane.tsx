@@ -4,6 +4,7 @@
 import type { WorkspaceStore } from './workspace-store';
 import { LivePreviewPanel } from './LivePreviewPanel';
 import { ProofPanel } from './ProofPanel';
+import { SkillsPanel } from './SkillsPanel';
 
 const PREVIEWABLE = /\.(html?|svg)$/i;
 
@@ -15,6 +16,7 @@ export function PreviewPane({ useWs }: { useWs: WorkspaceStore }) {
       <div className="preview-pane">
         <LivePreviewPanel />
         <ProofPanel />
+        <SkillsPanel />
         <p className="muted preview-empty">Open an .html or .svg file to preview it here.</p>
       </div>
     );
@@ -24,6 +26,7 @@ export function PreviewPane({ useWs }: { useWs: WorkspaceStore }) {
     <div className="preview-pane">
         <LivePreviewPanel />
         <ProofPanel />
+        <SkillsPanel />
       <p className="small muted preview-note">
         Static preview of {file.path}. Scripts and network are disabled.
       </p>

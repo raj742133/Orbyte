@@ -33,6 +33,7 @@ import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest
 import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
 import { PreviewEmpty, PreviewStatus } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
+import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -99,6 +100,12 @@ export const CONTRACT = {
   'tasks:undo': { request: TaskIdRequest, response: TaskUndoResult, permission: 'write' },
   // Runs the project's own scripts (code execution), so it is a write: click-only and blocked in safe mode.
   'proof:run': { request: ProofRunRequest, response: ProofResult, permission: 'write' },
+  'skills:list': { request: NoArgs, response: SkillList, permission: 'read' },
+  'skills:inspect': { request: SkillInspectRequest, response: SkillPreview, permission: 'write' },
+  'skills:install': { request: SkillInstallRequest, response: SkillList, permission: 'write' },
+  'skills:setEnabled': { request: SkillSetEnabledRequest, response: SkillList, permission: 'write' },
+  'skills:rollback': { request: SkillRef, response: SkillList, permission: 'write' },
+  'skills:uninstall': { request: SkillRef, response: SkillList, permission: 'write' },
   // Spawns the project's dev script (code execution): write. Stop and status only observe/stop what Orbyte started.
   'preview:start': { request: PreviewEmpty, response: PreviewStatus, permission: 'write' },
   'preview:stop': { request: PreviewEmpty, response: PreviewStatus, permission: 'read' },
