@@ -73,6 +73,8 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'tasks:cancel': () => ({ cancelled: false }),
     'preview:start': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }), 'preview:stop': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }), 'preview:status': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
+    'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
+    'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),
     ...over,
   };
@@ -181,6 +183,31 @@ describe('router', () => {
     expect(await router({ safe: true, handlers: { 'tasks:undo': undo } })('tasks:undo', ORIGIN, { taskId: id })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
     expect(undo).not.toHaveBeenCalled();
     expect(await router({ handlers: { 'tasks:undo': undo } })('tasks:undo', ORIGIN, { taskId: id })).toEqual({ ok: true, data: { undone: 0, skipped: 0 } });
+  });
+
+  it('validates skills channels, blocks fetch and write in safe mode, keeps list readable (Phase 8)', async () => {
+    const list = { projectAvailable: false, skills: [] };
+    const spy = vi.fn(() => list);
+    const h = { 'skills:install': spy, 'skills:uninstall': spy, 'skills:setEnabled': spy, 'skills:rollback': spy };
+    const token = '00000000-0000-4000-8000-000000000000';
+    for (const name of ['../x', 'A', 'a/b', 'a\\b', '.hidden', 'con..x', 'x.', '']) {
+      expect(await router({ handlers: h })('skills:install', ORIGIN, { token, name })).toMatchObject({ ok: false, code: 'VALIDATION' });
+      expect(await router({ handlers: h })('skills:uninstall', ORIGIN, { scope: 'machine', name })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    }
+    expect(await router({ handlers: h })('skills:install', ORIGIN, { token: 'nope', name: 'ok' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ handlers: h })('skills:uninstall', ORIGIN, { scope: 'machine', name: 'ok', path: 'C:\\' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ handlers: h })('skills:inspect', ORIGIN, { source: 'o/r', scope: 'global' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    for (const [ch, req] of [
+      ['skills:inspect', { source: 'o/r', scope: 'machine' }],
+      ['skills:install', { token, name: 'ok' }],
+      ['skills:setEnabled', { scope: 'machine', name: 'ok', enabled: true }],
+      ['skills:rollback', { scope: 'machine', name: 'ok' }],
+      ['skills:uninstall', { scope: 'machine', name: 'ok' }],
+    ] as const) {
+      expect(await router({ safe: true, handlers: h })(ch, ORIGIN, req)).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    }
+    expect(spy).not.toHaveBeenCalled();
+    expect(await router({ safe: true })('skills:list', ORIGIN, undefined)).toEqual({ ok: true, data: list });
   });
 
   it('validates proof:run and preview:start, blocks them in safe mode, keeps stop/status available (Phase 6)', async () => {

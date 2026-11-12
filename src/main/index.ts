@@ -15,6 +15,7 @@ import { createApprovalBroker } from './agent/runtime';
 import { agentHandlers } from './agent/handlers';
 import { createPreview, previewHandlers } from './preview';
 import { createProof, proofHandlers } from './proof';
+import { createSkills, skillsHandlers } from './skills/installer';
 import { createTaskRunner, taskRunHandlers, type TaskRunner } from './agent/tasks';
 import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
@@ -144,6 +145,25 @@ function start(store: OpenResult): void {
   preview = previewMgr;
   const proofMgr = createProof({ workspace: () => workspace.workspace(), redact: (s) => redactor.redact(s) });
   proof = proofMgr;
+  const SKILL_VERB = { install: 'Install', update: 'Update', enable: 'Enable', rollback: 'Roll back', uninstall: 'Uninstall' } as const;
+  const skills = createSkills({
+    workspaceRoot: () => workspace.workspace()?.root ?? null,
+    machineDir: join(app.getPath('userData'), 'skills'),
+    confirm: async (action, detail) => {
+      if (!mainWindow) return false;
+      if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
+      const r = await dialog.showMessageBox(mainWindow, {
+        type: action === 'uninstall' ? 'warning' : 'question',
+        buttons: [SKILL_VERB[action], 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        message: `${SKILL_VERB[action]} this skill?`,
+        detail: `${detail}\n\nSkill content comes from the internet and is untrusted. Orbyte never runs it and it grants no permissions.`,
+      });
+      return r.response === 0;
+    },
+  });
   const handlers: Handlers = {
     'app:getInfo': () => ({
       version: app.getVersion(),
@@ -168,6 +188,7 @@ function start(store: OpenResult): void {
     ...taskRunHandlers(runner),
     ...previewHandlers(previewMgr),
     ...proofHandlers(proofMgr),
+    ...skillsHandlers(skills),
     ...workspaceHandlers(workspace, pickFolder),
     ...terminalHandlers(terminals),
   };
