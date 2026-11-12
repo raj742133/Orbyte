@@ -49,7 +49,7 @@ const provider = (o: Partial<Provider> = {}): Provider => ({
   ...o,
 });
 
-async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: boolean } = {}) {
+async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: boolean; confirm?: (root: string) => Promise<boolean> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'orbyte-runner-'));
   const script = join(dir, 'fake-agy.js');
   writeFileSync(script, FAKE);
@@ -66,8 +66,9 @@ async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: bo
     broker: createApprovalBroker(),
     provider: () => p,
     workspace: () => (opts.noWorkspace ? null : ws),
+    confirmWorkspace: opts.confirm,
     clientFor: (prov, ctx) =>
-      modelClientFor(prov, { reveal: async () => 'unused', ...ctx, resolve: () => ({ file: process.execPath, prefixArgs: [script] }) }),
+      modelClientFor(prov, { reveal: async () => 'unused', ...ctx, resolve: () => ({ file: process.execPath, prefixArgs: [script] }), passEnv: [/^FAKE_/] }),
   });
   return { recorder, runner, p };
 }
@@ -85,6 +86,20 @@ describe('task runner', () => {
     const run = s.recorder.events(task.id).find((e) => e.type === 'provider.run');
     expect(run?.summary).toMatch(/^Antigravity CLI \(login\) ok in \d+\.\ds$/);
     expect(JSON.parse(run!.redactedPayloadJson)).toMatchObject({ mode: 'login', status: 'ok', conversationId: 'conv-9' });
+  }, 20_000);
+
+  it('asks once per folder before the first run; a decline starts nothing', async () => {
+    let asks = 0;
+    let answer = false;
+    const s = await setup('ok', { confirm: async () => (asks++, answer) });
+    await expect(s.runner.start(req(s.p))).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(s.runner.count).toBe(0);
+    answer = true;
+    const t = await s.runner.start(req(s.p));
+    await s.runner.settled(t.id);
+    const t2 = await s.runner.start(req(s.p));
+    await s.runner.settled(t2.id);
+    expect(asks).toBe(2);
   }, 20_000);
 
   it('continues an existing chat: same task, follow-up recorded, earlier turns given to the model', async () => {

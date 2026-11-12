@@ -13,6 +13,8 @@ import { providerHandlers } from './providers/handlers';
 import { createRecorder } from './agent/recorder';
 import { createApprovalBroker } from './agent/runtime';
 import { agentHandlers } from './agent/handlers';
+import { createPreview, previewHandlers } from './preview';
+import { createProof, proofHandlers } from './proof';
 import { createTaskRunner, taskRunHandlers, type TaskRunner } from './agent/tasks';
 import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
@@ -34,6 +36,8 @@ let mainWindow: BrowserWindow | null = null;
 let startupMs: number | null = null;
 let terminals: TerminalManager | null = null;
 let runner: TaskRunner | null = null;
+let preview: ReturnType<typeof createPreview> | null = null;
+let proof: ReturnType<typeof createProof> | null = null;
 
 function applyTheme(theme: Settings['theme']): void {
   nativeTheme.themeSource = theme;
@@ -119,9 +123,27 @@ function start(store: OpenResult): void {
     provider: (id) => providers.get(id),
     workspace: () => workspace.workspace(),
     clientFor: (p, ctx) => modelClientFor(p, { reveal: (id) => secrets.reveal(id), ...ctx }),
+    confirmWorkspace: async (root) => {
+      if (!mainWindow) return false;
+      if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
+      const r = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        buttons: ['Run agent here', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        message: 'Run an agent in this folder?',
+        detail: `${root}\n\nThe agent may read files here and propose changes. Each change still needs your approval; commands, network and publishing are never covered by it.`,
+      });
+      return r.response === 0;
+    },
     onProgress: (e) => mainWindow?.webContents.send('tasks:progress', e),
     onUsage: (u) => mainWindow?.webContents.send('tasks:usage', u),
   });
+  const previewMgr = createPreview({ workspace: () => workspace.workspace(), redact: (s) => redactor.redact(s) });
+  preview = previewMgr;
+  const proofMgr = createProof({ workspace: () => workspace.workspace(), redact: (s) => redactor.redact(s) });
+  proof = proofMgr;
   const handlers: Handlers = {
     'app:getInfo': () => ({
       version: app.getVersion(),
@@ -144,6 +166,8 @@ function start(store: OpenResult): void {
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
     ...taskRunHandlers(runner),
+    ...previewHandlers(previewMgr),
+    ...proofHandlers(proofMgr),
     ...workspaceHandlers(workspace, pickFolder),
     ...terminalHandlers(terminals),
   };
@@ -170,7 +194,10 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  app.on('web-contents-created', (_e, contents) => hardenWebContents(contents, ALLOWED));
+  // The preview hardens its own contents (its own origin only); the app-wide allow-list would block them.
+  app.on('web-contents-created', (_e, contents) => {
+    if (!preview?.creating) hardenWebContents(contents, ALLOWED);
+  });
 
   app.whenReady().then(() => {
     hardenSession(session.defaultSession);
@@ -203,9 +230,9 @@ if (!app.requestSingleInstanceLock()) {
   // Kill every shell and agent CLI tree before exit (R6); quit waits for the sweep once.
   let cleaned = false;
   app.on('before-quit', (e) => {
-    if (cleaned || (!terminals?.count && !runner?.count)) return;
+    if (cleaned || (!terminals?.count && !runner?.count && !preview?.active && !proof?.active)) return;
     e.preventDefault();
-    void Promise.all([terminals?.killAll(), runner?.cancelAll()]).finally(() => {
+    void Promise.all([terminals?.killAll(), runner?.cancelAll(), preview?.shutdown(), proof?.shutdown()]).finally(() => {
       cleaned = true;
       app.quit();
     });

@@ -13,6 +13,8 @@ export interface ClientDeps {
   onStep?: AgentCliDeps['onStep'];
   /** Tests inject a fake CLI. */
   resolve?: AgentCliDeps['resolve'];
+  /** Test-only extra env names; see AgentCliDeps.passEnv. */
+  passEnv?: AgentCliDeps['passEnv'];
   /** Per-run overrides from the Assistant composer. */
   model?: string;
   effort?: string;
@@ -22,12 +24,12 @@ export async function modelClientFor(p: Provider, deps: ClientDeps): Promise<Mod
   if (p.kind === 'claude-code') {
     const c = parseClaudeCodeTarget(p.target);
     if (!c.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
-    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve });
+    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv });
   }
   if (p.kind !== 'agent-cli') throw new AppError('PROVIDER_FAILED', `Tasks cannot run with a ${p.kind} provider yet`);
   const t = parseAgentCliTarget(p.target);
   if (!t.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
   // The key is read once per task and lives only in this closure and the child's environment.
   const key = t.value.mode === 'api-key' && p.secretRefId ? await deps.reveal(p.secretRefId) : undefined;
-  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve });
+  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv });
 }

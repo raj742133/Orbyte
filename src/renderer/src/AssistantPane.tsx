@@ -436,7 +436,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   const cancelTask = async (taskId: string) => {
     const r = await api.tasks.cancel({ taskId });
-    setError(r.ok ? null : r.message);
+    setError(r.ok ? (r.data.cancelled ? null : 'That task was not running, so there was nothing to cancel.') : r.message);
     await refresh();
   };
 
