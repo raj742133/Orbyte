@@ -1610,3 +1610,12 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .menubar-hint { opacity: 0.6; }
 /* Below this width the topbar has no room for it; everything in it stays reachable from the command palette. */
 @media (max-width: 720px) { .menubar { display: none; } }
+
+.proof-panel { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border, rgba(127,127,127,.25)); display: flex; flex-direction: column; gap: var(--space-2); max-height: 50%; overflow: auto; }
+.proof-head { display: flex; align-items: center; justify-content: space-between; }
+.proof-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.proof-evidence { margin: 4px 0 0; padding: 6px; max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 11px; background: rgba(127,127,127,.12); border-radius: 8px; }
+.proof-verdict { margin: 0; font-weight: 600; }
+.proof-passed { color: var(--success, #2e9e5b); }
+.proof-failed, .proof-error { color: var(--danger, #d9534f); }
+.proof-skipped, .proof-unverified, .proof-incomplete { color: var(--warning, #c98a1b); }

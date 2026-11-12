@@ -387,8 +387,10 @@ test('menu bar: File lists its actions and View opens the command palette and sw
   await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: /^Command Palette/ }).click();
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
 
   await bar.getByRole('menuitem', { name: 'View' }).click();
+  await expect(page.getByRole('menu', { name: 'View' })).toBeVisible();
   await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
   await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
 });

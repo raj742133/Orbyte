@@ -9,7 +9,7 @@
 // Verified against Claude Code 2.1.251: event types, session_id in system/init, --resume, prompt on stdin.
 import { readdirSync } from 'node:fs';
 import { AppError } from '../errors';
-import { spawnStream, which } from '../process';
+import { allowListEnv, spawnStream, which } from '../process';
 import type { ModelClient } from '../agent/runtime';
 import type { ClaudeCodeTarget } from '../../shared/schemas/providers';
 import { extractTurn, type RunReport } from './agent-cli';
@@ -21,6 +21,8 @@ export interface ClaudeCodeDeps {
   resolve?: () => { file: string; prefixArgs: string[] } | null;
   cwd?: string;
   baseEnv?: NodeJS.ProcessEnv;
+  /** Extra variable names to pass through (tests only; the default is the shared allow-list plus Claude's own). */
+  passEnv?: readonly RegExp[];
   now?: () => number;
   onRun?: (r: RunReport) => void;
   onStep?: (s: { taskId: string | undefined; text: string }) => void;
@@ -53,14 +55,11 @@ function workspaceHint(cwd: string | undefined): string {
 }
 
 /** The child gets the user's environment minus the app's own variables and any ambient provider switches. */
-function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(base)) {
-    if (v === undefined) continue;
-    if (/^(ELECTRON_|ORBYTE_|VITE_)/i.test(k) || k === 'NODE_OPTIONS') continue;
-    out[k] = v;
-  }
-  return out;
+// Claude Code's own configuration and the user's chosen auth (ANTHROPIC_*, CLAUDE_*) are kept: dropping them would break
+// a login the user set up for the CLI itself. Everything else not on the allow-list is withheld.
+const CLAUDE_OWN = [/^(ANTHROPIC_|CLAUDE_)/i];
+function childEnv(base: NodeJS.ProcessEnv, pass: readonly RegExp[] = []): NodeJS.ProcessEnv {
+  return allowListEnv(base, [...CLAUDE_OWN, ...pass]);
 }
 
 /** One short line for a tool_use block, e.g. "Read: src/a.ts". Input is untrusted display data. */
@@ -189,7 +188,7 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       try {
         res = await spawnStream(cli.file, args, {
           cwd: deps.cwd,
-          env: childEnv(deps.baseEnv ?? process.env),
+          env: childEnv(deps.baseEnv ?? process.env, deps.passEnv),
           timeoutMs: target.timeoutMs,
           signal,
           input: text,

@@ -76,7 +76,7 @@ describe('createClaudeCodeClient', () => {
     const s = setup('ok');
     const steps: string[] = [];
     const runs: RunReport[] = [];
-    const client = createClaudeCodeClient({ target: target({ model: 'haiku' }), resolve: s.resolve, baseEnv: s.baseEnv, onStep: (x) => steps.push(x.text), onRun: (r) => runs.push(r) });
+    const client = createClaudeCodeClient({ target: target({ model: 'haiku' }), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], onStep: (x) => steps.push(x.text), onRun: (r) => runs.push(r) });
     const turn = await client.next({ taskId: 't1', prompt: 'hello', history: [], signal: live() });
     expect(turn).toEqual({ type: 'final', message: 'hi' });
     const c = s.calls()[0]!;
@@ -98,7 +98,7 @@ describe('createClaudeCodeClient', () => {
 
   it('resumes the same session on the next turn of a task', async () => {
     const s = setup('ok');
-    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv });
+    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     await client.next({ taskId: 't1', prompt: 'a', history: [], signal: live() });
     await client.next({ taskId: 't1', prompt: 'a', history: ['x'], signal: live() });
     const second = s.calls()[1]!;
@@ -108,13 +108,13 @@ describe('createClaudeCodeClient', () => {
 
   it('turns an error result into PROVIDER_FAILED', async () => {
     const s = setup('error');
-    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv });
+    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     await expect(client.next({ taskId: 't', prompt: 'a', history: [], signal: live() })).rejects.toThrow(/did not return a result/);
   });
 
   it('hints at sign-in and redacts keys when the CLI is not logged in', async () => {
     const s = setup('auth');
-    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv });
+    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     const err = await client.next({ taskId: 't', prompt: 'a', history: [], signal: live() }).catch((e: Error) => e);
     expect(String((err as Error).message)).toMatch(/Sign in/);
     expect(String((err as Error).message)).not.toContain('sk-ant-secret123');
@@ -128,11 +128,11 @@ describe('createClaudeCodeClient', () => {
   it('cancels a hung run and times out', async () => {
     const s = setup('hang');
     const ac = new AbortController();
-    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv });
+    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     const p = client.next({ taskId: 't', prompt: 'a', history: [], signal: ac.signal });
     setTimeout(() => ac.abort(), 600);
     expect(await p).toEqual({ type: 'final', message: 'Cancelled' });
-    const t = createClaudeCodeClient({ target: { ...target(), timeoutMs: 10_000 }, resolve: s.resolve, baseEnv: s.baseEnv });
+    const t = createClaudeCodeClient({ target: { ...target(), timeoutMs: 10_000 }, resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     expect(t).toBeTruthy();
   });
 });

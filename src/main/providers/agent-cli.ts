@@ -12,7 +12,7 @@
 // docs list, the exact success status string, and the effect of killing the process on a stored conversation.
 import { readdirSync } from 'node:fs';
 import { AppError } from '../errors';
-import { spawnStream, which } from '../process';
+import { allowListEnv, spawnStream, which } from '../process';
 import type { ModelClient } from '../agent/runtime';
 import type { AgentCliTarget } from '../../shared/schemas/providers';
 import type { UsageEvent } from '../../shared/ipc/api';
@@ -41,6 +41,8 @@ export interface AgentCliDeps {
   resolve?: () => { file: string; prefixArgs: string[] } | null;
   cwd?: string;
   baseEnv?: NodeJS.ProcessEnv;
+  /** Extra variable names to pass through (tests only; the default is the shared allow-list). */
+  passEnv?: readonly RegExp[];
   now?: () => number;
   onRun?: (r: RunReport) => void;
   /** Live progress: one short, scrubbed line per `step_update` event. The text is untrusted display data. */
@@ -86,14 +88,8 @@ function workspaceHint(cwd: string | undefined): string {
 }
 
 /** Environment for the child: the app's own variables and any ambient credential switches are removed first. */
-function childEnv(base: NodeJS.ProcessEnv, mode: AgentCliTarget['mode'], key: string | undefined): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(base)) {
-    if (v === undefined) continue;
-    if (/^(ELECTRON_|ORBYTE_|VITE_)/i.test(k) || k === 'NODE_OPTIONS') continue;
-    if (k === 'GEMINI_API_KEY' || k === 'GOOGLE_API_KEY' || k === 'AGY_ADC_AUTH') continue; // mode decides these, not the ambient shell
-    out[k] = v;
-  }
+function childEnv(base: NodeJS.ProcessEnv, mode: AgentCliTarget['mode'], key: string | undefined, pass: readonly RegExp[] = []): NodeJS.ProcessEnv {
+  const out = allowListEnv(base, pass); // GEMINI_/GOOGLE_ keys and AGY_ADC_AUTH are not on the list: the auth mode decides them
   if (mode === 'api-key' && key) out['GEMINI_API_KEY'] = key;
   if (mode === 'adc') out['AGY_ADC_AUTH'] = 'true';
   return out;
@@ -207,7 +203,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
       try {
         res = await spawnStream(cli.file, args, {
           cwd: deps.cwd,
-          env: childEnv(deps.baseEnv ?? process.env, target.mode, key),
+          env: childEnv(deps.baseEnv ?? process.env, target.mode, key, deps.passEnv),
           timeoutMs: target.timeoutMs,
           signal,
           onLine,

@@ -40,6 +40,10 @@ export const CHANNELS = [
   'tasks:run',
   'tasks:cancel',
   'tasks:undo',
+  'proof:run',
+  'preview:start',
+  'preview:stop',
+  'preview:status',
   'approvals:pending',
   'approvals:decide',
 ] as const;

@@ -31,6 +31,8 @@ import {
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
 import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
+import { PreviewEmpty, PreviewStatus } from '../schemas/preview';
+import { ProofResult, ProofRunRequest } from '../schemas/proof';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -95,6 +97,12 @@ export const CONTRACT = {
   // Stopping only ever reduces activity, so it stays available.
   // Reverting the agent's applied patches writes files, so it is a write (blocked in safe mode).
   'tasks:undo': { request: TaskIdRequest, response: TaskUndoResult, permission: 'write' },
+  // Runs the project's own scripts (code execution), so it is a write: click-only and blocked in safe mode.
+  'proof:run': { request: ProofRunRequest, response: ProofResult, permission: 'write' },
+  // Spawns the project's dev script (code execution): write. Stop and status only observe/stop what Orbyte started.
+  'preview:start': { request: PreviewEmpty, response: PreviewStatus, permission: 'write' },
+  'preview:stop': { request: PreviewEmpty, response: PreviewStatus, permission: 'read' },
+  'preview:status': { request: PreviewEmpty, response: PreviewStatus, permission: 'read' },
   'tasks:cancel': { request: TaskIdRequest, response: TaskCancelResult, permission: 'read' },
   'approvals:pending': {
     request: NoArgs,

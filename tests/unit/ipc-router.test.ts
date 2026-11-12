@@ -71,6 +71,8 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
       throw new Error('unused');
     },
     'tasks:cancel': () => ({ cancelled: false }),
+    'preview:start': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }), 'preview:stop': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }), 'preview:status': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
+    'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),
     ...over,
   };
@@ -179,6 +181,21 @@ describe('router', () => {
     expect(await router({ safe: true, handlers: { 'tasks:undo': undo } })('tasks:undo', ORIGIN, { taskId: id })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
     expect(undo).not.toHaveBeenCalled();
     expect(await router({ handlers: { 'tasks:undo': undo } })('tasks:undo', ORIGIN, { taskId: id })).toEqual({ ok: true, data: { undone: 0, skipped: 0 } });
+  });
+
+  it('validates proof:run and preview:start, blocks them in safe mode, keeps stop/status available (Phase 6)', async () => {
+    const proof = vi.fn(() => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' as const }));
+    expect(await router({ handlers: { 'proof:run': proof } })('proof:run', ORIGIN, { checks: ['rm -rf'] })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ handlers: { 'proof:run': proof } })('proof:run', ORIGIN, { checks: [] })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ safe: true, handlers: { 'proof:run': proof } })('proof:run', ORIGIN, { checks: ['lint'] })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    expect(proof).not.toHaveBeenCalled();
+    const idle = { state: 'idle' as const, origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 };
+    const start = vi.fn(() => idle);
+    expect(await router({ handlers: { 'preview:start': start } })('preview:start', ORIGIN, { url: 'http://evil/' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ safe: true, handlers: { 'preview:start': start } })('preview:start', ORIGIN, {})).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    expect(start).not.toHaveBeenCalled();
+    expect(await router({ safe: true })('preview:stop', ORIGIN, {})).toEqual({ ok: true, data: idle });
+    expect(await router({ safe: true })('preview:status', ORIGIN, {})).toEqual({ ok: true, data: idle });
   });
 
   it('maps AppError to its code and redacts the message', async () => {

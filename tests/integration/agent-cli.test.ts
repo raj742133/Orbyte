@@ -84,7 +84,7 @@ describe('empty reply and prompt', () => {
   it('fails an empty reply instead of reporting a finished task', async () => {
     const s = setup('empty');
     const runs: RunReport[] = [];
-    const client = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, onRun: (r) => runs.push(r) });
+    const client = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], onRun: (r) => runs.push(r) });
     await expect(client.next({ taskId: 't1', prompt: 'build a page', history: [], signal: live() })).rejects.toThrow(/empty reply/);
     expect(runs[0]?.status).toBe('failed');
   });
@@ -92,7 +92,7 @@ describe('empty reply and prompt', () => {
     const s = setup('ok');
     const cwd = mkdtempSync(join(tmpdir(), 'orbyte-ws-'));
     writeFileSync(join(cwd, 'readme.md'), 'x');
-    const client = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, cwd });
+    const client = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], cwd });
     await client.next({ taskId: 't2', prompt: 'build a page', history: [], signal: live() });
     const text = s.calls()[0]!.args[s.calls()[0]!.args.indexOf('-p') + 1]!;
     expect(text).toMatch(/empty "search"/);
@@ -112,7 +112,7 @@ describe('createAgentCliClient with the real agy event shape', () => {
   it('reads the nested result and conversation id', async () => {
     const f = setup('real');
     const runs: RunReport[] = [];
-    const c = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, onRun: (r) => runs.push(r) });
+    const c = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onRun: (r) => runs.push(r) });
     expect(await c.next({ taskId: 't9', prompt: 'x', history: [], signal: live() })).toEqual({ type: 'final', message: 'real' });
     expect(runs[0]).toMatchObject({ status: 'ok', conversationId: 'conv-1' });
   });
@@ -120,7 +120,7 @@ describe('createAgentCliClient with the real agy event shape', () => {
   it('reports each step_update as a short live step', async () => {
     const f = setup('real');
     const steps: Array<{ taskId: string | undefined; text: string }> = [];
-    const c = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, onStep: (s) => steps.push(s) });
+    const c = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onStep: (s) => steps.push(s) });
     await c.next({ taskId: 't9', prompt: 'x', history: [], signal: live() });
     expect(steps).toEqual([{ taskId: 't9', text: 'Step 1 (active)' }]);
   });
@@ -130,7 +130,7 @@ describe('createAgentCliClient', () => {
   it('login mode: strips ambient keys and app vars, never passes permission flags, keeps conversation per task', async () => {
     const f = setup('ok');
     const runs: RunReport[] = [];
-    const c = createAgentCliClient({ target: target({ model: 'gemini-x' }), resolve: f.resolve, baseEnv: f.baseEnv, onRun: (r) => runs.push(r) });
+    const c = createAgentCliClient({ target: target({ model: 'gemini-x' }), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onRun: (r) => runs.push(r) });
     expect(await c.next({ taskId: 't1', prompt: 'do it', history: [], signal: live() })).toEqual({ type: 'final', message: 'hi' });
     await c.next({ taskId: 't1', prompt: 'do it', history: ['Applied x'], signal: live() });
     const [a, b] = f.calls();
@@ -150,8 +150,8 @@ describe('createAgentCliClient', () => {
 
   it('api-key mode passes only the stored key; adc mode sets AGY_ADC_AUTH', async () => {
     const f = setup('ok');
-    await createAgentCliClient({ target: target({ mode: 'api-key' }), apiKey: () => 'stored-key', resolve: f.resolve, baseEnv: f.baseEnv }).next({ prompt: 'p', history: [], signal: live() });
-    await createAgentCliClient({ target: target({ mode: 'adc' }), resolve: f.resolve, baseEnv: f.baseEnv }).next({ prompt: 'p', history: [], signal: live() });
+    await createAgentCliClient({ target: target({ mode: 'api-key' }), apiKey: () => 'stored-key', resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() });
+    await createAgentCliClient({ target: target({ mode: 'adc' }), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() });
     const [k, adc] = f.calls();
     expect(k!.env).toMatchObject({ GEMINI_API_KEY: 'stored-key', GOOGLE_API_KEY: null, AGY_ADC_AUTH: null });
     expect(adc!.env).toMatchObject({ GEMINI_API_KEY: null, GOOGLE_API_KEY: null, AGY_ADC_AUTH: 'true' });
@@ -159,7 +159,7 @@ describe('createAgentCliClient', () => {
 
   it('api-key mode without a stored key fails before spawning', async () => {
     const f = setup('ok');
-    await expect(createAgentCliClient({ target: target({ mode: 'api-key' }), apiKey: () => undefined, resolve: f.resolve, baseEnv: f.baseEnv }).next({ prompt: 'p', history: [], signal: live() })).rejects.toMatchObject({ code: 'PROVIDER_FAILED' });
+    await expect(createAgentCliClient({ target: target({ mode: 'api-key' }), apiKey: () => undefined, resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() })).rejects.toMatchObject({ code: 'PROVIDER_FAILED' });
     expect(f.calls()).toHaveLength(0);
   });
 
@@ -169,7 +169,7 @@ describe('createAgentCliClient', () => {
 
   it('auth failure gives a sign-in hint and redacts the key from stderr', async () => {
     const f = setup('auth');
-    const err = await createAgentCliClient({ target: target({ mode: 'api-key' }), apiKey: () => 'sekrit-123', resolve: f.resolve, baseEnv: f.baseEnv })
+    const err = await createAgentCliClient({ target: target({ mode: 'api-key' }), apiKey: () => 'sekrit-123', resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] })
       .next({ prompt: 'p', history: [], signal: live() })
       .catch((e: Error) => e);
     expect((err as Error).message).toMatch(/not signed in/);
@@ -179,19 +179,19 @@ describe('createAgentCliClient', () => {
 
   it('an error result fails even with exit 0', async () => {
     const f = setup('error');
-    await expect(createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv }).next({ prompt: 'p', history: [], signal: live() })).rejects.toThrow(/status ERROR/);
+    await expect(createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() })).rejects.toThrow(/status ERROR/);
   });
 
   it('rejects an oversized prompt', async () => {
     const f = setup('ok');
-    await expect(createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv }).next({ prompt: 'x'.repeat(30_000), history: [], signal: live() })).rejects.toMatchObject({ code: 'TOO_LARGE' });
+    await expect(createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'x'.repeat(30_000), history: [], signal: live() })).rejects.toMatchObject({ code: 'TOO_LARGE' });
   });
 
   it('cancellation kills the process and returns Cancelled', async () => {
     const f = setup('hang');
     const ac = new AbortController();
     const runs: RunReport[] = [];
-    const p = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, onRun: (r) => runs.push(r) }).next({ prompt: 'p', history: [], signal: ac.signal });
+    const p = createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onRun: (r) => runs.push(r) }).next({ prompt: 'p', history: [], signal: ac.signal });
     setTimeout(() => ac.abort(), 500);
     expect(await p).toEqual({ type: 'final', message: 'Cancelled' });
     expect(runs[0]?.status).toBe('cancelled');
@@ -200,11 +200,11 @@ describe('createAgentCliClient', () => {
   it('times out', async () => {
     const f = setup('hang');
     const t = { ...target(), timeoutMs: 800 }; // below the schema minimum, set directly for the test
-    await expect(createAgentCliClient({ target: t, resolve: f.resolve, baseEnv: f.baseEnv }).next({ prompt: 'p', history: [], signal: live() })).rejects.toThrow(/timed out/);
+    await expect(createAgentCliClient({ target: t, resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() })).rejects.toThrow(/timed out/);
   }, 20_000);
 
   it('stops on runaway output', async () => {
     const f = setup('flood');
-    await expect(createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv }).next({ prompt: 'p', history: [], signal: live() })).rejects.toThrow(/too much output/);
+    await expect(createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() })).rejects.toThrow(/too much output/);
   }, 30_000);
 });
