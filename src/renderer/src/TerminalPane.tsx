@@ -1,7 +1,9 @@
 import { FitAddon } from '@xterm/addon-fit';
+import { useIsActive } from './project-api';
 import { Button } from '@astryxdesign/core/Button';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { MAX_TERMINAL_INPUT } from '../../shared/schemas/terminal';
 import type { OrbyteBridge } from '../../shared/ipc/api';
@@ -12,7 +14,7 @@ import { Icon } from './icons';
 function xtermTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (n: string) => css.getPropertyValue(n).trim() || undefined;
-  return { background: '#00000000', foreground: v('--text-primary'), cursor: v('--text-primary'), selectionBackground: v('--border-strong') };
+  return { background: v('--surface-0'), foreground: v('--text-primary'), cursor: v('--text-primary'), selectionBackground: v('--border-strong') };
 }
 
 type Status =
@@ -61,7 +63,6 @@ function TerminalView({
       cursorBlink: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || undefined,
       scrollback: 5000,
-      allowTransparency: true,
       theme: xtermTheme(),
     });
     const themeObserver = new MutationObserver(() => (t.options.theme = xtermTheme()));
@@ -172,7 +173,7 @@ function TerminalView({
 }
 
 /** Several PTY sessions in tabs (the main process allows up to 8). */
-export function TerminalPane({ api }: { api: OrbyteBridge }) {
+export function TerminalPane({ api, headSlot = null }: { api: OrbyteBridge; headSlot?: HTMLElement | null }) {
   const [tabs, setTabs] = useState<Tab[]>([{ key: 1, status: { kind: 'idle' } }]);
   const [activeKey, setActiveKey] = useState(1);
   const [error, setError] = useState<string | null>(null);
@@ -227,10 +228,12 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
     if (activeKey === key) setActiveKey(rest[Math.max(0, idx - 1)]!.key);
   }
 
+  const isActiveRef = useRef(true);
+  isActiveRef.current = useIsActive();
   // The Assistant's Sign in button runs `agy` in the active terminal.
   useEffect(() => {
     const run = () => {
-      if (!signInRequest.pending) return;
+      if (!isActiveRef.current || !signInRequest.pending) return;
       signInRequest.pending = false;
       void ctls.current.get(activeRef.current)?.signIn(signInRequest.cmd);
     };
@@ -239,8 +242,7 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
     return () => window.removeEventListener(SIGN_IN_EVENT, run);
   }, []);
 
-  return (
-    <div className="terminal-pane">
+  const header = <>
       <div className="terminal-tabs" role="tablist" aria-label="Terminals">
         {tabs.map((t, i) => (
           <div key={t.key} className="terminal-tab" data-active={t.key === activeKey ? 'true' : undefined}>
@@ -286,6 +288,10 @@ export function TerminalPane({ api }: { api: OrbyteBridge }) {
         )}
         <Button variant="ghost" label="New terminal" icon={<Icon name="plus" />} onClick={newTerminal} />
       </div>
+    </>;
+  return (
+    <div className="terminal-pane">
+      {headSlot ? createPortal(header, headSlot) : header}
       {error && (
         <p role="alert" className="error">
           {error}

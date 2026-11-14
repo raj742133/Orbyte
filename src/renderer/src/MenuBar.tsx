@@ -12,7 +12,7 @@ interface Item {
 const fire = (key: string, extra: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, ...extra }));
 
-export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'editor' | 'assistant' | 'terminal' | 'preview') => void }) {
+export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'editor' | 'assistant' | 'terminal' | 'preview' | 'skills') => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const ws = () => useWs.getState();
@@ -44,6 +44,7 @@ export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: '
       { label: 'Assistant', run: () => goTo('assistant') },
       { label: 'Terminal', run: () => goTo('terminal') },
       { label: 'Preview', run: () => goTo('preview') },
+      { label: 'Skills', run: () => goTo('skills') },
     ],
   };
   const names = Object.keys(menus);

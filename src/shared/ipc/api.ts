@@ -38,7 +38,9 @@ export interface EventPayloads {
   'tasks:progress': TaskProgressEvent;
   'tasks:usage': UsageEvent;
   /** Files in the open workspace changed on disk (debounced). Carries no paths: the renderer re-reads through IPC. */
-  'workspace:changed': { at: number };
+  'workspace:changed': { at: number; projectId?: string };
+  /** A project opened or closed, or an agent run in one finished. */
+  'projects:changed': { at: number };
   'terminal:data': TerminalDataEvent;
   'terminal:exit': TerminalExitEvent;
 }

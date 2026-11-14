@@ -39,10 +39,21 @@ import type { Channel } from './channels';
 /** read: allowed in safe mode. write: blocked in safe mode. */
 export type Permission = 'read' | 'write';
 
+import { ProjectSummary } from '../schemas/projects';
 const NoArgs = z.undefined();
+
+/** Which open project a scoped call is for. Omitted means the default project (single-project behaviour). */
+export const ProjectId = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+/** A project-scoped request: the channel's own fields plus an optional projectId. */
+const scoped = <S extends z.core.$ZodShape>(schema: z.ZodObject<S, z.core.$strict>) => schema.extend({ projectId: ProjectId.optional() });
+/** Same for channels that take no arguments: the argument may now be `{ projectId }`. */
+const scopedNone = z.object({ projectId: ProjectId.optional() }).strict().optional();
 
 export const CONTRACT = {
   'app:getInfo': { request: NoArgs, response: AppInfo, permission: 'read' },
+  'projects:list': { request: NoArgs, response: z.array(ProjectSummary), permission: 'read' },
+  'projects:open': { request: NoArgs, response: ProjectSummary, permission: 'write' },
+  'projects:close': { request: z.object({ id: ProjectId }).strict(), response: z.object({ closed: z.boolean() }).strict(), permission: 'write' },
   'settings:get': { request: NoArgs, response: Settings, permission: 'read' },
   'settings:update': { request: SettingsPatch, response: Settings, permission: 'write' },
   'secrets:status': { request: NoArgs, response: z.object({ available: z.boolean() }).strict(), permission: 'read' },
@@ -54,28 +65,28 @@ export const CONTRACT = {
     permission: 'write',
   },
   // Opening a folder only reads; the root comes from the native picker in main, never from the renderer.
-  'workspace:open': { request: NoArgs, response: WorkspaceInfo, permission: 'read' },
-  'workspace:current': { request: NoArgs, response: WorkspaceInfo, permission: 'read' },
-  'workspace:list': { request: ListRequest, response: ListResult, permission: 'read' },
-  'workspace:read': { request: ReadRequest, response: FileContent, permission: 'read' },
-  'workspace:write': { request: WriteRequest, response: WriteResult, permission: 'write' },
+  'workspace:open': { request: scopedNone, response: WorkspaceInfo, permission: 'read' },
+  'workspace:current': { request: scopedNone, response: WorkspaceInfo, permission: 'read' },
+  'workspace:list': { request: scoped(ListRequest), response: ListResult, permission: 'read' },
+  'workspace:read': { request: scoped(ReadRequest), response: FileContent, permission: 'read' },
+  'workspace:write': { request: scoped(WriteRequest), response: WriteResult, permission: 'write' },
   // Folder and path operations are writes (blocked in safe mode). Delete moves to the OS trash, never a hard delete.
-  'workspace:mkdir': { request: PathRequest, response: OkResult, permission: 'write' },
-  'workspace:rename': { request: RenameRequest, response: OkResult, permission: 'write' },
-  'workspace:delete': { request: PathRequest, response: OkResult, permission: 'write' },
-  'workspace:reveal': { request: PathRequest, response: OkResult, permission: 'read' },
-  'workspace:files': { request: NoArgs, response: FilesResult, permission: 'read' },
-  'workspace:search': { request: SearchRequest, response: SearchResult, permission: 'read' },
-  'git:status': { request: NoArgs, response: GitStatus, permission: 'read' },
-  'git:diff': { request: GitDiffRequest, response: GitDiff, permission: 'read' },
-  'git:stage': { request: GitPathsRequest, response: OkResult, permission: 'write' },
-  'git:unstage': { request: GitPathsRequest, response: OkResult, permission: 'write' },
-  'git:commit': { request: GitCommitRequest, response: OkResult, permission: 'write' },
+  'workspace:mkdir': { request: scoped(PathRequest), response: OkResult, permission: 'write' },
+  'workspace:rename': { request: scoped(RenameRequest), response: OkResult, permission: 'write' },
+  'workspace:delete': { request: scoped(PathRequest), response: OkResult, permission: 'write' },
+  'workspace:reveal': { request: scoped(PathRequest), response: OkResult, permission: 'read' },
+  'workspace:files': { request: scopedNone, response: FilesResult, permission: 'read' },
+  'workspace:search': { request: scoped(SearchRequest), response: SearchResult, permission: 'read' },
+  'git:status': { request: scopedNone, response: GitStatus, permission: 'read' },
+  'git:diff': { request: scoped(GitDiffRequest), response: GitDiff, permission: 'read' },
+  'git:stage': { request: scoped(GitPathsRequest), response: OkResult, permission: 'write' },
+  'git:unstage': { request: scoped(GitPathsRequest), response: OkResult, permission: 'write' },
+  'git:commit': { request: scoped(GitCommitRequest), response: OkResult, permission: 'write' },
   // Starting a shell or typing into it runs commands, so both are blocked in safe mode. Resize and kill are not.
-  'terminal:create': { request: TerminalCreateRequest, response: TerminalInfo, permission: 'write' },
-  'terminal:write': { request: TerminalWriteRequest, response: z.null(), permission: 'write' },
-  'terminal:resize': { request: TerminalResizeRequest, response: z.null(), permission: 'read' },
-  'terminal:kill': { request: TerminalIdRequest, response: TerminalKillResult, permission: 'read' },
+  'terminal:create': { request: scoped(TerminalCreateRequest), response: TerminalInfo, permission: 'write' },
+  'terminal:write': { request: scoped(TerminalWriteRequest), response: z.null(), permission: 'write' },
+  'terminal:resize': { request: scoped(TerminalResizeRequest), response: z.null(), permission: 'read' },
+  'terminal:kill': { request: scoped(TerminalIdRequest), response: TerminalKillResult, permission: 'read' },
   // Provider config changes are writes. Routing only computes a decision from stored data, so it is a read.
   'providers:list': { request: NoArgs, response: z.array(Provider), permission: 'read' },
   'providers:add': { request: ProviderInput, response: Provider, permission: 'write' },
@@ -94,12 +105,12 @@ export const CONTRACT = {
   'tasks:rename': { request: z.object({ taskId: z.string().min(1).max(200), title: z.string().trim().min(1).max(120) }).strict(), response: TaskRun, permission: 'write' },
   'tasks:delete': { request: TaskIdRequest, response: z.object({ deleted: z.boolean() }).strict(), permission: 'write' },
   // Running a task spawns a provider process and can stage patches, so it is a write (blocked in safe mode).
-  'tasks:run': { request: TaskRunRequest, response: TaskRun, permission: 'write' },
+  'tasks:run': { request: scoped(TaskRunRequest), response: TaskRun, permission: 'write' },
   // Stopping only ever reduces activity, so it stays available.
   // Reverting the agent's applied patches writes files, so it is a write (blocked in safe mode).
-  'tasks:undo': { request: TaskIdRequest, response: TaskUndoResult, permission: 'write' },
+  'tasks:undo': { request: scoped(TaskIdRequest), response: TaskUndoResult, permission: 'write' },
   // Runs the project's own scripts (code execution), so it is a write: click-only and blocked in safe mode.
-  'proof:run': { request: ProofRunRequest, response: ProofResult, permission: 'write' },
+  'proof:run': { request: scoped(ProofRunRequest), response: ProofResult, permission: 'write' },
   'skills:list': { request: NoArgs, response: SkillList, permission: 'read' },
   'skills:inspect': { request: SkillInspectRequest, response: SkillPreview, permission: 'write' },
   'skills:install': { request: SkillInstallRequest, response: SkillList, permission: 'write' },
@@ -107,10 +118,10 @@ export const CONTRACT = {
   'skills:rollback': { request: SkillRef, response: SkillList, permission: 'write' },
   'skills:uninstall': { request: SkillRef, response: SkillList, permission: 'write' },
   // Spawns the project's dev script (code execution): write. Stop and status only observe/stop what Orbyte started.
-  'preview:start': { request: PreviewEmpty, response: PreviewStatus, permission: 'write' },
-  'preview:stop': { request: PreviewEmpty, response: PreviewStatus, permission: 'read' },
-  'preview:status': { request: PreviewEmpty, response: PreviewStatus, permission: 'read' },
-  'tasks:cancel': { request: TaskIdRequest, response: TaskCancelResult, permission: 'read' },
+  'preview:start': { request: scoped(PreviewEmpty), response: PreviewStatus, permission: 'write' },
+  'preview:stop': { request: scoped(PreviewEmpty), response: PreviewStatus, permission: 'read' },
+  'preview:status': { request: scoped(PreviewEmpty), response: PreviewStatus, permission: 'read' },
+  'tasks:cancel': { request: scoped(TaskIdRequest), response: TaskCancelResult, permission: 'read' },
   'approvals:pending': {
     request: NoArgs,
     response: z.array(z.object({ taskId: z.string(), patch: PatchArtifact }).strict()),

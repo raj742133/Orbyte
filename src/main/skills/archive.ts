@@ -23,6 +23,8 @@ export interface Archive {
   /** Commit SHA from the pax global header GitHub writes, when present. */
   commit: string | null;
   hasSubmodules: boolean;
+  /** Files over the per-file limit (images, videos). They are left out of the install, not run or stored. */
+  skipped: string[];
 }
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
@@ -93,6 +95,7 @@ export function readTarGz(gz: Buffer, limits: ArchiveLimits = DEFAULT_LIMITS): A
   const seen = new Set<string>();
   let commit: string | null = null;
   let hasSubmodules = false;
+  const skipped: string[] = [];
   let entries = 0;
   let longName: string | null = null;
   let paxPath: string | null = null;
@@ -142,7 +145,10 @@ export function readTarGz(gz: Buffer, limits: ArchiveLimits = DEFAULT_LIMITS): A
     const path = safeRelPath(full.slice(cut + 1), limits.maxPathChars);
     if (type === '5') continue;
 
-    if (size > limits.maxFileBytes) throw new AppError('TOO_LARGE', `A file in the archive is larger than allowed (${path}).`);
+    if (size > limits.maxFileBytes) {
+      skipped.push(path);
+      continue;
+    }
     if (files.length >= limits.maxEntries) throw new AppError('TOO_LARGE', 'The archive has too many files.');
     const key = path.toLowerCase();
     if (seen.has(key)) throw new AppError('VALIDATION', `The archive has two files that collide on Windows (${path}).`);
@@ -150,5 +156,5 @@ export function readTarGz(gz: Buffer, limits: ArchiveLimits = DEFAULT_LIMITS): A
     if (path === '.gitmodules') hasSubmodules = true;
     files.push({ path, data: Buffer.from(data) });
   }
-  return { files, commit, hasSubmodules };
+  return { files, commit, hasSubmodules, skipped };
 }

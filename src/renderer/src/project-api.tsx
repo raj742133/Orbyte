@@ -1,0 +1,36 @@
+// Which project a pane belongs to. Every project view gets its own api whose scoped calls carry that project's id,
+// so panes keep using `useApi()` and never handle ids themselves. The default project sends no id (unchanged calls).
+import { createContext, useContext } from 'react';
+import type { OrbyteBridge } from '../../shared/ipc/api';
+
+const SCOPED = new Set(['workspace', 'git', 'terminal', 'preview', 'proof']);
+const SCOPED_TASKS = new Set(['run', 'undo', 'cancel']);
+
+export function scopedApi(api: OrbyteBridge, projectId: string): OrbyteBridge {
+  if (projectId === 'default') return api;
+  // Plain objects, not Proxies: the bridge exposed by the preload is frozen, and a Proxy over a read-only property
+  // must return that exact value, so a Proxy would throw on every access.
+  const out: Record<string, unknown> = {};
+  for (const [ns, group] of Object.entries(api as unknown as Record<string, unknown>)) {
+    if (ns === 'events' || !group || typeof group !== 'object' || (!SCOPED.has(ns) && ns !== 'tasks')) {
+      out[ns] = group;
+      continue;
+    }
+    const wrapped: Record<string, unknown> = {};
+    for (const [method, fn] of Object.entries(group as Record<string, unknown>)) {
+      wrapped[method] =
+        typeof fn !== 'function' || (ns === 'tasks' && !SCOPED_TASKS.has(method))
+          ? fn
+          : (arg?: unknown) =>
+              (fn as (a: unknown) => unknown)({ ...(arg && typeof arg === 'object' ? arg : {}), projectId });
+    }
+    out[ns] = wrapped;
+  }
+  return out as unknown as OrbyteBridge;
+}
+
+export const ApiContext = createContext<OrbyteBridge | null>(null);
+/** True for the project tab the user is looking at; hidden projects stay mounted so their terminals keep running. */
+export const ActiveContext = createContext(true);
+export const useApi = (): OrbyteBridge => useContext(ApiContext) ?? window.orbyte;
+export const useIsActive = () => useContext(ActiveContext);

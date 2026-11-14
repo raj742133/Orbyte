@@ -16,6 +16,7 @@ import { allowListEnv, spawnStream, which } from '../process';
 import type { ModelClient } from '../agent/runtime';
 import type { AgentCliTarget } from '../../shared/schemas/providers';
 import type { UsageEvent } from '../../shared/ipc/api';
+import { redactor } from '../redact';
 
 export interface RunReport {
   taskId: string | undefined;
@@ -61,7 +62,7 @@ export function stepText(o: Record<string, unknown>): string {
 
 const MAX_PROMPT_CHARS = 24_000; // keeps the command line well under the Windows limit
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
-const FAIL_STATUS = /^(ERROR|FAIL|CANCEL|INTERRUPT)/i;
+const OK_STATUS = /^(OK|SUCCESS|SUCCEEDED|COMPLETE|COMPLETED|DONE|FINISHED?)$/i;
 
 const ENVELOPE = [
   'You are a coding assistant controlled by Orbyte IDE. Do not edit files or run commands yourself.',
@@ -114,6 +115,8 @@ export function extractTurn(text: string): unknown {
     const part = tryParse(unfenced.slice(a, b + 1));
     if (part && typeof part === 'object') return part;
   }
+  // A reply that starts like JSON but does not parse was cut off or malformed. Do not show it as a finished answer.
+  if (trimmed.startsWith('{') || /^```json/i.test(trimmed)) throw new AppError('PROVIDER_FAILED', 'The model reply was cut off or malformed (invalid JSON). Try again.');
   return { type: 'final', message: trimmed.slice(0, 10_000) };
 }
 
@@ -150,7 +153,8 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         '--output-format',
         'stream-json',
         ...(target.model ? ['--model', target.model] : []),
-        ...(deps.effort ? ['--effort', deps.effort] : []),
+        // Slugs like gemini-3.8-flash-low already encode the effort; agy rejects --effort with them.
+        ...(deps.effort && !/-(low|medium|high)$/.test(target.model ?? '') ? ['--effort', deps.effort] : []),
         ...(session ? ['--conversation', session.conversationId] : []),
       ];
 
@@ -158,6 +162,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
       let response: string | null = null;
       let failure: string | null = null;
       let events = 0;
+      const stdoutNotes: string[] = [];
       let usage: UsageEvent | undefined;
       const started = now();
       const onLine = (line: string) => {
@@ -165,7 +170,9 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         try {
           ev = JSON.parse(line);
         } catch {
-          return; // non-JSON diagnostics on stdout are ignored
+          if (line.trim()) stdoutNotes.push(line.trim().slice(0, 300)); // kept for error text and the sign-in hint
+          if (stdoutNotes.length > 5) stdoutNotes.shift();
+          return;
         }
         if (!ev || typeof ev !== 'object') return;
         events++;
@@ -187,17 +194,17 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
               const v = (u as Record<string, unknown>)[k];
               return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
             };
-            usage = { cli: 'agy', at: Date.now(), inputTokens: n('input_tokens'), outputTokens: n('output_tokens') };
+            usage = { cli: 'agy', at: now(), inputTokens: n('input_tokens'), outputTokens: n('output_tokens') };
           }
           const status = typeof o['status'] === 'string' ? o['status'] : '';
-          if (o['error'] || FAIL_STATUS.test(status)) failure = status || 'ERROR';
+          if (o['error'] || (status && !OK_STATUS.test(status))) failure = status || 'ERROR';
           else if (typeof o['response'] === 'string') response = o['response'];
         }
       };
 
       const report = (status: RunReport['status']) =>
         deps.onRun?.({ taskId, mode: target.mode, model: target.model ?? null, conversationId, status, durationMs: now() - started, events, usage });
-      const scrub = (s: string) => (key ? s.split(key).join('[redacted]') : s).replace(/\s+/g, ' ').slice(0, 300);
+      const scrub = (s: string) => redactor.redact(key ? s.split(key).join('[redacted]') : s).replace(/\s+/g, ' ').slice(0, 300);
 
       let res;
       try {
@@ -213,6 +220,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         throw new AppError('PROVIDER_FAILED', `The Antigravity CLI could not be started: ${scrub(e instanceof Error ? e.message : String(e))}`);
       }
 
+      if (res.cancelled || res.timedOut) sessions.delete(taskId ?? ''); // a killed run's conversation may be half-written
       if (res.cancelled) {
         report('cancelled');
         return { type: 'final', message: 'Cancelled' };
@@ -227,11 +235,12 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
       }
       if (failure !== null || res.code !== 0 || response === null) {
         report('failed');
-        const err = scrub(res.stderrTail);
-        const hint = /authentication required|not (logged|signed) in|sign in/i.test(res.stderrTail)
+        const diag = `${res.stderrTail} ${stdoutNotes.join(' ')}`;
+        const err = scrub(res.stderrTail || stdoutNotes.join(' '));
+        const hint = /authentication required|not (logged|signed) in|sign in/i.test(diag)
           ? ' It is not signed in: run `agy` once in a terminal and sign in.'
           : '';
-        throw new AppError('PROVIDER_FAILED', `The Antigravity CLI did not return a result (exit ${res.code ?? 'none'}${failure ? `, status ${failure}` : ''}).${hint}${err ? ` ${err}` : ''}`);
+        throw new AppError('PROVIDER_FAILED', `The Antigravity CLI did not return a result (exit ${res.code ?? 'none'}${failure ? `, status ${scrub(failure)}` : ''}).${hint}${err ? ` ${err}` : ''}`);
       }
 
       if (taskId && conversationId) sessions.set(taskId, { conversationId, sent: history.length });

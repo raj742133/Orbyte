@@ -52,6 +52,9 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     return approve;
   }, Date.now, (id) => scrubBackups(join(dir, 'backups'), id));
   const handlers: Handlers = {
+    'projects:list': () => [],
+    'projects:open': () => ({ id: 'p1', name: null, agents: 0, terminals: 0, previewActive: false }),
+    'projects:close': () => ({ closed: false }),
     'app:getInfo': () => ({ version: '0.0.0', platform: 'test', safeMode: store.safeMode, safeModeReason: null, startupMs: null }),
     'settings:get': () => settings.get(),
     'settings:update': (p) => settings.update(p),

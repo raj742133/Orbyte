@@ -105,6 +105,7 @@ describe('extractTurn', () => {
     expect(extractTurn('```json\n{"type":"final","message":"a"}\n```')).toEqual({ type: 'final', message: 'a' });
     expect(extractTurn('Sure! {"type":"final","message":"b"} done')).toEqual({ type: 'final', message: 'b' });
     expect(extractTurn('plain words')).toEqual({ type: 'final', message: 'plain words' });
+    expect(() => extractTurn('{"type":"patch","ops":[{"path":"a"')).toThrow(/malformed/);
   });
 });
 
@@ -148,6 +149,14 @@ describe('createAgentCliClient', () => {
     ]);
   });
 
+  it('passes --effort, except for slugs that already encode the effort', async () => {
+    for (const [model, expectEffort] of [['gemini-x', true], ['gemini-3.8-flash-low', false], ['gpt-oss-high', false]] as const) {
+      const f = setup('ok');
+      const c = createAgentCliClient({ target: target({ model }), effort: 'high', resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onRun: () => undefined });
+      await c.next({ taskId: 't1', prompt: 'do it', history: [], signal: live() });
+      expect(f.calls()[0]!.args.includes('--effort')).toBe(expectEffort);
+    }
+  });
   it('api-key mode passes only the stored key; adc mode sets AGY_ADC_AUTH', async () => {
     const f = setup('ok');
     await createAgentCliClient({ target: target({ mode: 'api-key' }), apiKey: () => 'stored-key', resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() });

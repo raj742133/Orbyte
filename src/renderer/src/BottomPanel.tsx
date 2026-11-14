@@ -30,6 +30,7 @@ function OutputLog({ api }: { api: OrbyteBridge }) {
 
 export function BottomPanel({ api, useWs }: { api: OrbyteBridge; useWs: WorkspaceStore }) {
   const [view, setView] = useState<View>('terminal');
+  const [slot, setSlot] = useState<HTMLElement | null>(null); // terminal tabs and actions render into the header row
   const tabs: Array<[View, string]> = [
     ['terminal', 'Terminal'],
     ['problems', 'Problems'],
@@ -37,16 +38,19 @@ export function BottomPanel({ api, useWs }: { api: OrbyteBridge; useWs: Workspac
   ];
   return (
     <div className="bottom-panel">
-      <div className="bottom-switch" role="group" aria-label="Bottom panel view">
-        {tabs.map(([v, label]) => (
-          <button key={v} type="button" className="bottom-switch-btn" aria-pressed={view === v} onClick={() => setView(v)}>
-            {label}
-          </button>
-        ))}
+      <div className="bottom-head">
+        <div className="bottom-switch" role="group" aria-label="Bottom panel view">
+          {tabs.map(([v, label]) => (
+            <button key={v} type="button" className="bottom-switch-btn" aria-pressed={view === v} onClick={() => setView(v)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="bottom-head-slot" ref={setSlot} hidden={view !== 'terminal'} />
       </div>
       <div className="bottom-body" hidden={view !== 'terminal'}>
         <Suspense fallback={<p className="muted">Loading…</p>}>
-          <TerminalPane api={api} />
+          <TerminalPane api={api} headSlot={slot} />
         </Suspense>
       </div>
       {view === 'problems' && (

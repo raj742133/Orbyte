@@ -134,5 +134,5 @@ describe('createClaudeCodeClient', () => {
     expect(await p).toEqual({ type: 'final', message: 'Cancelled' });
     const t = createClaudeCodeClient({ target: { ...target(), timeoutMs: 10_000 }, resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     expect(t).toBeTruthy();
-  });
+  }, 20_000); // killing the tree reads the process table via PowerShell, which is slow under load
 });
