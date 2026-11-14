@@ -10,6 +10,9 @@ const SECRET = 'super-secret-value-123';
 
 function makeHandlers(over: Partial<Handlers> = {}): Handlers {
   return {
+    'projects:list': () => [],
+    'projects:open': () => ({ id: 'p1', name: null, agents: 0, terminals: 0, previewActive: false }),
+    'projects:close': () => ({ closed: false }),
     'app:getInfo': () => ({ version: '0.1.0', platform: 'win32', safeMode: false, safeModeReason: null, startupMs: 1 }),
     'settings:get': () => DEFAULT_SETTINGS,
     'settings:update': (p) => ({ ...DEFAULT_SETTINGS, ...p }),

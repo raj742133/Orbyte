@@ -89,13 +89,15 @@ export interface StreamResult {
   truncated: boolean;
   /** Last 4 KB of stderr, for error messages only. Callers must redact before showing or storing it. */
   stderrTail: string;
+  /** Processes still alive after the kill sweep (empty when the tree is confirmed dead). */
+  survivors: number[];
 }
 
 /** Spawn an absolute executable (shell:false), stream stdout by line, and kill the whole tree on abort or timeout. */
 export function spawnStream(file: string, args: readonly string[], opts: StreamOptions): Promise<StreamResult> {
   if (!isAbsolute(file)) return Promise.reject(new Error('spawnStream(): executable must be an absolute path'));
   return new Promise((resolve, reject) => {
-    const result = (o: Partial<StreamResult>): StreamResult => ({ code: null, timedOut: false, cancelled: false, truncated: false, stderrTail: '', ...o });
+    const result = (o: Partial<StreamResult>): StreamResult => ({ code: null, timedOut: false, cancelled: false, truncated: false, stderrTail: '', survivors: [], ...o });
     if (opts.signal?.aborted) return resolve(result({ cancelled: true }));
     const child = spawn(file, args, { cwd: opts.cwd, env: opts.env, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stdin.on('error', () => undefined);
@@ -113,11 +115,15 @@ export function spawnStream(file: string, args: readonly string[], opts: StreamO
       settled = true;
       cleanup();
       if (pending.trim() && !truncated) opts.onLine(pending.trim());
-      resolve(result({ code, timedOut, cancelled, truncated, stderrTail: tail }));
+      const out = result({ code, timedOut, cancelled, truncated, stderrTail: tail });
+      // Report only once the kill sweep has finished, so a cancelled run means the tree is really gone.
+      if (killing) void killing.then((s) => resolve({ ...out, survivors: s }));
+      else resolve(out);
     };
     let settled = false;
+    let killing: Promise<number[]> | undefined;
     const stop = () => {
-      if (child.pid) void killTree(child.pid).catch(() => undefined);
+      if (child.pid) killing ??= killTree(child.pid).catch(() => [] as number[]);
       // Hard backstop: if the pipes never close (a survivor holds them), settle anyway instead of hanging the run.
       backstop ??= setTimeout(() => finish(null), 10_000);
     };
@@ -239,10 +245,17 @@ export async function killTree(pid: number, extraSnapshot: readonly number[] = [
   };
   await run(TASKKILL, ['/PID', String(pid), '/T', '/F']).catch(() => undefined);
   targets.forEach(hardKill);
+  let quiet = 0;
   for (let round = 0; round < SWEEP_ROUNDS; round++) {
     const now = await read();
     const orphans = [...now].filter(([c, p]) => c !== p && targets.has(p) && !targets.has(c)).map(([c]) => c);
-    if (!orphans.length) break;
+    if (!orphans.length) {
+      // A child created just before its parent died can be missing from one table read on a loaded machine: confirm with a second read.
+      if (quiet++ >= 1) break;
+      await new Promise((r) => setTimeout(r, 100));
+      continue;
+    }
+    quiet = 0;
     for (const c of orphans) for (const p of [c, ...descendants(c, now)]) targets.add(p), hardKill(p);
   }
   const deadline = Date.now() + 2000;

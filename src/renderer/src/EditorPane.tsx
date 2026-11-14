@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import * as monaco from './monaco';
 import { Icon } from './icons';
+import { confirmDialog } from './ConfirmDialog';
+import { toast } from './Toast';
 import type { WorkspaceStore } from './workspace-store';
 
 const LANG_BY_EXT: Record<string, string> = {
@@ -13,10 +15,18 @@ const LANG_BY_EXT: Record<string, string> = {
 };
 const langFor = (path: string) => LANG_BY_EXT[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext';
 
-// Monaco's stock themes paint an opaque slab; these keep its syntax colours but let the panel surface show through.
-const CLEAR = { 'editor.background': '#00000000', 'editorGutter.background': '#00000000', 'minimap.background': '#00000000' };
-monaco.editor.defineTheme('orbyte-dark', { base: 'vs-dark', inherit: true, rules: [], colors: CLEAR });
-monaco.editor.defineTheme('orbyte-light', { base: 'vs', inherit: true, rules: [], colors: CLEAR });
+// Monaco keeps its syntax colours; the background is the opaque --surface-0 token (resolved, since Monaco needs hex).
+function defineThemes() {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--surface-0').trim();
+  const colors: Record<string, string> = bg ? { 'editor.background': bg, 'editorGutter.background': bg, 'minimap.background': bg } : {};
+  monaco.editor.defineTheme('orbyte-dark', { base: 'vs-dark', inherit: true, rules: [], colors });
+  monaco.editor.defineTheme('orbyte-light', { base: 'vs', inherit: true, rules: [], colors });
+}
+defineThemes();
+
+// Same mechanism the menu bar uses: the existing global shortcut handlers do the work.
+const pressKey = (key: string, shift: boolean) =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: shift ? key.toUpperCase() : key, ctrlKey: true, shiftKey: shift, bubbles: true }));
 
 const modelUri = (p: string) => `/${p}`;
 
@@ -26,7 +36,7 @@ function themeName() {
 
 export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const host = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<(p: string) => void>(() => {});
+  const closeRef = useRef<(p: string) => void | Promise<void>>(() => {});
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const path = useWs((s) => s.file?.path);
   const tabs = useWs((s) => s.tabs);
@@ -43,12 +53,15 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     const off = () => setTabMenu(null);
     window.addEventListener('click', off);
     window.addEventListener('blur', off);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && off();
+    window.addEventListener('keydown', esc);
     return () => {
+      window.removeEventListener('keydown', esc);
       window.removeEventListener('click', off);
       window.removeEventListener('blur', off);
     };
   }, [tabMenu]);
-  const copyText = (t: string) => void navigator.clipboard?.writeText(t).catch(() => undefined);
+  const copyText = (t: string) => void navigator.clipboard?.writeText(t).then(() => toast('Copied.')).catch(() => undefined);
   const absPath = (rel: string) => {
     const root = useWs.getState().info?.root ?? '';
     const sep = root.includes(String.fromCharCode(92)) ? String.fromCharCode(92) : '/';
@@ -56,9 +69,9 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   };
   /** Closes the given tabs; ones with unsaved edits are kept (nothing is discarded from a bulk close). */
   const closeMany = (paths: string[]) => paths.forEach((p) => closeTab(p));
-  const close = (p: string) => {
+  const close = async (p: string) => {
     const t = useWs.getState().tabs.find((x) => x.path === p);
-    if (t && t.draft !== t.content && !window.confirm(`${p.split('/').pop()} has unsaved changes. Close it and discard them?`)) return;
+    if (t && t.draft !== t.content && !(await confirmDialog(`${p.split('/').pop()} has unsaved changes. Close it and discard them?`, 'Discard and close'))) return;
     closeTab(p, true);
   };
 
@@ -84,7 +97,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     });
     ed.onDidChangeCursorPosition((e) => setCursor(e.position.lineNumber, e.position.column));
     editor.current = ed;
-    const themeObserver = new MutationObserver(() => monaco.editor.setTheme(themeName()));
+    const themeObserver = new MutationObserver(() => { defineThemes(); monaco.editor.setTheme(themeName()); });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => {
       themeObserver.disconnect();
@@ -154,7 +167,11 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
                 >
                   <Icon name="fileCode" />
                   <span className="editor-file">{name}</span>
-                  {isDirty && <span className="dirty" aria-label="Unsaved changes">●</span>}
+                  {isDirty && (
+                    <span className="dirty" aria-label="Unsaved changes">
+                      <Icon name="dot" />
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="tab-close"
@@ -164,15 +181,13 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
                       close(t.path);
                     }}
                   >
-                    ×
+                    <Icon name="x" />
                   </button>
                 </span>
               );
             })}
           </div>
-        ) : (
-          <span className="editor-file editor-file-empty">Open a file to start editing.</span>
-        )}
+        ) : null}
         {path && (
           <span className="toolbar-actions">
             <Button variant="ghost" label="Save" isDisabled={!dirty || busy} onClick={() => void save()} />
@@ -201,6 +216,26 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         </p>
       )}
       <div ref={host} className="editor-host" data-testid="editor-host" />
+      {!path && (
+        <div className="editor-empty">
+          <Icon name="logo" />
+          <p>Open a file to start editing.</p>
+          <ul>
+            <li>
+              <button type="button" onClick={() => pressKey('p', false)}>
+                <span>Quick open</span>
+                <kbd>Ctrl+P</kbd>
+              </button>
+            </li>
+            <li>
+              <button type="button" onClick={() => pressKey('p', true)}>
+                <span>Command palette</span>
+                <kbd>Ctrl+Shift+P</kbd>
+              </button>
+            </li>
+          </ul>
+        </div>
+      )}
       {tabMenu && (
         <ul className="ctx-menu" role="menu" aria-label="Tab actions" style={{ left: tabMenu.x, top: tabMenu.y }}>
           <li role="none"><button type="button" role="menuitem" onClick={() => close(tabMenu.path)}>Close</button></li>

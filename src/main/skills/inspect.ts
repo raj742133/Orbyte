@@ -132,6 +132,7 @@ function others(files: ArchiveFile[]): Inspection['others'] {
 /** `subdir` ('' for everything) limits which skills are offered. `repo` is the fallback name for a root-level skill. */
 export function inspectArchive(archive: Archive, repo: string, subdir = ''): Inspection {
   const warnings: string[] = [];
+  if (archive.skipped.length) warnings.push(`${archive.skipped.length} large file${archive.skipped.length === 1 ? '' : 's'} (over 2 MB) will not be installed: ${archive.skipped.slice(0, 3).join(', ')}${archive.skipped.length > 3 ? ', …' : ''}.`);
   if (archive.hasSubmodules) warnings.push('This repository uses git submodules. They are not downloaded and are not part of the install.');
   const within = (dir: string, p: string) => dir === '' || p.startsWith(`${dir}/`);
   const candidates: Candidate[] = [];

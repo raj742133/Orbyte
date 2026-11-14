@@ -1,0 +1,55 @@
+# Plan: Voice, Preview Browser, Multi-project (rationale and impact, CLAUDE.md rule 15)
+
+Status: PROPOSED, nothing implemented. Sources: three research reports (this session). Items marked (unverified) came
+from model background knowledge and must be checked before implementation. Canonical spec remains Orbyte_BUILD_BLUEPRINT.md;
+this note only records rationale and dependency/architecture impact.
+
+## Order and why
+1. **Multi-project core** first: it changes main-process architecture (singletons -> per-project context); voice and browser
+   then attach to a project instead of being retrofitted.
+2. **Preview browser** second: no new dependency, builds on the existing main-owned preview.
+3. **Voice** last: adds the only native dependency and a model download.
+
+## A. Multi-project (Warp-style)
+Warp (docs.warp.dev, verified): one tab per agent, vertical tabs with agent/branch/dir/status, attention indicator when an
+agent needs input, Agent Management Panel (running/waiting/finished), desktop notifications, git worktree per agent.
+Design:
+- App-level `ProjectRegistry` {id, rootPath, name, lastOpened}; chats stay in each project's sqlite file.
+- `ProjectContext` {workspace, TaskRunner, PtyManager, preview} in `Map<projectId, ctx>`; one window, many projects.
+- Every project-scoped IPC carries `projectId` (Zod); handler resolves the context; paths are checked against that root.
+- Global caps with a queue (start: 3 agent runs, 6 PTYs). Approvals keyed by {projectId, taskId, action}; never shared.
+- UI: project tabs/sidebar with status dots, running-agents panel, OS notifications built from structured fields (not model text).
+- Optional worktree per concurrent run on the same repo. A worktree is change isolation, not a sandbox (rule 8).
+Phases: (1) introduce `ProjectContext` with one instance, behaviour unchanged, all tests green; (2) registry + projectId in
+schemas, default to the single project; (3) per-project runner/PTY + queue; (4) tabs, agents panel, notifications;
+(5) worktrees, split panes, saved layouts; (6) session restore (design independently, Warp's restore docs not verified).
+Dependencies: none. Risks: leaked module-level singletons (grep + two-context tests), approval leakage (regression test),
+Windows worktree file locks (retry, ask before removal).
+
+## B. Preview browser (Chrome-like) + agent-drivable
+- Main owns one `WebContentsView` per tab on a dedicated partition; sandbox, contextIsolation, no preload.
+  Tab strip, URL bar, back/forward/reload, device presets, screenshot in React; bounds sent over Zod IPC.
+- DevTools via `setDevToolsWebContents` into a sibling view; emulation via `enableDeviceEmulation`/CDP; shots via `capturePage` (unverified API details).
+- Agent: main-process tool set over `webContents.debugger` (navigate, click, type, AX-tree read, screenshot, console/network),
+  Zod-validated, output wrapped as untrusted. No TCP debug port.
+- Guards: allow only localhost/127.0.0.1/[::1] in will-navigate/redirect and webRequest; deny popups, permissions, downloads;
+  IPC only from the shell frame; caps on tabs, logs, screenshot size.
+- Optional later: external headless Chrome via `playwright-core` over a pipe (system Chrome, no browser download).
+- Rejected: Lightpanda (AGPL, no native Windows), Obscura (young, no Windows build verified), puppeteer, chrome-remote-interface.
+Dependencies: none required. Risk: view z-order/bounds sync with the React layout; prompt injection from page text.
+
+## C. Voice transcription
+- Capture: getUserMedia (echo/noise/AGC) -> AudioWorklet 16 kHz mono -> main over MessagePort. Mic permission allowed for audio only.
+- Recognition: `sherpa-onnx-node` (Apache-2.0, win-x64 prebuilt; native addon, asarUnpack) in a utilityProcess, Silero VAD,
+  streaming Zipformer; partials show grey in the composer, finals get timestamps. Never auto-send.
+- Saved: MediaRecorder opus/webm chunks + `transcript.json` + `.vtt`; metadata in node:sqlite (model, duration, consent_at).
+- Optional: offline re-pass with Whisper (sherpa-onnx offline or whisper.cpp); cloud ASR opt-in, off by default, labelled.
+- Gaps and fixes: consent dialog + persistent recording indicator; retention setting + per-session/all delete; models pinned
+  by URL+SHA-256+size, downloaded only after approval (rule 14); device unplug/denied states; bounded buffers, periodic partial
+  flush; int8, 1-2 threads, unload when idle (R24). Web Speech API does not work in Electron.
+- Must verify first: sherpa-onnx-node loads under Electron 45's ABI; real-time factor and RAM on the i5/7.7 GB target.
+Dependencies: `sherpa-onnx-node` (+ `sherpa-onnx-win-x64`), models downloaded not bundled.
+
+## Approval needed
+1. Go with this order (A -> B -> C)?  2. OK to add `sherpa-onnx-node` once the load check passes?
+3. OK to download models (size shown first) when you enable voice?

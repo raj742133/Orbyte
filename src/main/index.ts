@@ -1,6 +1,8 @@
 // Orbyte main process: lifecycle, protocol, window, IPC wiring.
-import { join, resolve } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, safeStorage, session, shell } from 'electron';
+import { basename, join, resolve } from 'node:path';
+import { AppError } from './errors';
+import { MAX_PROJECTS } from '../shared/schemas/projects';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell } from 'electron';
 import { CHANNELS } from '../shared/ipc/channels';
 import type { Settings } from '../shared/schemas/app';
 import { createRouter, originOf, type Handlers } from './ipc/router';
@@ -13,15 +15,18 @@ import { providerHandlers } from './providers/handlers';
 import { createRecorder } from './agent/recorder';
 import { createApprovalBroker } from './agent/runtime';
 import { agentHandlers } from './agent/handlers';
-import { createPreview, previewHandlers } from './preview';
-import { createProof, proofHandlers } from './proof';
+import { previewHandlers } from './preview';
+import { proofHandlers } from './proof';
+import { createProjectContext } from './project-context';
+import { createLimiter } from './limiter';
+import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
 import { createSkills, skillsHandlers } from './skills/installer';
-import { createTaskRunner, taskRunHandlers, type TaskRunner } from './agent/tasks';
+import { taskRunHandlers } from './agent/tasks';
 import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
-import { createTerminalManager, terminalHandlers, type TerminalManager } from './pty';
-import { createWorkspaceSession, workspaceHandlers } from './workspace-session';
-import { allowedOrigins, APP_ORIGIN, createWindowOptions, devCsp, hardenSession, hardenWebContents, loopbackOrigin } from './window';
+import { terminalHandlers } from './pty';
+import { workspaceHandlers } from './workspace-session';
+import { allowedOrigins, APP_ORIGIN, createWindowOptions, devCsp, hardenSession, hardenWebContents, loopbackOrigin, windowColors } from './window';
 
 const isDevBuild = import.meta.env.DEV;
 const devServerUrl = isDevBuild ? process.env['ELECTRON_RENDERER_URL'] : undefined; // loopback only: see loopbackOrigin
@@ -35,18 +40,38 @@ if (userDataOverride) app.setPath('userData', resolve(userDataOverride));
 
 let mainWindow: BrowserWindow | null = null;
 let startupMs: number | null = null;
-let terminals: TerminalManager | null = null;
-let runner: TaskRunner | null = null;
-let preview: ReturnType<typeof createPreview> | null = null;
-let proof: ReturnType<typeof createProof> | null = null;
+const projects = createProjectRegistry();
+/** App-wide caps across projects (docs/PLAN_VOICE_BROWSER_PROJECTS.md): agent runs queue, terminals are refused. */
+const agentSlots = createLimiter(3);
+const MAX_TOTAL_TERMINALS = 6;
+let nextTerminalId = 1;
+const WORKSPACE_KEYS = ['workspace:open', 'workspace:current', 'workspace:list', 'workspace:read', 'workspace:write', 'workspace:mkdir', 'workspace:rename', 'workspace:delete', 'workspace:reveal', 'workspace:files', 'workspace:search', 'git:status', 'git:diff', 'git:stage', 'git:unstage', 'git:commit'] as const;
+let skillContext: ((prompt: string) => Promise<{ lines: string[]; names: string[] }>) | null = null;
 
 function applyTheme(theme: Settings['theme']): void {
   nativeTheme.themeSource = theme;
+  const win = mainWindow;
+  if (win && !win.isDestroyed() && process.platform === 'win32') {
+    const c = windowColors(nativeTheme.shouldUseDarkColors);
+    win.setBackgroundColor(c.background);
+    win.setTitleBarOverlay({ color: '#00000000', symbolColor: c.symbol, height: 42 });
+  }
 }
 
 function createMainWindow(): BrowserWindow {
   // Hardening is applied app-wide in 'web-contents-created'.
-  const win = new BrowserWindow(createWindowOptions(join(__dirname, '../preload/index.cjs')));
+  const win = new BrowserWindow(createWindowOptions(join(__dirname, '../preload/index.cjs'), nativeTheme.shouldUseDarkColors));
+  // The native menu is hidden, so bind zoom ourselves: Ctrl+= / Ctrl++ in, Ctrl+- out, Ctrl+0 reset.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+    const wc = win.webContents;
+    const k = input.key;
+    if (k === '=' || k === '+') wc.setZoomLevel(Math.min(wc.getZoomLevel() + 0.5, 5));
+    else if (k === '-' || k === '_') wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3));
+    else if (k === '0') wc.setZoomLevel(0);
+    else return;
+    event.preventDefault();
+  });
   win.once('ready-to-show', () => {
     startupMs = Math.round(process.uptime() * 1000);
     log('info', `startup: window ready in ${startupMs} ms`);
@@ -54,7 +79,7 @@ function createMainWindow(): BrowserWindow {
   });
   win.on('closed', () => {
     mainWindow = null;
-    void terminals?.killAll();
+    for (const c of projects.list()) void c.terminals.killAll();
   });
   void win.loadURL(loopbackOrigin(devServerUrl) ? devServerUrl! : `${APP_ORIGIN}/index.html`);
   return win;
@@ -95,12 +120,6 @@ function start(store: OpenResult): void {
   void secrets.registerAll().catch((err: unknown) => log('warn', `secret registration failed: ${String(err)}`));
   // The renderer gets the reason without local paths; the full text stays in the main log.
   const publicReason = store.safeModeReason && redactor.redact(store.safeModeReason).replaceAll(app.getPath('userData'), '<userData>');
-  const workspace = createWorkspaceSession(
-    (m) => log('warn', m),
-    (abs) => shell.trashItem(abs),
-    () => mainWindow?.webContents.send('workspace:changed', { at: Date.now() }),
-    (abs) => shell.showItemInFolder(abs),
-  );
   // Dev/E2E only: open this folder instead of showing the picker. Ignored in packaged builds.
   const e2eWorkspace = app.isPackaged ? undefined : process.env['ORBYTE_E2E_WORKSPACE'];
   const pickFolder = async (): Promise<string | null> => {
@@ -110,41 +129,61 @@ function start(store: OpenResult): void {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   };
 
-  terminals = createTerminalManager({
+  const makeProject = (id: string) => createProjectContext({
+    id,
     redactor,
-    cwd: () => workspace.root(),
-    sink: {
-      data: (e) => mainWindow?.webContents.send('terminal:data', e),
-      exit: (e) => mainWindow?.webContents.send('terminal:exit', e),
+    workspace: [
+      (m) => log('warn', m),
+      (abs) => shell.trashItem(abs),
+      () => mainWindow?.webContents.send('workspace:changed', { at: Date.now(), projectId: id }),
+      (abs) => shell.showItemInFolder(abs),
+    ],
+    terminals: {
+      nextId: () => nextTerminalId++,
+      canCreate: () => projects.list().reduce((n, c) => n + c.terminals.count, 0) < MAX_TOTAL_TERMINALS,
+      sink: {
+        data: (e) => mainWindow?.webContents.send('terminal:data', e),
+        exit: (e) => mainWindow?.webContents.send('terminal:exit', e),
+      },
+    },
+    runner: {
+      limiter: agentSlots,
+      recorder,
+      broker: approvals,
+      provider: (id) => providers.get(id),
+      clientFor: (p, ctx) => modelClientFor(p, { reveal: (id) => secrets.reveal(id), ...ctx }),
+      confirmWorkspace: async (root) => {
+        if (!mainWindow) return false;
+        if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
+        const r = await dialog.showMessageBox(mainWindow, {
+          type: 'question',
+          buttons: ['Run agent here', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+          message: 'Run an agent in this folder?',
+          detail: `${root}
+
+The agent may read files here and propose changes. Each change still needs your approval; commands, network and publishing are never covered by it.`,
+        });
+        return r.response === 0;
+      },
+      onProgress: (e) => mainWindow?.webContents.send('tasks:progress', e),
+      onUsage: (u) => mainWindow?.webContents.send('tasks:usage', u),
+      onTaskEnd: (e) => {
+        mainWindow?.webContents.send('projects:changed', { at: Date.now() });
+        // Only when the user is elsewhere; text is built from fixed strings, never from model output.
+        if (!mainWindow || mainWindow.isFocused() || !Notification.isSupported()) return;
+        if (e.status !== 'completed' && e.status !== 'failed') return;
+        new Notification({ title: 'Orbyte', body: e.status === 'completed' ? 'An agent run finished.' : 'An agent run failed.' }).show();
+      },
+      skillContext: async (prompt) => (skillContext ? skillContext(prompt) : { lines: [], names: [] }),
     },
   });
-  runner = createTaskRunner({
-    recorder,
-    broker: approvals,
-    provider: (id) => providers.get(id),
-    workspace: () => workspace.workspace(),
-    clientFor: (p, ctx) => modelClientFor(p, { reveal: (id) => secrets.reveal(id), ...ctx }),
-    confirmWorkspace: async (root) => {
-      if (!mainWindow) return false;
-      if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
-      const r = await dialog.showMessageBox(mainWindow, {
-        type: 'question',
-        buttons: ['Run agent here', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-        message: 'Run an agent in this folder?',
-        detail: `${root}\n\nThe agent may read files here and propose changes. Each change still needs your approval; commands, network and publishing are never covered by it.`,
-      });
-      return r.response === 0;
-    },
-    onProgress: (e) => mainWindow?.webContents.send('tasks:progress', e),
-    onUsage: (u) => mainWindow?.webContents.send('tasks:usage', u),
-  });
-  const previewMgr = createPreview({ workspace: () => workspace.workspace(), redact: (s) => redactor.redact(s) });
-  preview = previewMgr;
-  const proofMgr = createProof({ workspace: () => workspace.workspace(), redact: (s) => redactor.redact(s) });
-  proof = proofMgr;
+  const project = makeProject(DEFAULT_PROJECT_ID);
+  const { workspace } = project;
+  projects.add(project);
+  let nextProject = 1;
   const SKILL_VERB = { install: 'Install', update: 'Update', enable: 'Enable', rollback: 'Roll back', uninstall: 'Uninstall' } as const;
   const skills = createSkills({
     workspaceRoot: () => workspace.workspace()?.root ?? null,
@@ -164,7 +203,29 @@ function start(store: OpenResult): void {
       return r.response === 0;
     },
   });
+  skillContext = skills.context;
   const handlers: Handlers = {
+    'projects:list': () =>
+      projects.list().map((c) => ({
+        id: c.id,
+        name: c.workspace.root() ? basename(c.workspace.root()!) : null,
+        agents: c.runner.count,
+        terminals: c.terminals.count,
+        previewActive: c.preview.active,
+      })),
+    'projects:open': () => {
+      if (projects.list().length >= MAX_PROJECTS) throw new AppError('BUSY', `At most ${MAX_PROJECTS} projects can be open. Close one first.`);
+      const c = makeProject(`p${nextProject++}`);
+      projects.add(c);
+      mainWindow?.webContents.send('projects:changed', { at: Date.now() });
+      return { id: c.id, name: null, agents: 0, terminals: 0, previewActive: false };
+    },
+    'projects:close': async ({ id }) => {
+      if (id === DEFAULT_PROJECT_ID) throw new AppError('VALIDATION', 'The first project cannot be closed');
+      const closed = await projects.remove(id);
+      mainWindow?.webContents.send('projects:changed', { at: Date.now() });
+      return { closed };
+    },
     'app:getInfo': () => ({
       version: app.getVersion(),
       platform: process.platform,
@@ -185,12 +246,12 @@ function start(store: OpenResult): void {
     'secrets:delete': ({ id }) => secrets.remove(id),
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
-    ...taskRunHandlers(runner),
-    ...previewHandlers(previewMgr),
-    ...proofHandlers(proofMgr),
+    ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),
+    ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status'], (c) => previewHandlers(c.preview)),
+    ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),
-    ...workspaceHandlers(workspace, pickFolder),
-    ...terminalHandlers(terminals),
+    ...scopedHandlers(projects, WORKSPACE_KEYS, (c) => workspaceHandlers(c.workspace, pickFolder)),
+    ...scopedHandlers(projects, ['terminal:create', 'terminal:write', 'terminal:resize', 'terminal:kill'], (c) => terminalHandlers(c.terminals)),
   };
   const dispatch = createRouter({ handlers, allowedOrigins: ALLOWED, isSafeMode: () => store.safeMode });
   for (const channel of CHANNELS) {
@@ -217,7 +278,7 @@ if (!app.requestSingleInstanceLock()) {
 
   // The preview hardens its own contents (its own origin only); the app-wide allow-list would block them.
   app.on('web-contents-created', (_e, contents) => {
-    if (!preview?.creating) hardenWebContents(contents, ALLOWED);
+    if (!projects.list().some((c) => c.preview.creating)) hardenWebContents(contents, ALLOWED);
   });
 
   app.whenReady().then(() => {
@@ -251,9 +312,9 @@ if (!app.requestSingleInstanceLock()) {
   // Kill every shell and agent CLI tree before exit (R6); quit waits for the sweep once.
   let cleaned = false;
   app.on('before-quit', (e) => {
-    if (cleaned || (!terminals?.count && !runner?.count && !preview?.active && !proof?.active)) return;
+    if (cleaned || !projects.busy) return;
     e.preventDefault();
-    void Promise.all([terminals?.killAll(), runner?.cancelAll(), preview?.shutdown(), proof?.shutdown()]).finally(() => {
+    void projects.shutdown().finally(() => {
       cleaned = true;
       app.quit();
     });

@@ -51,6 +51,10 @@ export interface TerminalManagerOptions {
   spawn?: SpawnPty;
   shell?: string;
   killTree?: (pid: number, snapshot: readonly number[]) => Promise<number[]>;
+  /** Terminal ids must be unique across projects because data events carry only the id. Defaults to a per-manager counter. */
+  nextId?: () => number;
+  /** App-wide cap across projects. Returning false refuses a new terminal (interactive shells are not queued). */
+  canCreate?: () => boolean;
 }
 
 export interface TerminalManager {
@@ -93,7 +97,39 @@ export function createTerminalManager(o: TerminalManagerOptions): TerminalManage
   const shell = o.shell ?? POWERSHELL;
   const kill = o.killTree ?? realKillTree;
   const sessions = new Map<number, Session>();
-  let nextId = 1;
+  let counter = 1;
+  const nextId = o.nextId ?? (() => counter++);
+  const killing = new Map<number, Promise<TerminalKillResult>>();
+  let killChain: Promise<void> = Promise.resolve();
+
+  async function killOne(id: number): Promise<TerminalKillResult> {
+    const s = sessions.get(id);
+    if (!s) return { killed: false, survivors: 0 };
+    // Snapshot first: once the shell dies its children re-parent and drop out of the tree.
+    const pid = s.pty.pid;
+    const snapshot = descendants(pid, await processTable().catch(() => new Map<number, number>()));
+    // node-pty's own kill lists and ends the console's processes; let it finish before the forced sweep.
+    const exited = new Promise<void>((r) => {
+      if (s.exited) return r();
+      const d = s.pty.onExit(() => (d.dispose(), r()));
+      setTimeout(r, KILL_GRACE_MS);
+    });
+    try {
+      s.pty.kill();
+    } catch {
+      /* already gone */
+    }
+    await exited;
+    // node-pty can fail to report an exit after a forced kill (AttachConsole race); tell the renderer once.
+    if (!s.exited) {
+      s.exited = true;
+      o.sink.exit({ id, exitCode: null });
+    }
+    const survivors = await kill(pid, snapshot);
+    flush(id, s, 'all');
+    sessions.delete(id);
+    return { killed: true, survivors: survivors.length };
+  }
 
   const get = (id: number) => {
     const s = sessions.get(id);
@@ -129,13 +165,14 @@ export function createTerminalManager(o: TerminalManagerOptions): TerminalManage
       const cwd = o.cwd();
       if (!cwd) throw new AppError('NO_WORKSPACE', 'Open a folder before starting a terminal');
       if (sessions.size >= MAX_TERMINALS) throw new AppError('BUSY', `At most ${MAX_TERMINALS} terminals`);
+      if (o.canCreate && !o.canCreate()) throw new AppError('BUSY', 'Too many terminals are open across projects. Close one first.');
       let pty: IPty;
       try {
         pty = spawn(shell, ['-NoLogo'], { cols, rows, cwd, env: terminalEnv() });
       } catch {
         throw new AppError('INTERNAL', 'The terminal could not be started');
       }
-      const id = nextId++;
+      const id = nextId();
       const s: Session = { pty, buf: '', timer: null, holding: false, exited: false };
       sessions.set(id, s);
       pty.onData((chunk) => {
@@ -163,28 +200,16 @@ export function createTerminalManager(o: TerminalManagerOptions): TerminalManage
       const s = get(id);
       if (!s.exited) s.pty.resize(cols, rows);
     },
-    async kill(id) {
-      const s = sessions.get(id);
-      if (!s) return { killed: false, survivors: 0 };
-      // Snapshot first: once the shell dies its children re-parent and drop out of the tree.
-      const pid = s.pty.pid;
-      const snapshot = descendants(pid, await processTable().catch(() => new Map<number, number>()));
-      // node-pty's own kill lists and ends the console's processes; let it finish before the forced sweep.
-      const exited = new Promise<void>((r) => {
-        if (s.exited) return r();
-        const d = s.pty.onExit(() => (d.dispose(), r()));
-        setTimeout(r, KILL_GRACE_MS);
-      });
-      try {
-        s.pty.kill();
-      } catch {
-        /* already gone */
-      }
-      await exited;
-      const survivors = await kill(pid, snapshot);
-      flush(id, s, 'all');
-      sessions.delete(id);
-      return { killed: true, survivors: survivors.length };
+    kill(id: number): Promise<TerminalKillResult> {
+      // A tab close and the pane's unmount both ask; share one kill, and run kills one at a time because
+      // node-pty's Windows AttachConsole is process-wide and concurrent kills leave a session unreported.
+      const running = killing.get(id);
+      if (running) return running;
+      const p = killChain.then(() => killOne(id));
+      killChain = p.then(() => undefined, () => undefined);
+      killing.set(id, p);
+      void p.finally(() => killing.delete(id));
+      return p;
     },
     async killAll() {
       await Promise.all([...sessions.keys()].map((id) => this.kill(id)));

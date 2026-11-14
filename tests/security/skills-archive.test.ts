@@ -81,7 +81,9 @@ describe('readTarGz', () => {
   });
 
   it('enforces per-file size and file count caps', () => {
-    expect(code(() => read([{ name: 'repo/big', data: Buffer.alloc(2000) }], { ...DEFAULT_LIMITS, maxFileBytes: 1000 }))).toBe('TOO_LARGE');
+    const big = read([{ name: 'repo/big', data: Buffer.alloc(2000) }, { name: 'repo/SKILL.md', data: 'x' }], { ...DEFAULT_LIMITS, maxFileBytes: 1000 });
+    expect(big.skipped).toEqual(['big']);
+    expect(big.files.map((f) => f.path)).toEqual(['SKILL.md']);
     const many = Array.from({ length: 6 }, (_, i) => ({ name: `repo/f${i}`, data: 'x' }));
     expect(code(() => read(many, { ...DEFAULT_LIMITS, maxEntries: 5 }))).toBe('TOO_LARGE');
   });

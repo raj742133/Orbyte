@@ -1,7 +1,10 @@
+import { confirmDialog } from './ConfirmDialog';
+import { useApi } from './project-api';
+import { toast } from './Toast';
 import { Button } from '@astryxdesign/core/Button';
 import { useEffect, useState } from 'react';
 import type { DirEntry, GitStatus } from '../../shared/schemas/workspace';
-import { Icon } from './icons';
+import { Icon, fileIconFor } from './icons';
 import { ScmPanel } from './ScmPanel';
 import type { WorkspaceStore } from './workspace-store';
 
@@ -87,7 +90,7 @@ function Tree({ useWs, dir, depth, ops }: { useWs: WorkspaceStore; dir: string; 
                 {isDir && <Icon name={expanded[e.path] ? 'chevronDown' : 'chevronRight'} />}
               </span>
               <span className={`tree-icon${isDir ? ' is-dir' : ''}`} aria-hidden="true">
-                <Icon name={isDir ? 'folder' : 'file'} />
+                <Icon name={isDir ? (expanded[e.path] ? 'folderOpen' : 'folder') : fileIconFor(e.name)} />
               </span>
               <span className="tree-name">{e.name}</span>
               {b && (
@@ -120,6 +123,7 @@ function Tree({ useWs, dir, depth, ops }: { useWs: WorkspaceStore; dir: string; 
 }
 
 export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
+  const api = useApi();
   const info = useWs((s) => s.info);
   const git = useWs((s) => s.git);
   const openFolder = useWs((s) => s.openFolder);
@@ -134,7 +138,10 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
     const close = () => setMenu(null);
     window.addEventListener('click', close);
     window.addEventListener('blur', close);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', esc);
     return () => {
+      window.removeEventListener('keydown', esc);
       window.removeEventListener('click', close);
       window.removeEventListener('blur', close);
     };
@@ -157,12 +164,12 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
       setCreateError(useWs.getState().error);
     }
   };
-  const remove = (entry: DirEntry) => {
+  const remove = async (entry: DirEntry) => {
     const dirty = useWs.getState().tabs.filter((t) => (t.path === entry.path || t.path.startsWith(`${entry.path}/`)) && t.draft !== t.content).length;
     const warn = dirty ? `\n\n${dirty} open file(s) have unsaved changes that will be lost.` : '';
-    if (window.confirm(`Move "${entry.name}" to the Recycle Bin?${warn}`)) void useWs.getState().deleteEntry(entry.path);
+    if (await confirmDialog(`Move "${entry.name}" to the Recycle Bin?${warn}`, 'Move to Recycle Bin')) void useWs.getState().deleteEntry(entry.path);
   };
-  const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => undefined);
+  const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => toast('Copied.')).catch(() => undefined);
   const absolute = (rel: string) => {
     const root = info?.root ?? '';
     const sep = root.includes('\\') ? '\\' : '/';
@@ -170,7 +177,7 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
   };
   const duplicate = async (entry: DirEntry) => {
     const st = useWs.getState();
-    const r = await window.orbyte.workspace.read({ path: entry.path });
+    const r = await api.workspace.read({ path: entry.path });
     if (!r.ok) return;
     const dir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : '';
     const dot = entry.name.lastIndexOf('.');
@@ -275,7 +282,7 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
           {menu.entry.kind === 'file' && (
             <li role="none"><button type="button" role="menuitem" onClick={() => void duplicate(menu.entry)}>Duplicate</button></li>
           )}
-          <li role="none"><button type="button" role="menuitem" onClick={() => void window.orbyte.workspace.reveal({ path: menu.entry.path })}>Reveal in File Explorer</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => void api.workspace.reveal({ path: menu.entry.path })}>Reveal in File Explorer</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => copy(absolute(menu.entry.path))}>Copy path</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => copy(menu.entry.path)}>Copy relative path</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => remove(menu.entry)}>Delete</button></li>

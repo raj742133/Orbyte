@@ -7,9 +7,10 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
 import type { Provider } from '../../shared/schemas/providers';
+import type { SkillList } from '../../shared/schemas/skills';
 import { Icon, type IconName } from './icons';
 
-type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events'>>;
+type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills'>>;
 type Pending = { taskId: string; patch: PatchArtifact };
 type Detail = { taskId: string; events: AgentEvent[]; artifacts: PatchArtifact[] };
 export type AssistantContext = { file?: string | null; project?: string | null; onApplied?: (path: string) => void };
@@ -54,12 +55,22 @@ const MODELS: [string, string][] = [
   ['claude-opus-4-6-thinking', 'Claude Opus 4.6 (Thinking)'],
   ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
 ];
-/** Claude CLI aliases; the CLI resolves them to the current model and rejects unknown ones itself. */
+/** Explicit Claude model IDs. Aliases (haiku/sonnet/opus) are resolved by the CLI and were observed serving a different model (2026-11: `haiku` ran claude-sonnet-5), so the dropdown pins IDs. The CLI still rejects any ID it does not support. */
 const CLAUDE_MODELS: [string, string][] = [
-  ['haiku', 'Claude Haiku, fastest'],
-  ['sonnet', 'Claude Sonnet'],
-  ['opus', 'Claude Opus'],
+  ['claude-haiku-4-5-20251001', 'Claude Haiku 4.5, fastest'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+  ['claude-sonnet-5', 'Claude Sonnet 5'],
+  ['claude-opus-5', 'Claude Opus 5'],
+  ['claude-opus-5-5', 'Claude Opus 5.5'],
+  ['claude-fable-5-2', 'Claude Fable 5.2'],
 ];
+/** Raw event names from the CLI stream (user_input, agent_response) mean nothing to a user; show only readable steps. */
+const visibleSteps = (xs: string[] | undefined) => (xs ?? []).filter((t) => !/^[a-z]+(_[a-z]+)+$/.test(t.trim()));
+/** "Antigravity CLI (login) ok in 28.4s" is a log line; the user only needs the duration. */
+const took = (summary: string) => {
+  const m = /(\w+) in ([\d.]+)s$/.exec(summary);
+  return m ? (m[1] === 'ok' ? `Took ${m[2]}s` : `${m[1]} after ${m[2]}s`) : summary;
+};
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 /** Adds an Antigravity CLI provider. Only the mode and model are chosen here; the command is always `agy`. */
@@ -155,6 +166,11 @@ function CodeBlock({ diff, label }: { diff: string; label: string }) {
   }
   if (rows.length && rows[rows.length - 1]!.text === '') rows.pop();
   return (
+    <>
+    <div className="code-head">
+      <span>diff</span>
+      <CopyButton text={diff} />
+    </div>
     <pre className="code" aria-label={label} tabIndex={0}>
       {rows.map((r, i) => (
         <span key={i} className="code-line" data-kind={r.kind}>
@@ -165,6 +181,7 @@ function CodeBlock({ diff, label }: { diff: string; label: string }) {
         </span>
       ))}
     </pre>
+    </>
   );
 }
 
@@ -209,6 +226,9 @@ function CopyButton({ text }: { text: string }) {
 }
 
 function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject') => void }) {
+  const lines = patch.diff.split(String.fromCharCode(10));
+  const adds = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
+  const dels = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
   return (
     <div className="msg-card" data-state={patch.state}>
       <div className="msg-card-head">
@@ -216,20 +236,20 @@ function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; p
         <span className="msg-card-path" title={patch.path}>
           {patch.path}
         </span>
+        <span className="diff-count" aria-label={`${adds} added, ${dels} removed`}>
+          <span className="add">+{adds}</span> <span className="del">−{dels}</span>
+        </span>
         <span className="chip" data-state={patch.state}>
           {pending ? (patch.baseHash ? 'Edit' : 'New file') : PATCH_STATE[patch.state]}
         </span>
       </div>
       <CodeBlock diff={patch.diff} label={`Proposed change to ${patch.path}`} />
-      <div className="msg-card-actions">
-        {pending && (
-          <>
-            <Button variant="secondary" label="Approve and write" icon={<Icon name="check" />} isDisabled={busy} onClick={() => onDecide('approve')} tooltip="Writes this file only if it has not changed since the patch was prepared. Runs nothing." />
-            <Button variant="ghost" label="Reject" icon={<Icon name="x" />} isDisabled={busy} onClick={() => onDecide('reject')} />
-          </>
-        )}
-        <CopyButton text={patch.diff} />
-      </div>
+      {pending && (
+        <div className="msg-card-actions">
+          <Button variant="secondary" label="Approve and write" icon={<Icon name="check" />} isDisabled={busy} onClick={() => onDecide('approve')} tooltip="Writes this file only if it has not changed since the patch was prepared. Runs nothing." />
+          <Button variant="ghost" label="Reject" icon={<Icon name="x" />} isDisabled={busy} onClick={() => onDecide('reject')} />
+        </div>
+      )}
     </div>
   );
 }
@@ -304,6 +324,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasFolder = Boolean(context.project);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providerId, setProviderId] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -311,6 +332,20 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [runEffort, setRunEffort] = useState('');
   const [autonomous, setAutonomous] = useState(false);
   const [undoNote, setUndoNote] = useState<string | null>(null);
+  const [skillList, setSkillList] = useState<SkillList | null>(null);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const loadSkills = useCallback(() => {
+    void api.skills?.list().then((r) => {
+      if (r.ok) setSkillList(r.data);
+    }).catch(() => undefined);
+  }, [api]);
+  useEffect(() => {
+    loadSkills();
+  }, [loadSkills]);
+  const toggleSkill = async (sc: 'machine' | 'project', name: string, enabled: boolean) => {
+    const r = await api.skills?.setEnabled({ scope: sc, name, enabled });
+    if (r?.ok) setSkillList(r.data);
+  };
   const [connecting, setConnecting] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
   const [histQuery, setHistQuery] = useState('');
@@ -392,6 +427,11 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const active = tasks?.find((t) => OPEN.includes(t.status)) ?? null;
   const openTask = tasks?.find((t) => t.id === open) ?? null;
   const selected = providers.find((p) => p.id === providerId) ?? null;
+  // A model picked for another provider (e.g. a Claude ID left over after switching to Antigravity) must not be sent.
+  const modelList = selected?.kind === 'claude-code' ? CLAUDE_MODELS : MODELS;
+  const model = modelList.some(([v]) => v === runModel) ? runModel : '';
+  // Antigravity's Gemini/GPT-OSS slugs already carry the effort (-low/-medium/-high); --effort would conflict.
+  const effortFixed = selected?.kind !== 'claude-code' && /-(low|medium|high)$/.test(model);
 
   // Reload the open chat when it is first opened and on every poll while it is still running.
   const openStatus = openTask?.status;
@@ -413,7 +453,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   const runTask = async () => {
     setBusy(true);
-    const r = await api.tasks.run({ providerId, prompt, ...(open && openTask ? { taskId: open } : {}), ...(runModel ? { model: runModel } : {}), ...(runEffort ? { effort: runEffort as (typeof EFFORTS)[number] } : {}), ...(autonomous ? { autonomous: true } : {}) });
+    const r = await api.tasks.run({ providerId, prompt, ...(open && openTask ? { taskId: open } : {}), ...(model ? { model } : {}), ...(runEffort && !effortFixed ? { effort: runEffort as (typeof EFFORTS)[number] } : {}), ...(autonomous ? { autonomous: true } : {}) });
     setBusy(false);
     setUndoNote(null);
     setError(r.ok ? null : r.message);
@@ -512,12 +552,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const providerSelect = (id: string) =>
     providers.length > 0 && (
       <label className="pill-select">
-        <span className="sr-only">Provider</span>
+        <span className="visually-hidden">Provider</span>
         <Icon name="bot" />
         <select id={id} value={providerId} onChange={(e) => setProviderId(e.target.value)}>
           {providers.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.label}
+              {p.label.replace(/\s*\(signed in\)/i, '')}
             </option>
           ))}
         </select>
@@ -716,14 +756,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                   })}
                   {failures.map((e) => (
                     <p key={e.id} className="msg-text error">
-                      {e.summary}
+                      {took(e.summary)}
                     </p>
                   ))}
-                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p>Working with {selected?.label ?? "the assistant"}… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{(steps[openTask.id] ?? []).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{(steps[openTask.id] ?? []).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
+                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p>Working with {selected?.label ?? "the assistant"}… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{visibleSteps(steps[openTask.id]).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{visibleSteps(steps[openTask.id]).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
                   {openTask.status === 'completed' && replies.length === 0 && chat.artifacts.length === 0 && failures.length === 0 && <p className="muted">The assistant finished without a reply or a change.</p>}
                   {runs.map((e) => (
                     <p key={e.id} className="muted small">
-                      {e.summary}
+                      {took(e.summary)}
                     </p>
                   ))}
                 </div>
@@ -732,15 +772,24 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           )}
         </div>
 
+        {!hasFolder && (
+          <p className="composer-notice" role="status">
+            No folder is open, so the agent has nothing to work on. Use File &gt; Open Folder first.
+          </p>
+        )}
         <form
           className="composer"
           aria-label={open ? 'Follow-up' : 'New task'}
           onSubmit={(e) => {
             e.preventDefault();
+            if (!hasFolder) {
+              setError('Open a folder first (File > Open Folder). The agent works inside a folder, so Send does nothing without one.');
+              return;
+            }
             if (!active && prompt.trim() && providerId) void runTask();
           }}
         >
-          <label className="sr-only" htmlFor="asst-prompt">
+          <label className="visually-hidden" htmlFor="asst-prompt">
             Task
           </label>
           <textarea
@@ -763,34 +812,68 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             {isLoginCli(selected) && (
               <>
                 <label className="pill-select" title="Model for this run">
-                <select aria-label="Model" value={runModel} onChange={(e) => setRunModel(e.target.value)}>
-                  <option value="">Model: default</option>
-                  {(selected?.kind === 'claude-code' ? CLAUDE_MODELS : MODELS).map(([v, l]) => (
+                <select aria-label="Model" value={model} onChange={(e) => setRunModel(e.target.value)}>
+                  <option value="">Default model</option>
+                  {modelList.map(([v, l]) => (
                     <option key={v} value={v}>{l}</option>
                   ))}
                 </select>
                 <Icon name="chevronDown" />
                 </label>
+                {!effortFixed && (
                 <label className="pill-select" title="Reasoning effort for this run">
                 <select aria-label="Effort" value={runEffort} onChange={(e) => setRunEffort(e.target.value)}>
-                  <option value="">Effort: default</option>
+                  <option value="">Default effort</option>
                   {EFFORTS.map((v) => (
                     <option key={v} value={v}>{v}</option>
                   ))}
                 </select>
                 <Icon name="chevronDown" />
                 </label>
+                )}
               </>
             )}
             <label className="pill-select" title="Approval-first asks before every change. Autonomous applies safe file changes by itself within limits; sensitive files, commands and network always ask.">
               <select aria-label="Mode" value={autonomous ? 'auto' : 'ask'} onChange={(e) => setAutonomous(e.target.value === 'auto')}>
-                <option value="ask">Approval-first</option>
+                <option value="ask">Ask first</option>
                 <option value="auto">Autonomous</option>
               </select>
               <Icon name="chevronDown" />
             </label>
             {showSignIn && (
               <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={() => requestSignIn(selected?.kind === 'claude-code' ? 'claude auth login' : 'agy')} tooltip={selected?.kind === 'claude-code' ? 'Opens the Terminal and runs claude auth login, which signs you in through your browser' : 'Opens the Terminal and runs agy, which signs you in through your browser'} />
+            )}
+            <span className="skills-anchor">
+              <button type="button" className="pill-select skills-chip" aria-haspopup="dialog" aria-expanded={skillsOpen} title="Skills the assistant can use" onClick={() => { setSkillsOpen((o) => !o); loadSkills(); }}>
+                <Icon name="puzzle" />
+                <span>Skills{skillList && skillList.skills.some((k) => k.enabled) ? ` · ${skillList.skills.filter((k) => k.enabled).length}` : ''}</span>
+              </button>
+              {skillsOpen && (
+                <div className="skills-pop" role="dialog" aria-label="Skills" onKeyDown={(e) => { if (e.key === 'Escape') setSkillsOpen(false); }}>
+                  {skillList?.skills.length ? (
+                    <>
+                      <ul className="skills-pop-list">
+                        {skillList.skills.map((k) => (
+                          <li key={`${k.scope}/${k.name}`} title={k.state === 'modified' ? 'Changed on disk: cannot be enabled' : k.description || undefined}>
+                            <span className="skills-pop-name">
+                              <strong className="small">{k.name}</strong>
+                              <span className="small muted">{k.state === 'modified' ? 'Changed on disk: cannot be enabled' : k.description || (k.scope === 'project' ? 'This project' : 'This computer')}</span>
+                            </span>
+                            <button type="button" role="switch" className="switch" aria-checked={k.enabled} aria-label={`${k.enabled ? 'Disable' : 'Enable'} ${k.name}`} disabled={!k.enabled && k.state === 'modified'} onClick={() => void toggleSkill(k.scope, k.name, !k.enabled)} />
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="small muted skills-pop-note">No skills yet. Add some from the Skills panel in the left rail.</p>
+                  )}
+                </div>
+              )}
+            </span>
+            {selected?.quotaNotice && (
+              <span className="composer-info" tabIndex={0} role="img" aria-label={selected.quotaNotice} title={selected.quotaNotice}>
+                <Icon name="info" />
+              </span>
             )}
             <span className="composer-spacer" />
             {active ? (
@@ -808,7 +891,6 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               {undoNote ? ` ${undoNote}` : ''}
             </p>
           )}
-          {selected?.quotaNotice && <p className="muted small composer-note">{selected.quotaNotice}</p>}
         </form>
       </div>
 
@@ -840,10 +922,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           <h3 className="side-h">Tools</h3>
           <ul className="tool-list">
             {TOOLS.map((t) => (
-              <li key={t.name} title={`${t.note}. Fixed by the safety policy.`}>
+              <li key={t.name} className="tool-row" title={`${t.note}. Fixed by the safety policy.`}>
                 <Icon name={t.icon} />
                 <span>{t.name}</span>
-                <span className="switch" role="img" aria-label={t.on ? 'On' : 'Off'} data-on={t.on} />
+                <span className="tool-state" data-on={t.on}>
+                  {t.on ? 'Allowed' : 'Not available yet'}
+                </span>
               </li>
             ))}
           </ul>

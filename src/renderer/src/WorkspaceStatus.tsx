@@ -31,10 +31,17 @@ export function languageOf(path: string): string {
 export function WorkspaceTitle({ useWs }: { useWs: WorkspaceStore }) {
   const info = useWs((s) => s.info);
   return (
-    <span className="title-pill" title={info?.root}>
-      <Icon name="folder" />
+    <button
+      type="button"
+      className="title-pill"
+      aria-label={info ? `${info.name}: open a file` : 'Open a file'}
+      title={info?.root ? `${info.root}: open a file (Ctrl+P)` : 'Open a file (Ctrl+P)'}
+      onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true }))}
+    >
+      <Icon name="search" />
       <span>{info ? info.name : 'No folder open'}</span>
-    </span>
+      <kbd>Ctrl+P</kbd>
+    </button>
   );
 }
 
@@ -56,8 +63,8 @@ export function FileStatus({ useWs }: { useWs: WorkspaceStore }) {
   return (
     <>
       {cursor && <span>{`Ln ${cursor.line}, Col ${cursor.col}`}</span>}
-      <span>{languageOf(file.path)}</span>
-      <span>{file.eol === 'crlf' ? 'CRLF' : 'LF'}</span>
+      <span className="status-low">{languageOf(file.path)}</span>
+      <span className="status-low">{file.eol === 'crlf' ? 'CRLF' : 'LF'}</span>
     </>
   );
 }

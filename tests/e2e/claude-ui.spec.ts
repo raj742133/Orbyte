@@ -82,6 +82,8 @@ test('a follow-up typed in an open chat continues that chat; New chat starts a s
   });
   await page.reload();
   await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await page.getByRole('button', { name: 'Chat history' }).click();
   await page.getByText('first question').first().click();
@@ -122,6 +124,8 @@ test('Autonomous mode is opt-in per run and an applied chat offers Undo this run
   });
   await page.reload();
   await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await page.getByRole('button', { name: 'Chat history' }).click();
   await page.getByText('first question').first().click();

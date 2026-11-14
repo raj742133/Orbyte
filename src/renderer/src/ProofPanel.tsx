@@ -1,22 +1,27 @@
 // Proof Mode UI. The user clicks Run; the main process runs the project's own scripts and returns evidence.
 // A green verdict only appears when every check actually passed; skipped and unverified are always shown.
 import { Button } from '@astryxdesign/core/Button';
+import { useApi } from './project-api';
 import { useState } from 'react';
+import { Icon } from './icons';
 import type { ProofResult } from '../../shared/schemas/proof';
 
 const CHECKS = ['lint', 'typecheck', 'test', 'build'] as const;
 const LABEL = { passed: 'Passed', failed: 'Failed', skipped: 'Skipped', unverified: 'Unverified' } as const;
 
 export function ProofPanel() {
+  const api = useApi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(true);
   const [result, setResult] = useState<ProofResult | null>(null);
 
   const run = async () => {
     setBusy(true);
     setError(null);
-    const r = await window.orbyte.proof.run({ checks: [...CHECKS] });
+    const r = await api.proof.run({ checks: [...CHECKS] });
     setBusy(false);
+    setOpen(true);
     if (r.ok) setResult(r.data);
     else setError(r.message);
   };
@@ -24,9 +29,15 @@ export function ProofPanel() {
   return (
     <section className="proof-panel" aria-label="Proof Mode">
       <div className="proof-head">
-        <strong>Proof</strong>
+        <button type="button" className="fold-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} />
+          <strong>Proof</strong>
+          {result ? <span className={`state-chip proof-${result.verdict}`}>{result.verdict}</span> : null}
+        </button>
         <Button variant="ghost" label={busy ? 'Running…' : 'Run checks'} onClick={() => void run()} isDisabled={busy} tooltip="Runs this project's own lint, typecheck, test and build scripts. They execute code from the open folder." />
       </div>
+      {open ? (
+        <>
       {error ? <p className="small proof-error" role="alert">{error}</p> : null}
       {result ? (
         <>
@@ -54,6 +65,8 @@ export function ProofPanel() {
       ) : (
         <p className="small muted">Not run yet. Nothing is verified until you run the checks.</p>
       )}
+        </>
+      ) : null}
     </section>
   );
 }

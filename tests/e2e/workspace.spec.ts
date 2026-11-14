@@ -83,6 +83,35 @@ test('opens the fixture, edits and saves a file, and shows its Git diff', async 
   await expect(diff).toContainText('src/hello.ts');
 });
 
+test('Open folder works in a second project tab and turns its dot green', async () => {
+  await page.getByRole('button', { name: 'Open another project' }).click();
+  await expect(page.getByRole('tab', { name: 'Project 2' })).toHaveAttribute('aria-selected', 'true');
+  const second = page.locator('.project-view:not([hidden])');
+  await second.getByRole('button', { name: 'Open folder' }).click();
+  await expect(second.getByText('hello.ts').or(second.getByText('src'))).toBeVisible();
+  await expect(page.locator('.project-dot[data-open]')).toHaveCount(1);
+});
+
+test('Assistant provider and model choices survive the periodic project refresh', async () => {
+  const f = page.locator('form.connect');
+  await f.locator('select').selectOption('claude');
+  await f.locator('input[type=checkbox]').check();
+  await f.getByRole('button', { name: 'Connect' }).click();
+  await page.getByRole('button', { name: 'Add provider' }).click();
+  await f.locator('select').selectOption('login');
+  await f.locator('input[type=checkbox]').check();
+  await f.getByRole('button', { name: 'Connect' }).click();
+  const provider = page.locator('select#provider-composer');
+  const ids = await provider.locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
+  await provider.selectOption(ids[1]!);
+  await page.locator('select[aria-label="Model"]').selectOption('gemini-3.8-flash-low');
+  await page.locator('#asst-prompt').fill('draft kept');
+  await page.waitForTimeout(5000); // longer than the 4 s project-list refresh that used to remount the pane
+  await expect(provider).toHaveValue(ids[1]!);
+  await expect(page.locator('select[aria-label="Model"]')).toHaveValue('gemini-3.8-flash-low');
+  await expect(page.locator('#asst-prompt')).toHaveValue('draft kept');
+});
+
 test('rejects paths outside the workspace through the bridge', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
@@ -210,13 +239,14 @@ test('Explorer creates folders, renames (tabs follow), and deletes to the trash 
 
   // Delete asks first: cancelling keeps it, accepting removes it.
   const row = () => page.getByRole('treeitem', { name: /renamed/ }).locator('.tree-row').first();
-  page.once('dialog', (d) => void d.dismiss());
   await row().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(existsSync(join(ws, 'renamed'))).toBe(true);
-  page.once('dialog', (d) => void d.accept());
   await row().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to Recycle Bin' }).click();
   await expect(page.getByRole('treeitem', { name: /renamed/ })).toHaveCount(0);
   expect(existsSync(join(ws, 'renamed'))).toBe(false);
 });
@@ -267,11 +297,11 @@ test('Editor keeps several files open as tabs and never loses unsaved edits when
   expect(readFileSync(join(ws, 'README.md'), 'utf8')).toBe('# Fixture\n');
 
   // Closing a clean tab activates its neighbour; closing a dirty one asks first.
-  page.once('dialog', (d) => void d.dismiss());
   await page.getByRole('button', { name: 'Close README.md' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(2);
-  page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Close README.md' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard and close' }).click();
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(1);
   await expect(page.getByRole('tab', { name: /hello\.ts/ })).toHaveAttribute('aria-selected', 'true');
 });
@@ -316,7 +346,7 @@ test('terminals open in tabs and each keeps its own shell', async () => {
   await page.getByRole('tab', { name: /Terminal 1/ }).click();
   await expect(page.getByRole('tab', { name: /Terminal 1/ })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Close terminal 2' }).click();
-  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByRole('tablist', { name: 'Terminals' }).getByRole('tab')).toHaveCount(1);
   await page.getByRole('button', { name: 'Kill terminal' }).click();
   await expect(page.locator('.terminal-status')).toContainText('Exited', { timeout: 20_000 });
 });
@@ -386,6 +416,7 @@ test('menu bar: File lists its actions and View opens the command palette and sw
   await bar.getByRole('menuitem', { name: 'View' }).click();
   await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: /^Command Palette/ }).click();
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Command palette' }).locator('input')).toBeFocused(); // Escape is handled on the input
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
 

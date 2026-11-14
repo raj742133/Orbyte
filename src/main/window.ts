@@ -31,7 +31,13 @@ export function devCsp(devOrigin: string): string {
   return `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${devOrigin} ${ws}; object-src 'none'; base-uri 'none'`;
 }
 
-export function createWindowOptions(preloadPath: string): BrowserWindowConstructorOptions {
+/** Window colours per theme: first-paint background and native caption-button glyphs (readable on both). */
+export function windowColors(dark: boolean): { background: string; symbol: string } {
+  return dark ? { background: '#0a0e15', symbol: '#b6bfce' } : { background: '#f1f4f8', symbol: '#4f545c' };
+}
+
+export function createWindowOptions(preloadPath: string, dark = true): BrowserWindowConstructorOptions {
+  const c = windowColors(dark);
   return {
     width: 1280,
     height: 800,
@@ -39,12 +45,12 @@ export function createWindowOptions(preloadPath: string): BrowserWindowConstruct
     minHeight: 480,
     show: false,
     title: 'Orbyte',
-    backgroundColor: '#16171a',
+    backgroundColor: c.background,
     autoHideMenuBar: true,
     // The in-app top bar is the title bar; keep only the native window buttons (transparent overlay, mid-grey glyphs
     // that read on both themes) so the title is not drawn twice.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: '#8a8a92', height: 42 },
+    titleBarOverlay: { color: '#00000000', symbolColor: c.symbol, height: 42 },
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

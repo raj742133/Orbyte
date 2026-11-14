@@ -1,6 +1,8 @@
 // Skills UI (Phase 8). The renderer sends a source string, a preview token and names. Fetching, inspection, the
 // confirmation and every file write happen in the main process. Everything shown about a skill is an untrusted claim.
 import { Button } from '@astryxdesign/core/Button';
+import { toast } from './Toast';
+import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import type { InstalledSkill, SkillList, SkillPreview, SkillScope } from '../../shared/schemas/skills';
 
@@ -38,6 +40,7 @@ export function SkillsPanel() {
     setBusy(false);
     if (r.ok) {
       setList(r.data);
+      toast('Skills updated.');
       done?.();
     } else setError(r.message);
   };
@@ -60,13 +63,11 @@ export function SkillsPanel() {
   };
 
   return (
-    <section className="proof-panel skills-panel" aria-label="Skills">
-      <div className="proof-head">
-        <strong>Skills</strong>
-        <span className="small muted">Installed disabled. Nothing downloaded is run.</span>
-      </div>
+    <div className="skills-view">
+      <p className="small muted skills-note">Add skills from GitHub. Switch on the ones you want: Orbyte hands the relevant ones to the assistant automatically. Nothing downloaded is ever run.</p>
       <form
         className="skills-form"
+        aria-label="Add a skill"
         onSubmit={(e) => {
           e.preventDefault();
           if (!busy && source.trim()) void inspect(source.trim(), scope);
@@ -82,7 +83,7 @@ export function SkillsPanel() {
       {error ? <p className="small proof-error" role="alert" data-testid="skills-error">{error}</p> : null}
 
       {preview ? (
-        <div className="skills-preview" data-testid="skills-preview">
+        <div className="skills-preview skill-card" data-testid="skills-preview">
           <p className="small skills-line">
             <strong>{preview.owner}/{preview.repo}</strong> · {preview.ref} · pinned to <code>{preview.sha.slice(0, 12)}</code>
           </p>
@@ -114,28 +115,49 @@ export function SkillsPanel() {
       ) : null}
 
       {list?.skills.length ? (
-        <ul className="proof-list" data-testid="skills-list">
+        <ul className="skill-cards" data-testid="skills-list">
           {list.skills.map((s) => (
-            <li key={`${s.scope}/${s.name}`} className="skills-item">
-              <span className="small">
-                <strong>{s.name}</strong> · {s.scope === 'project' ? 'this project' : 'this computer'} · {s.source.owner}/{s.source.repo} at <code>{s.source.sha.slice(0, 8)}</code> ·{' '}
-                <span className={s.state === 'modified' ? 'proof-failed' : s.enabled ? 'proof-passed' : 'proof-unverified'}>
-                  {s.state === 'modified' ? 'Changed on disk' : s.enabled ? 'Enabled' : 'Disabled, pending review'}
+            <li key={`${s.scope}/${s.name}`} className="skill-tile" data-enabled={s.enabled ? '' : undefined}>
+              <div className="skill-tile-head">
+                <span className="skill-avatar" aria-hidden="true">{s.name.slice(0, 1).toUpperCase()}</span>
+                <span className="skill-tile-title">
+                  <strong>{s.name}</strong>
+                  <span className="small muted">{s.scope === 'project' ? 'This project' : 'This computer'} · {s.source.owner}/{s.source.repo}</span>
                 </span>
-              </span>
-              <Facts scripts={s.scripts} hosts={s.hosts} tools={s.requestedTools} />
-              <span className="skills-actions">
-                <Button variant="ghost" label={s.enabled ? 'Disable' : 'Enable'} isDisabled={busy || (!s.enabled && s.state === 'modified')} onClick={() => void act(() => window.orbyte.skills.setEnabled({ scope: s.scope, name: s.name, enabled: !s.enabled }))} />
-                <Button variant="ghost" label="Check for update" isDisabled={busy} onClick={() => checkUpdate(s)} />
-                {s.previousSha ? <Button variant="ghost" label={`Roll back to ${s.previousSha.slice(0, 8)}`} isDisabled={busy} onClick={() => void act(() => window.orbyte.skills.rollback({ scope: s.scope, name: s.name }))} /> : null}
-                <Button variant="ghost" label="Uninstall" isDisabled={busy} onClick={() => void act(() => window.orbyte.skills.uninstall({ scope: s.scope, name: s.name }))} />
-              </span>
+                <button
+                  type="button"
+                  role="switch"
+                  className="switch"
+                  aria-checked={s.enabled}
+                  aria-label={`${s.enabled ? 'Disable' : 'Enable'} ${s.name}`}
+                  title={s.enabled ? 'Disable' : 'Enable'}
+                  disabled={busy || (!s.enabled && s.state === 'modified')}
+                  onClick={() => void act(() => window.orbyte.skills.setEnabled({ scope: s.scope, name: s.name, enabled: !s.enabled }))}
+                />
+              </div>
+              {s.description ? <p className="small muted skill-desc">{s.description}</p> : null}
+              <p className="small skill-status">
+                <span className={s.state === 'modified' ? 'proof-failed' : s.enabled ? 'proof-passed' : 'proof-unverified'}>
+                  <Icon name={s.state === 'modified' ? 'alert' : s.enabled ? 'circleCheck' : 'shield'} />{' '}
+                  {s.state === 'modified' ? 'Changed on disk' : s.enabled ? 'On: used automatically when a task matches' : 'Off: pending your review'}
+                </span>
+                <code>{s.source.sha.slice(0, 8)}</code>
+              </p>
+              <details className="skill-more">
+                <summary className="small">Details and actions</summary>
+                <Facts scripts={s.scripts} hosts={s.hosts} tools={s.requestedTools} />
+                <span className="skills-actions">
+                  <Button variant="ghost" label="Check for update" isDisabled={busy} onClick={() => checkUpdate(s)} />
+                  {s.previousSha ? <Button variant="ghost" label={`Roll back to ${s.previousSha.slice(0, 8)}`} isDisabled={busy} onClick={() => void act(() => window.orbyte.skills.rollback({ scope: s.scope, name: s.name }))} /> : null}
+                  <Button variant="ghost" label="Uninstall" isDisabled={busy} onClick={() => void act(() => window.orbyte.skills.uninstall({ scope: s.scope, name: s.name }))} />
+                </span>
+              </details>
             </li>
           ))}
         </ul>
       ) : (
         <p className="small muted" data-testid="skills-empty">No skills installed.</p>
       )}
-    </section>
+    </div>
   );
 }

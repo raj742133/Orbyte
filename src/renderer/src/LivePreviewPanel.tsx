@@ -1,6 +1,7 @@
 // Live Preview controls. The main process runs the project's dev script and opens the page in a separate,
 // isolated window; this panel only starts/stops it and shows state and captured diagnostics.
 import { Button } from '@astryxdesign/core/Button';
+import { useApi } from './project-api';
 import { useEffect, useState } from 'react';
 import type { PreviewStatus } from '../../shared/schemas/preview';
 
@@ -8,6 +9,7 @@ const IDLE: PreviewStatus = { state: 'idle', origin: null, message: null, warnin
 const LABEL = { idle: 'Not running', starting: 'Starting…', ready: 'Running', failed: 'Failed' } as const;
 
 export function LivePreviewPanel() {
+  const api = useApi();
   const [status, setStatus] = useState<PreviewStatus>(IDLE);
   const [error, setError] = useState<string | null>(null);
   const live = status.state === 'starting' || status.state === 'ready';
@@ -16,7 +18,7 @@ export function LivePreviewPanel() {
     if (!live) return;
     let off = false;
     const tick = async () => {
-      const r = await window.orbyte.preview.status({});
+      const r = await api.preview.status({});
       if (!off && r.ok) setStatus(r.data);
     };
     const id = setInterval(() => void tick(), 1000);
@@ -28,19 +30,25 @@ export function LivePreviewPanel() {
 
   const start = async () => {
     setError(null);
-    const r = await window.orbyte.preview.start({});
+    const r = await api.preview.start({});
     if (r.ok) setStatus(r.data);
     else setError(r.message);
   };
   const stop = async () => {
-    const r = await window.orbyte.preview.stop({});
+    const r = await api.preview.stop({});
     if (r.ok) setStatus(r.data);
   };
 
   return (
-    <section className="proof-panel" aria-label="Dev server">
+    <section className="proof-panel preview-toolbar" aria-label="Dev server">
       <div className="proof-head">
-        <strong>Live preview</strong>
+        <span className="state-chip" data-state={status.state} data-testid="preview-state">
+          {LABEL[status.state]}
+        </span>
+        <span className="preview-url small muted" title={status.origin ?? undefined}>
+          {status.origin ?? 'No dev server running'}
+          {status.message ? ` — ${status.message}` : ''}
+        </span>
         {live ? (
           <Button variant="ghost" label="Stop" onClick={() => void stop()} />
         ) : (
@@ -48,11 +56,6 @@ export function LivePreviewPanel() {
         )}
       </div>
       {error ? <p className="small proof-error" role="alert">{error}</p> : null}
-      <p className={`small proof-verdict ${status.state === 'failed' ? 'proof-failed' : ''}`} data-testid="preview-state">
-        {LABEL[status.state]}
-        {status.origin ? ` · ${status.origin}` : ''}
-        {status.message ? ` — ${status.message}` : ''}
-      </p>
       {status.warnings.map((w) => (
         <p key={w} className="small proof-unverified" role="alert">{w}</p>
       ))}

@@ -12,6 +12,7 @@ import type { UsageEvent } from '../../shared/ipc/api';
 import type { Recorder } from './recorder';
 import { createAgentRuntime, DEFAULT_AUTONOMY, type ApprovalBroker, type Autonomy, type ModelClient } from './runtime';
 import type { PatchEngine } from '../patch/engine';
+import type { Limiter } from '../limiter';
 
 export interface TaskRunnerDeps {
   recorder: Recorder;
@@ -29,6 +30,12 @@ export interface TaskRunnerDeps {
   onUsage?: (u: UsageEvent) => void;
   /** First task in a folder per app launch: a main-process confirmation. Declined or absent-and-false blocks the run. */
   confirmWorkspace?: (root: string) => Promise<boolean>;
+  /** Notes from enabled skills that match the prompt (untrusted text). Best-effort. */
+  skillContext?: (prompt: string) => Promise<{ lines: string[]; names: string[] }>;
+  /** App-wide limit on concurrent runs across projects. A run waits here (queued) until a slot is free. */
+  limiter?: Limiter;
+  /** A run ended. Structured fields only (never model text), for notifications. Failures here never affect the run. */
+  onTaskEnd?: (e: { taskId: string; status: string }) => void;
   maxSteps?: number;
   /** Budgets for autonomous runs (tests lower them). */
   autonomy?: Autonomy;
@@ -52,7 +59,7 @@ const workspaceKey = (root: string) => createHash('sha256').update(root.toLowerC
 const MAX_SEED_CHARS = 12_000;
 
 /** Earlier prompts and replies of a chat as context lines, newest kept when over the size cap. */
-export function conversationOf(events: ReadonlyArray<{ type: string; redactedPayloadJson: string }>): string[] {
+export function conversationOf(events: ReadonlyArray<{ type: string; summary?: string; redactedPayloadJson: string }>): string[] {
   const lines: string[] = [];
   for (const e of events) {
     let p: { prompt?: unknown; message?: unknown } = {};
@@ -66,11 +73,47 @@ export function conversationOf(events: ReadonlyArray<{ type: string; redactedPay
   }
   let total = 0;
   const kept: string[] = [];
+  let cut = lines.length;
   for (let i = lines.length - 1; i >= 0; i--) {
     total += lines[i]!.length;
     if (total > MAX_SEED_CHARS && kept.length > 0) break;
     kept.unshift(lines[i]!.slice(0, MAX_SEED_CHARS));
+    cut = i;
   }
+  // Turns that no longer fit are condensed to a short outline instead of silently dropped.
+  if (cut > 0) {
+    const outline = lines
+      .slice(0, cut)
+      .map((l) => l.replace(/^Earlier, (the user asked|you replied): /, (_m, w: string) => (w === 'you replied' ? 'reply: ' : 'asked: ')).slice(0, 100))
+      .join(' | ')
+      .slice(0, 1500);
+    kept.unshift(`Outline of ${cut} older message(s) not shown in full: ${outline}`);
+  }
+  // What was actually done to the files, so a different provider knows the state of the work.
+  const applied = new Set<string>();
+  const rejected = new Set<string>();
+  const skills = new Set<string>();
+  for (const e of events) {
+    let p: { path?: unknown } = {};
+    try {
+      p = JSON.parse(e.redactedPayloadJson) as typeof p;
+    } catch {
+      continue;
+    }
+    if (e.type === 'patch.applied') {
+      const m = /^Applied (.+)$/.exec(e.summary ?? '');
+      if (m) applied.add(m[1]!);
+    } else if (e.type === 'approval.rejected') {
+      const m = /^Rejected (.+)$/.exec(e.summary ?? '');
+      if (m) rejected.add(m[1]!);
+    } else if (e.type === 'skills.used') {
+      const names = (p as { names?: unknown }).names;
+      if (Array.isArray(names)) for (const n of names) if (typeof n === 'string') skills.add(n);
+    } else if (e.type === 'task.undone' && typeof p.path === 'string') applied.delete(p.path);
+  }
+  if (applied.size) kept.push(`Earlier, these files were changed in this chat: ${[...applied].slice(0, 30).join(', ')}`);
+  if (rejected.size) kept.push(`Earlier, the user rejected changes to: ${[...rejected].slice(0, 30).join(', ')}`);
+  if (skills.size) kept.push(`Earlier, these skills were used: ${[...skills].slice(0, 20).join(', ')}`);
   return kept;
 }
 
@@ -95,7 +138,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     try {
       recorder.append(r.taskId, {
         type: 'provider.run',
-        summary: `${r.cli ?? 'Antigravity CLI'} (${r.mode}) ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s`,
+        summary: `${r.cli ?? 'Antigravity CLI'} run ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s`,
         payload: { mode: r.mode, model: r.model, status: r.status, durationMs: r.durationMs, events: r.events, conversationId: r.conversationId },
       });
     } catch {
@@ -141,6 +184,15 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         } else {
           task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt, ...(autonomous ? { mode: 'autonomous' as const } : {}) });
         }
+        try {
+          const sc = await deps.skillContext?.(prompt);
+          if (sc?.names.length) {
+            seed = [...sc.lines, ...(seed ?? [])];
+            recorder.append(task.id, { type: 'skills.used', summary: `Used skills: ${sc.names.join(', ')}`, payload: { names: sc.names } });
+          }
+        } catch {
+          /* skills are optional context; a failure must not stop the run */
+        }
         const ac = new AbortController();
         const engine = createPatchEngine(ws);
         const cps = checkpoints.get(task.id) ?? [];
@@ -154,9 +206,28 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           ...(autonomous ? { autonomy: deps.autonomy ?? DEFAULT_AUTONOMY } : {}),
           onApplied: (id) => cps.push({ engine, id }),
         });
-        const done = runtime
-          .run(task.id, prompt, ac.signal, seed)
-            .catch(() => {
+        const lim = deps.limiter;
+        const queued = Boolean(lim && lim.running >= lim.max);
+        if (queued) {
+          try {
+            recorder.setStatus(task.id, 'queued', { type: 'task.status', summary: 'Queued: waiting for a free agent slot' });
+          } catch {
+            /* informational */
+          }
+        }
+        const done = (lim ? lim.acquire(ac.signal) : Promise.resolve(() => {}))
+          .then(
+            (release) => runtime.run(task.id, prompt, ac.signal, seed).finally(release),
+            () => {
+              // Cancelled while queued: nothing ran.
+              try {
+                recorder.setStatus(task.id, 'cancelled');
+              } catch {
+                /* recorder unavailable */
+              }
+            },
+          )
+          .catch(() => {
             // run() records its own failures; if even that failed, do not leave the chat stuck at 'running'.
             try {
               recorder.setStatus(task.id, 'failed');
@@ -166,6 +237,11 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           })
           .then(() => {
             active.delete(task.id);
+            try {
+              deps.onTaskEnd?.({ taskId: task.id, status: recorder.getTask(task.id).status });
+            } catch {
+              /* notification is best-effort */
+            }
           });
         active.set(task.id, { ac, done });
         return recorder.getTask(task.id);

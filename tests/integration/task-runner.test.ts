@@ -12,6 +12,7 @@ import { createRecorder } from '../../src/main/agent/recorder';
 import { createApprovalBroker } from '../../src/main/agent/runtime';
 import { createTaskRunner } from '../../src/main/agent/tasks';
 import { modelClientFor } from '../../src/main/providers/clients';
+import { createLimiter, type Limiter } from '../../src/main/limiter';
 import type { Workspace } from '../../src/main/workspace';
 import type { Provider } from '../../src/shared/schemas/providers';
 
@@ -49,7 +50,7 @@ const provider = (o: Partial<Provider> = {}): Provider => ({
   ...o,
 });
 
-async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: boolean; confirm?: (root: string) => Promise<boolean> } = {}) {
+async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: boolean; limiter?: Limiter; confirm?: (root: string) => Promise<boolean> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'orbyte-runner-'));
   const script = join(dir, 'fake-agy.js');
   writeFileSync(script, FAKE);
@@ -67,6 +68,7 @@ async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: bo
     provider: () => p,
     workspace: () => (opts.noWorkspace ? null : ws),
     confirmWorkspace: opts.confirm,
+    limiter: opts.limiter,
     clientFor: (prov, ctx) =>
       modelClientFor(prov, { reveal: async () => 'unused', ...ctx, resolve: () => ({ file: process.execPath, prefixArgs: [script] }), passEnv: [/^FAKE_/] }),
   });
@@ -84,7 +86,7 @@ describe('task runner', () => {
     expect(s.runner.count).toBe(0);
     expect(s.recorder.getTask(task.id).status).toBe('completed');
     const run = s.recorder.events(task.id).find((e) => e.type === 'provider.run');
-    expect(run?.summary).toMatch(/^Antigravity CLI \(login\) ok in \d+\.\ds$/);
+    expect(run?.summary).toMatch(/^Antigravity CLI run ok in \d+\.\ds$/);
     expect(JSON.parse(run!.redactedPayloadJson)).toMatchObject({ mode: 'login', status: 'ok', conversationId: 'conv-9' });
   }, 20_000);
 
@@ -161,4 +163,24 @@ describe('task runner', () => {
     expect(s.recorder.listTasks()).toHaveLength(0);
     expect(s.runner.count).toBe(0);
   });
+});
+
+describe('global agent slots', () => {
+  it('queues a run from a second project until a slot is free, and a queued run can be cancelled', async () => {
+    const limiter = createLimiter(1);
+    const a = await setup('hang', { limiter });
+    const b = await setup('hang', { limiter });
+    const ta = await a.runner.start({ providerId: a.p.id, prompt: 'one' });
+    expect(limiter.running).toBe(1);
+    const tb = await b.runner.start({ providerId: b.p.id, prompt: 'two' });
+    expect(b.recorder.getTask(tb.id).status).toBe('queued');
+    expect(limiter.waiting).toBe(1);
+    expect(b.runner.cancel(tb.id).cancelled).toBe(true);
+    await b.runner.settled(tb.id);
+    expect(b.recorder.getTask(tb.id).status).toBe('cancelled');
+    expect(limiter.waiting).toBe(0);
+    a.runner.cancel(ta.id);
+    await a.runner.settled(ta.id);
+    expect(limiter.running).toBe(0);
+  }, 30000);
 });

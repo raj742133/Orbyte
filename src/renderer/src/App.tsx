@@ -1,4 +1,5 @@
 import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useIsActive } from './project-api';
 import { SIGN_IN_EVENT } from './AssistantPane';
 import { Icon } from './icons';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
@@ -11,12 +12,13 @@ const PANELS = [
   { name: 'Assistant', area: 'assistant', icon: 'bot', hint: 'No provider connected.' },
   { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'No terminal running.' },
   { name: 'Preview', area: 'preview', icon: 'preview', hint: 'Nothing to preview.' },
+  { name: 'Skills', area: 'skills', icon: 'puzzle', hint: 'No skills installed.' },
 ] as const;
 
 type Area = (typeof PANELS)[number]['area'];
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
-type View = 'workspace' | 'assistant' | 'preview';
-const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' ? a : 'workspace');
+type View = 'workspace' | 'assistant' | 'preview' | 'skills';
+const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'skills' ? a : 'workspace');
 
 // Draggable dividers. Each one owns a CSS size variable on the workbench; defaults stay in tokens.css.
 const SPLITS = [
@@ -55,6 +57,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   const settings = useStore((s) => s.settings);
   const info = useStore((s) => s.info);
   const loaded = useStore((s) => s.loaded);
+  const isActive = useIsActive();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [active, setActive] = useState<Area>('editor');
   const [view, setView] = useState<View>('workspace');
@@ -109,10 +112,12 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   for (const s of SPLITS) if (sizes[s.key] != null) sizeStyle[s.cssVar] = `${sizes[s.key]}px`;
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
-  useEffect(() => applyAppearance(settings), [settings]);
+  useEffect(() => applyAppearance(settings, document.documentElement), [settings]);
   // The Assistant's Sign in button: show the Terminal; the Terminal panel starts `agy` itself.
   useEffect(() => {
-    const h = () => goTo('terminal');
+    const h = () => {
+      if (isActive) goTo('terminal');
+    };
     window.addEventListener(SIGN_IN_EVENT, h);
     return () => window.removeEventListener(SIGN_IN_EVENT, h);
   });
@@ -127,6 +132,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   };
 
   return (
+    <>
     <div className="workbench" data-view={view} data-resizing={dragging ? '' : undefined} style={sizeStyle as CSSProperties} onFocus={onFocus}>
       <header className="topbar">
         <div className="brand-row">
@@ -138,7 +144,8 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
         </div>
         <div className="topbar-title">{title}</div>
       </header>
-      <nav className="rail" aria-label="Panels">
+      <nav className="rail" aria-label="Panels" style={{ '--rail-index': Math.max(0, PANELS.findIndex((p) => p.area === active)) } as CSSProperties}>
+        <span className="rail-indicator" aria-hidden="true" />
         {PANELS.map((p) => (
           <button
             key={p.area}
@@ -166,7 +173,6 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
         >
           <Icon name="settings" />
         </button>
-        {settingsOpen && <SettingsPanel useStore={useStore} onClose={closeSettings} triggerRef={triggerRef} />}
       </nav>
       {PANELS.map((p) => {
         const Tag = p.area === 'editor' ? 'main' : 'section';
@@ -227,9 +233,11 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
         </span>
         <span className="status-end">
           {statusEnd}
-          {info?.startupMs != null && <span>Started in {info.startupMs} ms</span>}
+          {info?.startupMs != null && <span className="status-low">Started in {info.startupMs} ms</span>}
         </span>
       </footer>
     </div>
+    {settingsOpen && <SettingsPanel useStore={useStore} onClose={closeSettings} triggerRef={triggerRef} />}
+    </>
   );
 }

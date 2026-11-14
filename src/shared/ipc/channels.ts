@@ -1,6 +1,9 @@
 // Channel names only — no zod import, so the sandboxed preload stays dependency-free.
 export const CHANNELS = [
   'app:getInfo',
+  'projects:list',
+  'projects:open',
+  'projects:close',
   'settings:get',
   'settings:update',
   'secrets:status',
@@ -57,7 +60,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>

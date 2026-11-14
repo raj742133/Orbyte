@@ -22,7 +22,7 @@ test.afterEach(async () => {
 });
 
 test('Skills panel lists nothing on a fresh profile and refuses a non-GitHub source without a request', async () => {
-  await page.getByRole('button', { name: 'Go to Preview' }).click();
+  await page.getByRole('button', { name: 'Go to Skills' }).click();
   const skills = page.getByRole('region', { name: 'Skills' });
   await expect(skills.getByTestId('skills-empty')).toHaveText('No skills installed.');
 
