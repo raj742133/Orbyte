@@ -36,6 +36,10 @@ Windows worktree file locks (retry, ask before removal).
   IPC only from the shell frame; caps on tabs, logs, screenshot size.
 - Optional later: external headless Chrome via `playwright-core` over a pipe (system Chrome, no browser download).
 - Rejected: Lightpanda (AGPL, no native Windows), Obscura (young, no Windows build verified), puppeteer, chrome-remote-interface.
+Status (2026-11-15): DONE: `WebContentsView` per tab (max 8, shared per-preview session, not one partition per tab), tab strip,
+loopback-origin-only address bar (Zod, exact verified origin), back/forward/reload, device presets, per-tab loading and error
+markers, find-in-page, zoom (50-300%), open tabs restored after a preview stop/start (in memory only, not across an app restart).
+NOT DONE: DevTools view, screenshot, agent-drivable tool set (`webContents.debugger`), optional external headless Chrome.
 Dependencies: none required. Risk: view z-order/bounds sync with the React layout; prompt injection from page text.
 
 ## C. Voice transcription
