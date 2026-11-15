@@ -1,6 +1,6 @@
 // Phase 6 Live Preview helpers: URL discovery, port ownership, bounded redacted diagnostics, request allow-list.
 import { describe, expect, it } from 'vitest';
-import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, parseNetstat, resolveAddress } from '../../src/main/preview-core';
+import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, nextZoom, parseNetstat, resolveAddress, savedPath } from '../../src/main/preview-core';
 
 describe('extractLocalTarget', () => {
   it.each([
@@ -107,4 +107,29 @@ describe('resolveAddress', () => {
   });
 
   it('caps tabs at a small number', () => expect(MAX_TABS).toBeGreaterThan(1));
+});
+
+describe('nextZoom', () => {
+  it('steps by 10% without float drift', () => {
+    let z = 1;
+    for (let i = 0; i < 7; i++) z = nextZoom(z, 'in');
+    expect(z).toBe(1.7);
+    for (let i = 0; i < 3; i++) z = nextZoom(z, 'out');
+    expect(z).toBe(1.4);
+  });
+  it('clamps to 50%..300% and resets to 100%', () => {
+    expect(nextZoom(0.5, 'out')).toBe(0.5);
+    expect(nextZoom(3, 'in')).toBe(3);
+    expect(nextZoom(2.3, 'reset')).toBe(1);
+  });
+});
+
+describe('savedPath', () => {
+  const o = 'http://localhost:5173';
+  it('keeps path, query and hash of an origin page', () => expect(savedPath('http://localhost:5173/a/b?x=1#h', o)).toBe('/a/b?x=1#h'));
+  it('drops anything off the verified origin', () => {
+    expect(savedPath('http://localhost:3000/a', o)).toBeNull();
+    expect(savedPath('https://evil.example/', o)).toBeNull();
+    expect(savedPath('', o)).toBeNull();
+  });
 });

@@ -14,6 +14,7 @@ export function LivePreviewPanel() {
   const [status, setStatus] = useState<PreviewStatus>(IDLE);
   const [error, setError] = useState<string | null>(null);
   const [addr, setAddr] = useState('');
+  const [findText, setFindText] = useState('');
   const editing = useRef(false);
   const activeUrl = status.tabs?.find((t) => t.id === status.activeTab)?.url ?? '';
   useEffect(() => {
@@ -64,6 +65,14 @@ export function LivePreviewPanel() {
       setStatus(r.data);
     } else setError(r.message);
   };
+  const zoom = async (action: 'in' | 'out' | 'reset') => {
+    const r = await api.preview.zoom({ action });
+    if (r.ok) setStatus(r.data);
+  };
+  const find = async (action: 'find' | 'next' | 'prev' | 'clear', text?: string) => {
+    const r = await api.preview.find(text === undefined ? { action } : { action, text });
+    if (r.ok) setStatus(r.data);
+  };
   const stop = async () => {
     const r = await api.preview.stop({});
     if (r.ok) setStatus(r.data);
@@ -103,6 +112,8 @@ export function LivePreviewPanel() {
             {(status.tabs ?? []).map((t) => (
               <span key={t.id} className="preview-tab" data-active={t.id === status.activeTab}>
                 <button type="button" role="tab" aria-selected={t.id === status.activeTab} className="ghost small" title={t.url} onClick={() => void tab('select', t.id)}>
+                  {t.loading ? <span className="preview-tab-loading" role="status" aria-label="Loading">⟳ </span> : null}
+                  {t.error ? <span className="preview-tab-error" role="img" aria-label={`Failed: ${t.error}`} title={t.error}>⚠ </span> : null}
                   {t.title || t.url.replace(/^https?:\/\/[^/]+/, '') || 'Tab'}
                 </button>
                 {(status.tabs?.length ?? 0) > 1 && <button type="button" className="icon-btn ghost" aria-label="Close tab" title="Close tab" onClick={() => void tab('close', t.id)}>×</button>}
@@ -122,6 +133,34 @@ export function LivePreviewPanel() {
               onChange={(e) => setAddr(e.target.value)}
             />
           </form>
+          <div className="preview-find" role="search" aria-label="Page tools">
+            <input
+              className="preview-address-input"
+              aria-label="Find in page"
+              spellCheck={false}
+              value={findText}
+              placeholder="Find in page"
+              onChange={(e) => {
+                setFindText(e.target.value);
+                void find('find', e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void find(e.shiftKey ? 'prev' : 'next');
+                if (e.key === 'Escape') {
+                  setFindText('');
+                  void find('clear');
+                }
+              }}
+            />
+            <span className="small muted" data-testid="preview-find-count">{status.find && findText ? `${status.find.active}/${status.find.matches}` : ''}</span>
+            <button type="button" className="icon-btn ghost" aria-label="Previous match" title="Previous match" disabled={!findText} onClick={() => void find('prev')}>↑</button>
+            <button type="button" className="icon-btn ghost" aria-label="Next match" title="Next match" disabled={!findText} onClick={() => void find('next')}>↓</button>
+            <span className="preview-zoom">
+              <button type="button" className="icon-btn ghost" aria-label="Zoom out" title="Zoom out" onClick={() => void zoom('out')}>−</button>
+              <button type="button" className="ghost small" aria-label="Reset zoom" title="Reset zoom" data-testid="preview-zoom" onClick={() => void zoom('reset')}>{Math.round((status.zoom ?? 1) * 100)}%</button>
+              <button type="button" className="icon-btn ghost" aria-label="Zoom in" title="Zoom in" onClick={() => void zoom('in')}>+</button>
+            </span>
+          </div>
         </>
       )}
       {error ? <p className="small proof-error" role="alert">{error}</p> : null}

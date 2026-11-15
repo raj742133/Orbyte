@@ -31,6 +31,7 @@ async function boot(port: number) {
       "require('fs').existsSync('die') && process.exit(1);",
       "setInterval(() => require('fs').existsSync('die') && process.exit(1), 200);",
       "http.createServer((req, res) => {",
+      "  if (req.url === '/boom') return req.destroy();",
       "  res.setHeader('content-type', 'text/html');",
       "  res.end('<h1>fixture</h1><script>console.error(\"fixture-error\")</script><img src=\"http://example.invalid/x.png\">');",
       `}).listen(${port}, '127.0.0.1', () => console.log('Local: http://127.0.0.1:${port}/'));`,
@@ -192,4 +193,52 @@ test('panel UI: tab strip and address bar drive the preview and show rejections'
   await expect(panel.getByRole('alert')).toContainText(`Only pages on http://127.0.0.1:${PORT + 6} can be opened`);
   await panel.getByRole('button', { name: 'Stop' }).click();
   await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
+});
+
+test('find, zoom, per-tab error state, and open tabs restored after stop/start', async () => {
+  await boot(PORT + 7);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
+  const panel = page.getByRole('region', { name: 'Dev server' });
+  await panel.getByRole('button', { name: 'Start dev server' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
+
+  // Find in page: the fixture heading matches once.
+  await panel.getByLabel('Find in page').fill('fixture');
+  await expect(panel.getByTestId('preview-find-count')).toHaveText('1/1', { timeout: 10_000 });
+  await panel.getByLabel('Find in page').press('Escape');
+  await expect(panel.getByTestId('preview-find-count')).toHaveText('');
+
+  // Zoom: steps of 10%, clamped by the main process, reset to 100%.
+  await panel.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(panel.getByTestId('preview-zoom')).toHaveText('110%');
+  await panel.getByRole('button', { name: 'Zoom out' }).click();
+  await panel.getByRole('button', { name: 'Zoom out' }).click();
+  await expect(panel.getByTestId('preview-zoom')).toHaveText('90%');
+  await panel.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(panel.getByTestId('preview-zoom')).toHaveText('100%');
+
+  // A page whose load fails is flagged on its own tab only.
+  await panel.getByRole('button', { name: 'New tab' }).click();
+  await panel.getByLabel('Address').fill('/boom');
+  await panel.getByLabel('Address').press('Enter');
+  await expect(panel.getByRole('img', { name: /^Failed:/ })).toHaveCount(1, { timeout: 10_000 });
+  await panel.getByLabel('Address').fill('/about');
+  await panel.getByLabel('Address').press('Enter');
+  await expect(panel.getByRole('img', { name: /^Failed:/ })).toHaveCount(0, { timeout: 10_000 });
+
+  await expect(panel.getByRole('status', { name: 'Loading' })).toHaveCount(0, { timeout: 15_000 });
+  // Stop and start again: both pages come back and the active one is the second.
+  await panel.getByRole('button', { name: 'Stop' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
+  await expect.poll(() => listening(PORT + 7), { timeout: 10_000 }).toBe(false);
+  await panel.getByRole('button', { name: 'Start dev server' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
+  await expect(panel.getByRole('tab')).toHaveCount(2);
+  await expect(panel.getByLabel('Address')).toHaveValue(`http://127.0.0.1:${PORT + 7}/about`, { timeout: 10_000 });
+  await panel.getByRole('button', { name: 'Stop' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
+  await expect.poll(() => listening(PORT + 7), { timeout: 10_000 }).toBe(false);
 });

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { BrowserWindow, session as electronSession, WebContentsView } from 'electron';
 import { AppError } from './errors';
 import { cleanEnv, defaultNpm } from './proof';
-import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, parseNetstat, resolveAddress, type LocalTarget } from './preview-core';
+import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, nextZoom, parseNetstat, resolveAddress, savedPath, type LocalTarget } from './preview-core';
 import { descendants, killTree, processTable, run, TASKKILL } from './process';
 import { hardenSession, hardenWebContents } from './window';
 import type { Workspace } from './workspace';
@@ -35,12 +35,19 @@ export function createPreview(deps: PreviewDeps) {
     id: number;
     view: WebContentsView;
     title: string;
+    url: string;
+    loading: boolean;
+    error: string | null;
   }
   let tabs: Tab[] = [];
   let activeId: number | null = null;
   let nextTabId = 1;
   let tabSession: Electron.Session | null = null;
   let tabOrigin: string | null = null;
+  /** Open pages (path+query+hash) and the active index, kept in memory so a stop/start restores them. */
+  let saved: { paths: string[]; active: number } | null = null;
+  let lastFind = '';
+  let findResult: { matches: number; active: number } | null = null;
   const activeTab = () => tabs.find((t) => t.id === activeId) ?? null;
   const activeWc = () => {
     const wc = activeTab()?.view.webContents;
@@ -62,7 +69,16 @@ export function createPreview(deps: PreviewDeps) {
     if (generation === gen + 1) fail(why);
   }
 
+  /** Remember the open pages before they are destroyed. Only pages of the verified origin are kept. */
+  function remember() {
+    const o = tabOrigin;
+    if (!o || tabs.length === 0) return;
+    const paths = tabs.map((t) => savedPath(t.url || o, o) ?? '/');
+    saved = { paths, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) };
+  }
+
   async function teardown() {
+    remember();
     generation++;
     if (timer) clearTimeout(timer);
     timer = null;
@@ -72,6 +88,7 @@ export function createPreview(deps: PreviewDeps) {
     activeId = null;
     tabSession = null;
     tabOrigin = null;
+    findResult = null;
     if (w && !w.isDestroyed()) w.destroy();
     const c = child;
     child = null;
@@ -93,7 +110,7 @@ export function createPreview(deps: PreviewDeps) {
     } finally {
       creating = false;
     }
-    const tab: Tab = { id: nextTabId++, view, title: '' };
+    const tab: Tab = { id: nextTabId++, view, title: '', url, loading: true, error: null };
     w.contentView.addChildView(view);
     const [cw, ch] = w.getContentSize();
     view.setBounds({ x: 0, y: 0, width: cw ?? 0, height: ch ?? 0 });
@@ -101,10 +118,31 @@ export function createPreview(deps: PreviewDeps) {
     const wc = view.webContents;
     hardenWebContents(wc, [origin]);
     wc.on('console-message', (event) => diag.push(event.level === 'error' ? 'error' : 'console', event.message));
-    wc.on('did-fail-load', (_e, code, desc, u) => {
-      if (code !== -3) diag.push('load-failed', `${desc} (${code}) ${u}`);
+    wc.on('did-start-loading', () => {
+      tab.loading = true;
+      tab.error = null;
     });
-    wc.on('render-process-gone', (_e, d) => diag.push('crashed', `Renderer gone: ${d.reason}`));
+    wc.on('did-stop-loading', () => {
+      tab.loading = false;
+    });
+    wc.on('did-navigate', (_e, u) => {
+      tab.url = u;
+    });
+    wc.on('did-navigate-in-page', (_e, u) => {
+      tab.url = u;
+    });
+    wc.on('did-fail-load', (_e, code, desc, u, isMain) => {
+      if (code === -3) return;
+      diag.push('load-failed', `${desc} (${code}) ${u}`);
+      if (isMain) tab.error = `${desc} (${code})`.slice(0, 300);
+    });
+    wc.on('render-process-gone', (_e, d) => {
+      tab.error = `Renderer gone: ${d.reason}`.slice(0, 300);
+      diag.push('crashed', `Renderer gone: ${d.reason}`);
+    });
+    wc.on('found-in-page', (_e, r) => {
+      if (tab.id === activeId) findResult = { matches: r.matches, active: r.activeMatchOrdinal };
+    });
     wc.on('page-title-updated', (_e, t) => {
       tab.title = String(t).slice(0, 200);
     });
@@ -115,6 +153,10 @@ export function createPreview(deps: PreviewDeps) {
 
   function select(id: number) {
     if (!tabs.some((t) => t.id === id)) return;
+    if (activeId !== id) {
+      activeWc()?.stopFindInPage('clearSelection');
+      findResult = null;
+    }
     activeId = id;
     for (const t of tabs) t.view.setVisible(t.id === id);
   }
@@ -149,7 +191,14 @@ export function createPreview(deps: PreviewDeps) {
       win = null;
       if (state === 'ready') void stop();
     });
-    addTab(target.origin);
+    // Restore the pages that were open before the last stop, re-validated against the new origin.
+    const created: Tab[] = [];
+    for (const p of (saved?.paths ?? ['/']).slice(0, MAX_TABS)) {
+      const r = resolveAddress(p, target.origin);
+      created.push(addTab(r.ok ? r.url : target.origin));
+    }
+    const want = created[saved?.active ?? 0];
+    if (want) select(want.id);
   }
 
   async function start(): Promise<PreviewStatus> {
@@ -242,8 +291,10 @@ export function createPreview(deps: PreviewDeps) {
     const d = diag.snapshot();
     const h = activeWc()?.navigationHistory ?? null;
     return { state, origin, message, warnings: warnings.slice(), diagnostics: d.items, dropped: d.dropped, canGoBack: h?.canGoBack() ?? false, canGoForward: h?.canGoForward() ?? false,
-      tabs: tabs.map((t) => ({ id: t.id, title: t.title, url: t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL().slice(0, 2048) })),
+      tabs: tabs.map((t) => ({ id: t.id, title: t.title, url: t.url.slice(0, 2048), loading: t.loading, error: t.error })),
       activeTab: activeId,
+      zoom: activeWc()?.getZoomFactor() ?? 1,
+      find: findResult,
     };
   }
 
@@ -285,6 +336,28 @@ export function createPreview(deps: PreviewDeps) {
     return status();
   }
 
+  /** Zoom of the active tab, 50% to 300% in 10% steps. */
+  function zoom(action: 'in' | 'out' | 'reset'): PreviewStatus {
+    const wc = activeWc();
+    if (wc) wc.setZoomFactor(nextZoom(wc.getZoomFactor(), action));
+    return status();
+  }
+
+  /** Find in the active tab; results come back through found-in-page. */
+  function find(action: 'find' | 'next' | 'prev' | 'clear', text?: string): PreviewStatus {
+    const wc = activeWc();
+    if (!wc) return status();
+    if (action === 'clear' || (action === 'find' && !text)) {
+      wc.stopFindInPage('clearSelection');
+      findResult = null;
+      lastFind = '';
+    } else if (action === 'find') {
+      lastFind = text!;
+      wc.findInPage(text!);
+    } else if (lastFind) wc.findInPage(lastFind, { forward: action === 'next', findNext: true });
+    return status();
+  }
+
   /** Address bar: loads a page of the verified origin in the active tab; anything else is rejected. */
   function go(input: string): PreviewStatus {
     if (state !== 'ready' || !tabOrigin) throw new AppError('NOT_FOUND', 'The preview is not running.');
@@ -299,6 +372,8 @@ export function createPreview(deps: PreviewDeps) {
     start,
     tab,
     go,
+    zoom,
+    find,
     stop,
     status,
     nav,
@@ -313,6 +388,6 @@ export function createPreview(deps: PreviewDeps) {
   };
 }
 
-export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status' | 'preview:nav' | 'preview:device' | 'preview:tab' | 'preview:go'> {
-  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status(), 'preview:nav': (a) => p.nav(a.action), 'preview:device': (a) => p.device(a.device), 'preview:tab': (a) => p.tab(a.action, a.id), 'preview:go': (a) => p.go(a.url) };
+export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status' | 'preview:nav' | 'preview:device' | 'preview:tab' | 'preview:go' | 'preview:zoom' | 'preview:find'> {
+  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status(), 'preview:nav': (a) => p.nav(a.action), 'preview:device': (a) => p.device(a.device), 'preview:tab': (a) => p.tab(a.action, a.id), 'preview:go': (a) => p.go(a.url), 'preview:zoom': (a) => p.zoom(a.action), 'preview:find': (a) => p.find(a.action, a.text) };
 }
