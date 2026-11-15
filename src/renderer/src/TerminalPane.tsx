@@ -1,6 +1,5 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { useIsActive } from './project-api';
-import { Button } from '@astryxdesign/core/Button';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { createPortal } from 'react-dom';
@@ -284,9 +283,9 @@ export function TerminalPane({ api, headSlot = null }: { api: OrbyteBridge; head
               : 'No terminal running.'}
         </span>
         {status.kind === 'running' && (
-          <Button variant="ghost" label="Kill terminal" icon={<Icon name="square" />} onClick={() => void ctls.current.get(active.key)?.kill()} />
+          <button type="button" className="icon-btn ghost" aria-label="Kill terminal" title="Kill terminal" onClick={() => void ctls.current.get(active.key)?.kill()}><Icon name="square" /></button>
         )}
-        <Button variant="ghost" label="New terminal" icon={<Icon name="plus" />} onClick={newTerminal} />
+        <button type="button" className="icon-btn ghost" aria-label="New terminal" title="New terminal" onClick={newTerminal}><Icon name="plus" /></button>
       </div>
     </>;
   return (

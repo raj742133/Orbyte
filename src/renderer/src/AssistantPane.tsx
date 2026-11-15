@@ -547,7 +547,11 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   // Orbyte cannot ask agy whether it is signed in, so Sign in is offered only on evidence that it is not:
   // a failure in the open chat, or the most recently finished task having failed.
   const lastDone = (tasks ?? []).filter((t) => t.status === 'completed' || t.status === 'failed').sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  const showSignIn = isLoginCli(selected) && (failures.length > 0 || lastDone?.status === 'failed');
+  // A later reply clears an earlier failure: once the CLI answered, it is evidently signed in.
+  const evs = chat?.events ?? [];
+  const lastFail = evs.reduce((n, e, i) => (e.type === 'error' || e.type === 'patch.failed' ? i : n), -1);
+  const lastReply = evs.reduce((n, e, i) => (e.type === 'model.response' ? i : n), -1);
+  const showSignIn = isLoginCli(selected) && (lastFail > lastReply || (!chat && lastDone?.status === 'failed'));
 
   const providerSelect = (id: string) =>
     providers.length > 0 && (
