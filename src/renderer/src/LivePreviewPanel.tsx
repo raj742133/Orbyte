@@ -39,6 +39,10 @@ export function LivePreviewPanel() {
     const r = await api.preview.nav({ action });
     if (r.ok) setStatus(r.data);
   };
+  const device = async (d: 'desktop' | 'tablet' | 'mobile') => {
+    const r = await api.preview.device({ device: d });
+    if (r.ok) setStatus(r.data);
+  };
   const stop = async () => {
     const r = await api.preview.stop({});
     if (r.ok) setStatus(r.data);
@@ -59,6 +63,11 @@ export function LivePreviewPanel() {
             <button type="button" className="icon-btn ghost" aria-label="Back" title="Back" disabled={!status.canGoBack} onClick={() => void nav('back')}><Icon name="chevronLeft" /></button>
             <button type="button" className="icon-btn ghost" aria-label="Forward" title="Forward" disabled={!status.canGoForward} onClick={() => void nav('forward')}><Icon name="chevronRight" /></button>
             <button type="button" className="icon-btn ghost" aria-label="Reload" title="Reload" onClick={() => void nav('reload')}><Icon name="refresh" /></button>
+            <select className="preview-device" aria-label="Window size" defaultValue="desktop" onChange={(e) => void device(e.target.value as 'desktop' | 'tablet' | 'mobile')}>
+              <option value="desktop">Desktop</option>
+              <option value="tablet">Tablet 768×1024</option>
+              <option value="mobile">Mobile 375×812</option>
+            </select>
           </span>
         )}
         {live ? (
