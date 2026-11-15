@@ -31,7 +31,7 @@ import {
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
 import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
-import { PreviewDevice, PreviewEmpty, PreviewNav, PreviewStatus } from '../schemas/preview';
+import { PreviewDevice, PreviewEmpty, PreviewGo, PreviewNav, PreviewStatus, PreviewTab } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
 import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import type { Channel } from './channels';
@@ -122,6 +122,8 @@ export const CONTRACT = {
   'preview:stop': { request: scoped(PreviewEmpty), response: PreviewStatus, permission: 'read' },
   'preview:status': { request: scoped(PreviewEmpty), response: PreviewStatus, permission: 'read' },
   'preview:device': { request: scoped(PreviewDevice), response: PreviewStatus, permission: 'read' },
+  'preview:tab': { request: scoped(PreviewTab), response: PreviewStatus, permission: 'read' },
+  'preview:go': { request: scoped(PreviewGo), response: PreviewStatus, permission: 'read' },
   'preview:nav': { request: scoped(PreviewNav), response: PreviewStatus, permission: 'read' },
   'tasks:cancel': { request: scoped(TaskIdRequest), response: TaskCancelResult, permission: 'read' },
   'approvals:pending': {

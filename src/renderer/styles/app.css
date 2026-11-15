@@ -2092,3 +2092,10 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .project-agents-btn:hover {
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
+
+.preview-tabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.preview-tab { display: inline-flex; align-items: center; max-width: 180px; border-radius: 6px; }
+.preview-tab[data-active='true'] { background: var(--surface-2, rgba(127, 127, 127, 0.18)); }
+.preview-tab > button:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.preview-address { margin-top: 6px; }
+.preview-address-input { width: 100%; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border, rgba(127, 127, 127, 0.4)); background: transparent; color: inherit; }

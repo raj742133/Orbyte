@@ -93,3 +93,28 @@ export function isAllowedRequest(url: string, origin: string): boolean {
     return false;
   }
 }
+
+export const MAX_TABS = 8;
+
+export type Address = { ok: true; url: string } | { ok: false; message: string };
+
+/**
+ * The address bar accepts only a page on the already-verified dev-server origin: either an absolute URL with exactly
+ * that origin or a path ("/x", "?q", "#h") resolved against it. Anything else, including credentials in the URL,
+ * other ports, other hosts and other schemes, is rejected with a message the user can act on.
+ */
+export function resolveAddress(input: string, origin: string): Address {
+  const text = input.trim();
+  if (!text) return { ok: false, message: 'Enter a URL or a path on the dev server.' };
+  if (text.length > 2048) return { ok: false, message: 'That address is too long.' };
+  let u: URL;
+  try {
+    u = /^[/?#]/.test(text) ? new URL(text, origin) : new URL(text);
+  } catch {
+    return { ok: false, message: `Not a valid address. Use a path like /about or a full ${origin} URL.` };
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, message: 'Only http and https pages on the dev server can be opened.' };
+  if (u.username || u.password) return { ok: false, message: 'Addresses with a username or password are not allowed.' };
+  if (`${u.protocol}//${u.host}`.toLowerCase() !== origin.toLowerCase()) return { ok: false, message: `Only pages on ${origin} can be opened in the preview.` };
+  return { ok: true, url: u.href };
+}

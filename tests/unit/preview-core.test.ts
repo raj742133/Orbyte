@@ -1,6 +1,6 @@
 // Phase 6 Live Preview helpers: URL discovery, port ownership, bounded redacted diagnostics, request allow-list.
 import { describe, expect, it } from 'vitest';
-import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, parseNetstat } from '../../src/main/preview-core';
+import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, parseNetstat, resolveAddress } from '../../src/main/preview-core';
 
 describe('extractLocalTarget', () => {
   it.each([
@@ -72,4 +72,39 @@ describe('isAllowedRequest', () => {
   it('blocks everything else', () => {
     for (const u of ['http://localhost:5174/', 'http://evil.example/', 'https://localhost:5173/', 'file:///C:/x', 'app://orbyte/', 'garbage']) expect(isAllowedRequest(u, o)).toBe(false);
   });
+});
+
+describe('resolveAddress', () => {
+  const o = 'http://localhost:5173';
+  it.each([
+    ['/about', 'http://localhost:5173/about'],
+    ['?q=1', 'http://localhost:5173/?q=1'],
+    ['#top', 'http://localhost:5173/#top'],
+    ['  http://localhost:5173/x/y?z=1  ', 'http://localhost:5173/x/y?z=1'],
+    ['HTTP://LOCALHOST:5173/A', 'http://localhost:5173/A'],
+  ])('accepts %s', (input, url) => expect(resolveAddress(input, o)).toEqual({ ok: true, url }));
+
+  it.each([
+    '',
+    '   ',
+    'http://localhost:3000/',
+    'http://127.0.0.1:5173/',
+    'https://localhost:5173/',
+    'https://evil.example/',
+    'http://localhost:5173@evil.example/',
+    'http://user:pw@localhost:5173/',
+    'javascript:alert(1)',
+    'file:///C:/Windows/win.ini',
+    'data:text/html,hi',
+    'localhost:5173/x',
+    '//evil.example/x',
+    'about',
+    'http://localhost:5173/' + 'a'.repeat(2100),
+  ])('rejects %j with a message', (input) => {
+    const r = resolveAddress(input, o);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message.length).toBeGreaterThan(5);
+  });
+
+  it('caps tabs at a small number', () => expect(MAX_TABS).toBeGreaterThan(1));
 });
