@@ -12,7 +12,8 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "test:real": "npm run build && npx tsx tests/e2e/real-claude.manual.ts && npx tsx tests/e2e/real-agy.manual.ts"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.11",
