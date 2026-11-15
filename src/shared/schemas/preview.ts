@@ -17,5 +17,9 @@ export const PreviewStatus = z.object({
   warnings: z.array(z.string()),
   diagnostics: z.array(PreviewDiag),
   dropped: z.number(),
+  canGoBack: z.boolean().optional(),
+  canGoForward: z.boolean().optional(),
 });
+
+export const PreviewNav = z.object({ action: z.enum(['back', 'forward', 'reload']) }).strict();
 export type PreviewStatus = z.infer<typeof PreviewStatus>;
