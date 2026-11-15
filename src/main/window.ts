@@ -86,9 +86,17 @@ export function hardenWebContents(contents: WebContents, allowed: readonly strin
   contents.on('will-attach-webview', (event) => event.preventDefault());
 }
 
-export function hardenSession(session: Session): void {
-  session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
+/** `micOrigins`: the only origins that may use the microphone, audio only (dictation). Everything else stays denied. */
+export function hardenSession(session: Session, micOrigins: readonly string[] = []): void {
+  const mic = (origin: string | null | undefined | false) => !!origin && micOrigins.includes(origin);
+  session.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+    callback(permission === 'media' && mic(details.requestingUrl && originOf(details.requestingUrl)) && types.length > 0 && types.every((t) => t === 'audio'));
+  });
+  session.setPermissionCheckHandler((_wc, permission, origin, details) => {
+    const t = (details as { mediaType?: string }).mediaType;
+    return permission === 'media' && mic(origin && originOf(origin)) && t === 'audio';
+  });
   session.setDevicePermissionHandler(() => false);
   session.on('will-download', (event) => event.preventDefault());
 }

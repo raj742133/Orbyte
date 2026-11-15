@@ -2104,3 +2104,7 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .preview-shot { margin: 4px 0; } .preview-shot img { max-width: 100%; max-height: 240px; border: 1px solid var(--border, #444); }
 .preview-zoom { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
 .preview-tab-error { color: var(--danger, #e5534b); }
+
+.icon-btn.recording { color: var(--danger, #e5484d); animation: rec-pulse 1.4s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .icon-btn.recording { animation: none; } }

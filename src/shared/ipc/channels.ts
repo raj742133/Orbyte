@@ -62,6 +62,11 @@ export const CHANNELS = [
   'preview:devtools',
   'preview:shot',
   'preview:inspect',
+  'voice:status',
+  'voice:download',
+  'voice:start',
+  'voice:audio',
+  'voice:stop',
   'approvals:pending',
   'approvals:decide',
 ] as const;
@@ -69,7 +74,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed', 'voice:text'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>
