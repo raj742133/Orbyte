@@ -2,7 +2,7 @@
 import { basename, join, resolve } from 'node:path';
 import { AppError } from './errors';
 import { MAX_PROJECTS } from '../shared/schemas/projects';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
 import { CHANNELS } from '../shared/ipc/channels';
 import type { Settings } from '../shared/schemas/app';
 import { createRouter, originOf, type Handlers } from './ipc/router';
@@ -26,6 +26,7 @@ import { taskRunHandlers } from './agent/tasks';
 import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
 import { terminalHandlers } from './pty';
+import { createVoice, voiceHandlers } from './voice';
 import { workspaceHandlers } from './workspace-session';
 import { allowedOrigins, APP_ORIGIN, createWindowOptions, devCsp, hardenSession, hardenWebContents, loopbackOrigin, windowColors } from './window';
 
@@ -210,6 +211,15 @@ The agent may read files here and propose changes. Each change still needs your 
     },
   });
   skillContext = skills.context;
+  const voice = createVoice({
+    dir: join(app.getPath('userData'), 'voice-models'),
+    emit: (t) => mainWindow?.webContents.send('voice:text', t),
+    spawnWorker: () => {
+      const c = utilityProcess.fork(join(__dirname, 'voice-worker.js'), [], { serviceName: 'orbyte-voice', stdio: 'ignore' });
+      return { postMessage: (m) => c.postMessage(m), on: (e: string, cb: (m: never) => void) => void c.on(e as 'message', cb as never), kill: () => void c.kill() };
+    },
+  });
+  app.on('will-quit', () => voice.dispose());
   const handlers: Handlers = {
     'projects:list': () =>
       projects.list().map((c) => ({
@@ -256,6 +266,7 @@ The agent may read files here and propose changes. Each change still needs your 
     ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect'], (c) => previewHandlers(c.preview)),
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),
+    ...voiceHandlers(voice),
     ...scopedHandlers(projects, WORKSPACE_KEYS, (c) => workspaceHandlers(c.workspace, pickFolder)),
     ...scopedHandlers(projects, ['terminal:create', 'terminal:write', 'terminal:resize', 'terminal:kill'], (c) => terminalHandlers(c.terminals)),
   };
@@ -288,7 +299,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    hardenSession(session.defaultSession);
+    hardenSession(session.defaultSession, ALLOWED);
     protocol.handle('app', createAppProtocolHandler(join(__dirname, '../renderer')));
     const devOrigin = isDevBuild ? loopbackOrigin(devServerUrl) : null;
     if (devOrigin) {

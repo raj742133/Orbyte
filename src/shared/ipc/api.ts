@@ -1,3 +1,4 @@
+import type { VoiceText } from '../schemas/voice';
 // Type of `window.orbyte`, derived from the contract. Types only; no runtime code.
 import type { Result } from '../schemas/app';
 import type { TerminalDataEvent, TerminalExitEvent } from '../schemas/terminal';
@@ -43,6 +44,7 @@ export interface EventPayloads {
   'projects:changed': { at: number };
   'terminal:data': TerminalDataEvent;
   'terminal:exit': TerminalExitEvent;
+  'voice:text': VoiceText;
 }
 export interface OrbyteEvents {
   on<E extends EventName>(name: E, cb: (payload: EventPayloads[E]) => void): () => void;

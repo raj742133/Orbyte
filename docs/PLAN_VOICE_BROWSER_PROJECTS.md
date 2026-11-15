@@ -66,3 +66,12 @@ Dependencies: `sherpa-onnx-node` (+ `sherpa-onnx-win-x64`), models downloaded no
 ## Approval needed
 1. Go with this order (A -> B -> C)?  2. OK to add `sherpa-onnx-node` once the load check passes?
 3. OK to download models (size shown first) when you enable voice?
+
+## C. Status (voice dictation, built)
+Done: push-to-dictate mic button in the task composer. `sherpa-onnx-node` 2.0.1 (exact) runs a streaming zipformer en-20M int8
+recognizer in a utilityProcess (`voice-worker`); the renderer streams 16 kHz Int16 PCM (ScriptProcessor, base64) over `voice:audio`;
+partials and finals return as the `voice:text` event. Models: three per-file int8 downloads (~43.6 MB, not the 128 MB tar.bz2), pinned by
+HF revision, size and SHA-256, hashed while streaming, downloaded only after a consent dialog, stored in userData/voice-models.
+Mic permission is allowed only for audio-only requests from the app origins; the mic opens only after the button is pressed.
+Not built (deliberately): Silero VAD (recognizer endpointing is used), saved audio/transcripts/retention, Whisper re-pass, cloud ASR.
+Unverified: mic capture end to end in the real app; sherpa-onnx-node loading from a packaged (asar) build; CPU/RAM on the 7.7 GB target.

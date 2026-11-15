@@ -4,13 +4,14 @@
 // through the validated IPC contract; main decides what happens.
 import { Button } from '@astryxdesign/core/Button';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useDictation } from './dictation';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
 import type { Provider } from '../../shared/schemas/providers';
 import type { SkillList } from '../../shared/schemas/skills';
 import { Icon, type IconName } from './icons';
 
-type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills'>>;
+type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
 type Pending = { taskId: string; patch: PatchArtifact };
 type Detail = { taskId: string; events: AgentEvent[]; artifacts: PatchArtifact[] };
 export type AssistantContext = { file?: string | null; project?: string | null; onApplied?: (path: string) => void };
@@ -328,6 +329,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providerId, setProviderId] = useState('');
   const [prompt, setPrompt] = useState('');
+  // Dictation: text already in the box stays; the live fragment follows it until it is final.
+  const dictBase = useRef('');
+  const dictation = useDictation(api.voice, api.events, (kind, text) => {
+    const sep = dictBase.current && !/\s$/.test(dictBase.current) ? ' ' : '';
+    const next = dictBase.current + sep + text;
+    if (kind === 'final') dictBase.current = next + ' ';
+    setPrompt(next.slice(0, 8000));
+  });
   const [runModel, setRunModel] = useState('');
   const [runEffort, setRunEffort] = useState('');
   const [autonomous, setAutonomous] = useState(false);
@@ -880,6 +889,22 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </span>
             )}
             <span className="composer-spacer" />
+            {api.voice && (
+              <button
+                type="button"
+                className={`icon-btn${dictation.listening ? ' recording' : ''}`}
+                aria-label={dictation.listening ? 'Stop dictation' : 'Dictate'}
+                aria-pressed={dictation.listening}
+                title={dictation.listening ? 'Stop dictation (microphone is on)' : 'Dictate (on-device speech recognition)'}
+                disabled={dictation.busy || providers.length === 0}
+                onClick={() => {
+                  if (!dictation.listening) dictBase.current = prompt;
+                  dictation.toggle();
+                }}
+              >
+                <Icon name="mic" />
+              </button>
+            )}
             {active ? (
               <Button variant="secondary" label={`Cancel task ${short(active.id)}`} icon={<Icon name="square" />} onClick={() => void cancelTask(active.id)} />
             ) : (
@@ -888,6 +913,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </button>
             )}
           </div>
+          {dictation.error && <p className="composer-note" role="alert">{dictation.error}</p>}
           <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
           {open && !active && chat && canUndo(chat.events) && (
             <p className="muted small composer-note">

@@ -1,0 +1,102 @@
+// Push-to-dictate for the task composer. The microphone is opened only after the user presses the button (and, the first time,
+// agrees to the ~44 MB on-device model download). Audio goes to the main process as 16 kHz mono PCM; nothing is stored or uploaded.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { OrbyteBridge } from '../../shared/ipc/api';
+import { confirmDialog } from './ConfirmDialog';
+
+type VoiceApi = OrbyteBridge['voice'];
+export interface Dictation {
+  listening: boolean;
+  busy: boolean;
+  error: string | null;
+  toggle: () => void;
+}
+
+function toBase64(pcm: Int16Array): string {
+  const b = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** `onText(kind, text)`: partial replaces the live fragment; final commits it. */
+export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['events'] | undefined, onText: (kind: 'partial' | 'final', text: string) => void): Dictation {
+  const [listening, setListening] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const rig = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | null>(null);
+  const cb = useRef(onText);
+  cb.current = onText;
+
+  useEffect(() => events?.on('voice:text', (e) => cb.current(e.kind, e.text)), [events]);
+
+  const release = useCallback(() => {
+    const r = rig.current;
+    rig.current = null;
+    if (!r) return;
+    r.node.onaudioprocess = null;
+    r.node.disconnect();
+    r.stream.getTracks().forEach((t) => t.stop());
+    void r.ctx.close();
+  }, []);
+
+  const stop = useCallback(async () => {
+    release();
+    setListening(false);
+    await voice?.stop({});
+  }, [release, voice]);
+
+  useEffect(() => () => void stop(), [stop]);
+
+  const toggle = useCallback(async () => {
+    if (!voice || busy) return;
+    if (listening) return void (await stop());
+    setBusy(true);
+    setError(null);
+    try {
+      let st = await voice.status({});
+      if (!st.ok) throw new Error(st.message);
+      if (st.data.state === 'missing') {
+        const mb = Math.round(st.data.downloadBytes / 1e6);
+        const ok = await confirmDialog(`Dictation runs on this computer. It needs a one-time download of about ${mb} MB of speech models (from huggingface.co, checked against fixed hashes). Nothing you say leaves the app. Download now?`, 'Download');
+        if (!ok) return;
+        await voice.download({});
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 700));
+          st = await voice.status({});
+          if (!st.ok) throw new Error(st.message);
+          if (st.data.state !== 'downloading') break;
+        }
+        if (st.data.state !== 'ready') throw new Error(st.data.error ?? 'Download did not finish');
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      const s = await voice.start({});
+      if (!s.ok) {
+        stream.getTracks().forEach((t) => t.stop());
+        throw new Error(s.message);
+      }
+      const ctx = new AudioContext({ sampleRate: 16000 });
+      const node = ctx.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = (ev) => {
+        const f = ev.inputBuffer.getChannelData(0);
+        const pcm = new Int16Array(f.length);
+        for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i] ?? 0)) * 32767;
+        void voice.audio({ pcm: toBase64(pcm) });
+      };
+      const src = ctx.createMediaStreamSource(stream);
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      src.connect(node);
+      node.connect(mute).connect(ctx.destination);
+      rig.current = { ctx, stream, node };
+      setListening(true);
+    } catch (e) {
+      release();
+      setError(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone access was denied.' : e instanceof Error ? e.message.slice(0, 160) : 'Dictation failed');
+    } finally {
+      setBusy(false);
+    }
+  }, [voice, busy, listening, stop, release]);
+
+  return { listening, busy, error, toggle: () => void toggle() };
+}
