@@ -39,7 +39,12 @@ Windows worktree file locks (retry, ask before removal).
 Status (2026-11-15): DONE: `WebContentsView` per tab (max 8, shared per-preview session, not one partition per tab), tab strip,
 loopback-origin-only address bar (Zod, exact verified origin), back/forward/reload, device presets, per-tab loading and error
 markers, find-in-page, zoom (50-300%), open tabs restored after a preview stop/start (in memory only, not across an app restart).
-NOT DONE: DevTools view, screenshot, agent-drivable tool set (`webContents.debugger`), optional external headless Chrome.
+Also DONE: screenshot (PNG, JPEG fallback, 1280px/3.5MB cap), DevTools (detached window, `devtools:` allowed in the preview
+session filter), and an agent tool set as Zod-validated IPC `preview:inspect` (text, accessibility tree via `webContents.debugger`,
+click, type, console, network ring of 100). Output is redacted, capped at 40k chars and marked untrusted; the channel is a
+'write' permission, so safe mode blocks it. Panel UI exposes all of it.
+NOT DONE: wiring `preview:inspect`/`preview:shot` into a CLI agent's tool list (they are callable by the renderer/main only),
+DevTools as a docked sibling view (it opens in its own window), optional external headless Chrome (only if wanted later).
 Dependencies: none required. Risk: view z-order/bounds sync with the React layout; prompt injection from page text.
 
 ## C. Voice transcription

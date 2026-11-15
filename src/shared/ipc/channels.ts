@@ -59,6 +59,9 @@ export const CHANNELS = [
   'preview:go',
   'preview:zoom',
   'preview:find',
+  'preview:devtools',
+  'preview:shot',
+  'preview:inspect',
   'approvals:pending',
   'approvals:decide',
 ] as const;

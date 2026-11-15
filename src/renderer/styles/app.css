@@ -2101,5 +2101,6 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .preview-address-input { width: 100%; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border, rgba(127, 127, 127, 0.4)); background: transparent; color: inherit; }
 .preview-find { display: flex; gap: 4px; align-items: center; margin-top: 6px; }
 .preview-find .preview-address-input { flex: 1; min-width: 0; }
+.preview-shot { margin: 4px 0; } .preview-shot img { max-width: 100%; max-height: 240px; border: 1px solid var(--border, #444); }
 .preview-zoom { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
 .preview-tab-error { color: var(--danger, #e5534b); }

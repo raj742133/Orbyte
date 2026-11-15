@@ -33,7 +33,7 @@ async function boot(port: number) {
       "http.createServer((req, res) => {",
       "  if (req.url === '/boom') return req.destroy();",
       "  res.setHeader('content-type', 'text/html');",
-      "  res.end('<h1>fixture</h1><script>console.error(\"fixture-error\")</script><img src=\"http://example.invalid/x.png\">');",
+      "  res.end('<h1>fixture</h1><input id=q aria-label=Query><button id=b onclick=document.title=7>go</button><script>console.error(\"fixture-error\")</script><img src=\"http://example.invalid/x.png\">');",
       `}).listen(${port}, '127.0.0.1', () => console.log('Local: http://127.0.0.1:${port}/'));`,
     ].join('\n'),
   );
@@ -241,4 +241,63 @@ test('find, zoom, per-tab error state, and open tabs restored after stop/start',
   await panel.getByRole('button', { name: 'Stop' }).click();
   await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
   await expect.poll(() => listening(PORT + 7), { timeout: 10_000 }).toBe(false);
+});
+
+test('screenshot, DevTools, and agent inspect tools return bounded untrusted output', async () => {
+  await boot(PORT + 8);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
+  const panel = page.getByRole('region', { name: 'Dev server' });
+  await panel.getByRole('button', { name: 'Start dev server' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
+  await expect(panel.getByRole('status', { name: 'Loading' })).toHaveCount(0, { timeout: 15_000 });
+
+  const tools = panel.getByRole('group', { name: 'Inspect tools' });
+  const out = panel.getByLabel('Inspect output');
+
+  // Screenshot comes back as an inline image.
+  await tools.getByRole('button', { name: 'Screenshot' }).click();
+  await expect(panel.getByRole('img', { name: /^Preview screenshot \d+×\d+$/ })).toBeVisible({ timeout: 10_000 });
+
+  // Read text, accessibility tree, console, network: all marked untrusted.
+  await tools.getByLabel('Inspect action').selectOption('text');
+  await tools.getByRole('button', { name: 'Run' }).click();
+  await expect(out).toContainText('untrusted page content');
+  await expect(out).toContainText('fixture');
+  await tools.getByLabel('Inspect action').selectOption('ax');
+  await tools.getByRole('button', { name: 'Run' }).click();
+  await expect(out).toContainText('heading');
+  await tools.getByLabel('Inspect action').selectOption('console');
+  await tools.getByRole('button', { name: 'Run' }).click();
+  await expect(out).toContainText('fixture-error');
+  await tools.getByLabel('Inspect action').selectOption('network');
+  await tools.getByRole('button', { name: 'Run' }).click();
+  await expect(out).toContainText(`http://127.0.0.1:${PORT + 8}/`);
+
+  // Type and click act on the page.
+  await tools.getByLabel('Inspect action').selectOption('type');
+  await tools.getByLabel('Selector').fill('#q');
+  await tools.getByLabel('Text to type').fill('hello');
+  await tools.getByRole('button', { name: 'Run' }).click();
+  await expect(out).toContainText('typed 5 characters');
+  await tools.getByLabel('Inspect action').selectOption('click');
+  await tools.getByLabel('Selector').fill('#b');
+  await tools.getByRole('button', { name: 'Run' }).click();
+  await expect(out).toContainText('clicked <button>');
+  await expect(panel.getByRole('tab', { name: '7' })).toBeVisible({ timeout: 10_000 });
+  await tools.getByLabel('Selector').fill('#nope');
+  await tools.getByRole('button', { name: 'Run' }).click();
+  await expect(out).toContainText('no element matches');
+
+  // DevTools opens and closes for the active tab.
+  await tools.getByRole('button', { name: 'DevTools' }).click();
+  await expect(tools.getByRole('button', { name: 'DevTools' })).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+  await tools.getByRole('button', { name: 'DevTools' }).click();
+  await expect(tools.getByRole('button', { name: 'DevTools' })).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
+
+  await panel.getByRole('button', { name: 'Stop' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
+  await expect.poll(() => listening(PORT + 8), { timeout: 10_000 }).toBe(false);
 });

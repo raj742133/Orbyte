@@ -15,6 +15,11 @@ export function LivePreviewPanel() {
   const [error, setError] = useState<string | null>(null);
   const [addr, setAddr] = useState('');
   const [findText, setFindText] = useState('');
+  const [shot, setShot] = useState<{ dataUrl: string; width: number; height: number } | null>(null);
+  const [tool, setTool] = useState<'text' | 'ax' | 'click' | 'type' | 'console' | 'network'>('text');
+  const [selector, setSelector] = useState('');
+  const [typed, setTyped] = useState('');
+  const [toolOut, setToolOut] = useState<string | null>(null);
   const editing = useRef(false);
   const activeUrl = status.tabs?.find((t) => t.id === status.activeTab)?.url ?? '';
   useEffect(() => {
@@ -72,6 +77,22 @@ export function LivePreviewPanel() {
   const find = async (action: 'find' | 'next' | 'prev' | 'clear', text?: string) => {
     const r = await api.preview.find(text === undefined ? { action } : { action, text });
     if (r.ok) setStatus(r.data);
+  };
+  const devtools = async () => {
+    const r = await api.preview.devtools({ action: status.devtools ? 'close' : 'open' });
+    if (r.ok) setStatus(r.data);
+  };
+  const takeShot = async () => {
+    setError(null);
+    const r = await api.preview.shot({});
+    if (r.ok) setShot(r.data);
+    else setError(r.message);
+  };
+  const runTool = async () => {
+    setError(null);
+    const r = await api.preview.inspect({ action: tool, ...(selector ? { selector } : {}), ...(tool === 'type' ? { text: typed } : {}) });
+    if (r.ok) setToolOut(r.data.content + (r.data.truncated ? '\n[truncated]' : ''));
+    else setError(r.message);
   };
   const stop = async () => {
     const r = await api.preview.stop({});
@@ -161,6 +182,32 @@ export function LivePreviewPanel() {
               <button type="button" className="icon-btn ghost" aria-label="Zoom in" title="Zoom in" onClick={() => void zoom('in')}>+</button>
             </span>
           </div>
+          <div className="preview-find" role="group" aria-label="Inspect tools">
+            <button type="button" className="ghost small" aria-pressed={!!status.devtools} onClick={() => void devtools()}>DevTools</button>
+            <button type="button" className="ghost small" onClick={() => void takeShot()}>Screenshot</button>
+            <select className="preview-device" aria-label="Inspect action" value={tool} onChange={(e) => setTool(e.target.value as typeof tool)}>
+              <option value="text">Read text</option>
+              <option value="ax">Accessibility tree</option>
+              <option value="console">Console</option>
+              <option value="network">Network</option>
+              <option value="click">Click</option>
+              <option value="type">Type</option>
+            </select>
+            {(tool === 'click' || tool === 'type') && (
+              <input className="preview-address-input" aria-label="Selector" spellCheck={false} placeholder="CSS selector" value={selector} onChange={(e) => setSelector(e.target.value)} />
+            )}
+            {tool === 'type' && (
+              <input className="preview-address-input" aria-label="Text to type" spellCheck={false} placeholder="Text" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            )}
+            <button type="button" className="ghost small" onClick={() => void runTool()}>Run</button>
+          </div>
+          {shot ? (
+            <figure className="preview-shot">
+              <img src={shot.dataUrl} alt={`Preview screenshot ${shot.width}×${shot.height}`} />
+              <button type="button" className="ghost small" onClick={() => setShot(null)}>Dismiss screenshot</button>
+            </figure>
+          ) : null}
+          {toolOut !== null ? <pre className="proof-evidence" aria-label="Inspect output">{toolOut}</pre> : null}
         </>
       )}
       {error ? <p className="small proof-error" role="alert">{error}</p> : null}
