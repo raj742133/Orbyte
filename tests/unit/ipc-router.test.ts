@@ -75,6 +75,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     },
     'tasks:cancel': () => ({ cancelled: false }),
     'preview:start': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }), 'preview:stop': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }), 'preview:status': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
+    'preview:nav': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
@@ -226,6 +227,8 @@ describe('router', () => {
     expect(start).not.toHaveBeenCalled();
     expect(await router({ safe: true })('preview:stop', ORIGIN, {})).toEqual({ ok: true, data: idle });
     expect(await router({ safe: true })('preview:status', ORIGIN, {})).toEqual({ ok: true, data: idle });
+    expect((await router({ safe: true })('preview:nav', ORIGIN, { action: 'back' })).ok).toBe(true);
+    expect((await router({ safe: true })('preview:nav', ORIGIN, { action: 'goto-evil' })).ok).toBe(false);
   });
 
   it('maps AppError to its code and redacts the message', async () => {

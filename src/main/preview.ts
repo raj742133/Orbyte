@@ -31,6 +31,7 @@ export function createPreview(deps: PreviewDeps) {
   let warnings: string[] = [];
   let child: ReturnType<typeof spawn> | null = null;
   let win: BrowserWindow | null = null;
+  let wcRef: Electron.WebContents | null = null;
   let timer: NodeJS.Timeout | null = null;
   let generation = 0;
   /** True while the preview's own view is being built, so the app-wide hardening (own origin only) is skipped. */
@@ -53,6 +54,7 @@ export function createPreview(deps: PreviewDeps) {
     timer = null;
     const w = win;
     win = null;
+    wcRef = null;
     if (w && !w.isDestroyed()) w.destroy();
     const c = child;
     child = null;
@@ -90,6 +92,7 @@ export function createPreview(deps: PreviewDeps) {
         if (state === 'ready') void stop();
       });
       const wc = view.webContents;
+      wcRef = wc;
       hardenWebContents(wc, [target.origin]);
       wc.on('console-message', (event) => diag.push(event.level === 'error' ? 'error' : 'console', event.message));
       wc.on('did-fail-load', (_e, code, desc, url) => {
@@ -190,13 +193,26 @@ export function createPreview(deps: PreviewDeps) {
 
   function status(): PreviewStatus {
     const d = diag.snapshot();
-    return { state, origin, message, warnings: warnings.slice(), diagnostics: d.items, dropped: d.dropped };
+    const h = wcRef && !wcRef.isDestroyed() ? wcRef.navigationHistory : null;
+    return { state, origin, message, warnings: warnings.slice(), diagnostics: d.items, dropped: d.dropped, canGoBack: h?.canGoBack() ?? false, canGoForward: h?.canGoForward() ?? false };
+  }
+
+  /** History moves and reload of the preview page. Navigation stays inside the allowed origin (hardenWebContents). */
+  function nav(action: 'back' | 'forward' | 'reload'): PreviewStatus {
+    const wc = wcRef && !wcRef.isDestroyed() ? wcRef : null;
+    if (wc) {
+      if (action === 'reload') wc.reload();
+      else if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+      else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+    }
+    return status();
   }
 
   return {
     start,
     stop,
     status,
+    nav,
     shutdown: teardown,
     get creating() {
       return creating;
@@ -207,6 +223,6 @@ export function createPreview(deps: PreviewDeps) {
   };
 }
 
-export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status'> {
-  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status() };
+export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status' | 'preview:nav'> {
+  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status(), 'preview:nav': (a) => p.nav(a.action) };
 }

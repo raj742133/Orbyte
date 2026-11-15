@@ -4,6 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { useApi } from './project-api';
 import { useEffect, useState } from 'react';
 import type { PreviewStatus } from '../../shared/schemas/preview';
+import { Icon } from './icons';
 
 const IDLE: PreviewStatus = { state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 };
 const LABEL = { idle: 'Not running', starting: 'Starting…', ready: 'Running', failed: 'Failed' } as const;
@@ -34,6 +35,10 @@ export function LivePreviewPanel() {
     if (r.ok) setStatus(r.data);
     else setError(r.message);
   };
+  const nav = async (action: 'back' | 'forward' | 'reload') => {
+    const r = await api.preview.nav({ action });
+    if (r.ok) setStatus(r.data);
+  };
   const stop = async () => {
     const r = await api.preview.stop({});
     if (r.ok) setStatus(r.data);
@@ -49,6 +54,13 @@ export function LivePreviewPanel() {
           {status.origin ?? 'No dev server running'}
           {status.message ? ` — ${status.message}` : ''}
         </span>
+        {status.state === 'ready' && (
+          <span className="preview-nav">
+            <button type="button" className="icon-btn ghost" aria-label="Back" title="Back" disabled={!status.canGoBack} onClick={() => void nav('back')}><Icon name="chevronLeft" /></button>
+            <button type="button" className="icon-btn ghost" aria-label="Forward" title="Forward" disabled={!status.canGoForward} onClick={() => void nav('forward')}><Icon name="chevronRight" /></button>
+            <button type="button" className="icon-btn ghost" aria-label="Reload" title="Reload" onClick={() => void nav('reload')}><Icon name="refresh" /></button>
+          </span>
+        )}
         {live ? (
           <Button variant="ghost" label="Stop" onClick={() => void stop()} />
         ) : (

@@ -55,6 +55,7 @@ const ICONS = {
     </>
   ),
   chevronRight: <path d="m9 18 6-6-6-6" />,
+  chevronLeft: <path d="m15 18-6-6 6-6" />,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></>,
   chevronDown: <path d="m6 9 6 6 6-6" />,
   file: (
