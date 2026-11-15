@@ -22,4 +22,5 @@ export const PreviewStatus = z.object({
 });
 
 export const PreviewNav = z.object({ action: z.enum(['back', 'forward', 'reload']) }).strict();
+export const PreviewDevice = z.object({ device: z.enum(['desktop', 'tablet', 'mobile']) }).strict();
 export type PreviewStatus = z.infer<typeof PreviewStatus>;
