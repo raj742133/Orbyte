@@ -125,3 +125,41 @@ test('a dev server that cannot bind its port (foreign listener) fails cleanly wi
     foreign.close();
   }
 });
+
+test('tabs and address bar: several pages of the same origin, capped, foreign addresses rejected', async () => {
+  await boot(PORT + 4);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  type R = { ok: boolean; message?: string; data: { origin: string; tabs: { id: number; url: string }[]; activeTab: number | null } };
+  const pv = (ch: 'tab' | 'go', arg: object) =>
+    page.evaluate(([c, a]) => (window as unknown as { orbyte: { preview: Record<string, (a: object) => Promise<R>> } }).orbyte.preview[c as string]!(a as object), [ch, arg] as const);
+  await api('start');
+  await expect.poll(async () => (await api('status')).data.state, { timeout: 45_000 }).toBe('ready');
+  const status = async () => (await api('status')).data as R['data'];
+  expect((await status()).tabs).toHaveLength(1);
+
+  // Address bar: a path on the verified origin loads in the active tab; foreign targets are rejected.
+  expect((await pv('go', { url: '/about' })).ok).toBe(true);
+  await expect.poll(async () => (await status()).tabs[0]!.url).toBe(`http://127.0.0.1:${PORT + 4}/about`);
+  for (const url of ['http://example.com/', `http://127.0.0.1:${PORT + 5}/`, 'file:///C:/Windows/win.ini', 'javascript:alert(1)']) {
+    const r = await pv('go', { url });
+    expect(r.ok).toBe(false);
+    expect(r.message).toBeTruthy();
+  }
+  expect((await status()).tabs[0]!.url).toBe(`http://127.0.0.1:${PORT + 4}/about`);
+
+  // Tabs: open, select, close; cap at 8; last tab cannot be closed.
+  expect((await pv('tab', { action: 'new' })).data.tabs).toHaveLength(2);
+  const s2 = await status();
+  expect(s2.activeTab).toBe(s2.tabs[1]!.id);
+  expect((await pv('tab', { action: 'select', id: s2.tabs[0]!.id })).data.activeTab).toBe(s2.tabs[0]!.id);
+  for (let i = 0; i < 6; i++) expect((await pv('tab', { action: 'new' })).ok).toBe(true);
+  expect((await pv('tab', { action: 'new' })).ok).toBe(false);
+  for (const t of (await status()).tabs.slice(1)) expect((await pv('tab', { action: 'close', id: t.id })).ok).toBe(true);
+  const last = await status();
+  expect(last.tabs).toHaveLength(1);
+  expect((await pv('tab', { action: 'close', id: last.tabs[0]!.id })).ok).toBe(false);
+  expect((await pv('tab', { action: 'select', id: 9999 })).ok).toBe(false);
+
+  await api('stop');
+});
