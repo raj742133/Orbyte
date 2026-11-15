@@ -43,8 +43,12 @@ Also DONE: screenshot (PNG, JPEG fallback, 1280px/3.5MB cap), DevTools (detached
 session filter), and an agent tool set as Zod-validated IPC `preview:inspect` (text, accessibility tree via `webContents.debugger`,
 click, type, console, network ring of 100). Output is redacted, capped at 40k chars and marked untrusted; the channel is a
 'write' permission, so safe mode blocks it. Panel UI exposes all of it.
-NOT DONE: wiring `preview:inspect`/`preview:shot` into a CLI agent's tool list (they are callable by the renderer/main only),
-DevTools as a docked sibling view (it opens in its own window), optional external headless Chrome (only if wanted later).
+Update (2026-11-16): DONE: the preview tools are exposed to the Claude CLI through a loopback MCP server (`src/main/preview-mcp.ts`, bearer token,
+Host check, Zod-strict args, click/type refused in safe mode); DevTools are docked under the page in the preview window; optional headless
+Chrome is `src/main/external-browser.ts` (user-approved 2026-11-16, relaxes R29 for that module only): system Chrome/Edge, throw-away profile,
+raw CDP over a loopback port with Node's WebSocket instead of `playwright-core` (no dependency), http(s) only, non-loopback origins and redirects
+need a per-origin confirm, text capped and untrusted. It is NOT yet reachable from the UI, IPC or the agent (module + tests only).
+UNVERIFIED: the real `claude` CLI accepting the inline `--mcp-config` and calling the tools in plan mode (needs the user's login and quota).
 Dependencies: none required. Risk: view z-order/bounds sync with the React layout; prompt injection from page text.
 
 ## C. Voice transcription
