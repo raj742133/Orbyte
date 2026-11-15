@@ -21,6 +21,7 @@ export const EventType = z.enum([
   'patch.expired',
   'provider.run',
   'skills.used',
+  'agent.direct-edit',
   'error',
 ]);
 export type EventType = z.infer<typeof EventType>;
