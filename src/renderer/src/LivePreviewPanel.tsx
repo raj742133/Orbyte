@@ -2,7 +2,7 @@
 // isolated window; this panel only starts/stops it and shows state and captured diagnostics.
 import { Button } from '@astryxdesign/core/Button';
 import { useApi } from './project-api';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PreviewStatus } from '../../shared/schemas/preview';
 import { Icon } from './icons';
 
@@ -13,6 +13,12 @@ export function LivePreviewPanel() {
   const api = useApi();
   const [status, setStatus] = useState<PreviewStatus>(IDLE);
   const [error, setError] = useState<string | null>(null);
+  const [addr, setAddr] = useState('');
+  const editing = useRef(false);
+  const activeUrl = status.tabs?.find((t) => t.id === status.activeTab)?.url ?? '';
+  useEffect(() => {
+    if (!editing.current) setAddr(activeUrl);
+  }, [activeUrl]);
   const live = status.state === 'starting' || status.state === 'ready';
 
   useEffect(() => {
@@ -42,6 +48,21 @@ export function LivePreviewPanel() {
   const device = async (d: 'desktop' | 'tablet' | 'mobile') => {
     const r = await api.preview.device({ device: d });
     if (r.ok) setStatus(r.data);
+  };
+  const tab = async (action: 'new' | 'select' | 'close', id?: number) => {
+    setError(null);
+    editing.current = false;
+    const r = await api.preview.tab(id === undefined ? { action } : { action, id });
+    if (r.ok) setStatus(r.data);
+    else setError(r.message);
+  };
+  const go = async () => {
+    setError(null);
+    const r = await api.preview.go({ url: addr });
+    if (r.ok) {
+      editing.current = false;
+      setStatus(r.data);
+    } else setError(r.message);
   };
   const stop = async () => {
     const r = await api.preview.stop({});
@@ -76,6 +97,33 @@ export function LivePreviewPanel() {
           <Button variant="ghost" label="Start dev server" onClick={() => void start()} tooltip="Runs this project's dev script and opens the page it serves in a separate, isolated window. It executes code from the open folder." />
         )}
       </div>
+      {status.state === 'ready' && (
+        <>
+          <div className="preview-tabs" role="tablist" aria-label="Preview tabs">
+            {(status.tabs ?? []).map((t) => (
+              <span key={t.id} className="preview-tab" data-active={t.id === status.activeTab}>
+                <button type="button" role="tab" aria-selected={t.id === status.activeTab} className="ghost small" title={t.url} onClick={() => void tab('select', t.id)}>
+                  {t.title || t.url.replace(/^https?:\/\/[^/]+/, '') || 'Tab'}
+                </button>
+                {(status.tabs?.length ?? 0) > 1 && <button type="button" className="icon-btn ghost" aria-label="Close tab" title="Close tab" onClick={() => void tab('close', t.id)}>×</button>}
+              </span>
+            ))}
+            <button type="button" className="icon-btn ghost" aria-label="New tab" title="New tab" onClick={() => void tab('new')}>+</button>
+          </div>
+          <form className="preview-address" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+            <input
+              className="preview-address-input"
+              aria-label="Address"
+              spellCheck={false}
+              value={addr}
+              placeholder={`Path or URL on ${status.origin ?? 'the dev server'}`}
+              onFocus={() => { editing.current = true; }}
+              onBlur={() => { editing.current = false; }}
+              onChange={(e) => setAddr(e.target.value)}
+            />
+          </form>
+        </>
+      )}
       {error ? <p className="small proof-error" role="alert">{error}</p> : null}
       {status.warnings.map((w) => (
         <p key={w} className="small proof-unverified" role="alert">{w}</p>

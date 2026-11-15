@@ -19,8 +19,13 @@ export const PreviewStatus = z.object({
   dropped: z.number(),
   canGoBack: z.boolean().optional(),
   canGoForward: z.boolean().optional(),
+  tabs: z.array(z.object({ id: z.number().int(), title: z.string().max(200), url: z.string().max(2048) })).optional(),
+  activeTab: z.number().int().nullable().optional(),
 });
 
 export const PreviewNav = z.object({ action: z.enum(['back', 'forward', 'reload']) }).strict();
 export const PreviewDevice = z.object({ device: z.enum(['desktop', 'tablet', 'mobile']) }).strict();
+export const PreviewTab = z.object({ action: z.enum(['new', 'select', 'close']), id: z.number().int().nonnegative().optional() }).strict();
+/** Address bar input. Format is validated against the verified origin in the main process. */
+export const PreviewGo = z.object({ url: z.string().min(1).max(2048) }).strict();
 export type PreviewStatus = z.infer<typeof PreviewStatus>;

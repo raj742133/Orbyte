@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { BrowserWindow, session as electronSession, WebContentsView } from 'electron';
 import { AppError } from './errors';
 import { cleanEnv, defaultNpm } from './proof';
-import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, parseNetstat, type LocalTarget } from './preview-core';
+import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, parseNetstat, resolveAddress, type LocalTarget } from './preview-core';
 import { descendants, killTree, processTable, run, TASKKILL } from './process';
 import { hardenSession, hardenWebContents } from './window';
 import type { Workspace } from './workspace';
@@ -31,7 +31,21 @@ export function createPreview(deps: PreviewDeps) {
   let warnings: string[] = [];
   let child: ReturnType<typeof spawn> | null = null;
   let win: BrowserWindow | null = null;
-  let wcRef: Electron.WebContents | null = null;
+  interface Tab {
+    id: number;
+    view: WebContentsView;
+    title: string;
+  }
+  let tabs: Tab[] = [];
+  let activeId: number | null = null;
+  let nextTabId = 1;
+  let tabSession: Electron.Session | null = null;
+  let tabOrigin: string | null = null;
+  const activeTab = () => tabs.find((t) => t.id === activeId) ?? null;
+  const activeWc = () => {
+    const wc = activeTab()?.view.webContents;
+    return wc && !wc.isDestroyed() ? wc : null;
+  };
   let timer: NodeJS.Timeout | null = null;
   let generation = 0;
   /** True while the preview's own view is being built, so the app-wide hardening (own origin only) is skipped. */
@@ -54,11 +68,55 @@ export function createPreview(deps: PreviewDeps) {
     timer = null;
     const w = win;
     win = null;
-    wcRef = null;
+    tabs = [];
+    activeId = null;
+    tabSession = null;
+    tabOrigin = null;
     if (w && !w.isDestroyed()) w.destroy();
     const c = child;
     child = null;
     if (c?.pid) await killTree(c.pid).catch(() => undefined);
+  }
+
+  /** Adds a page (always on the verified origin) in its own view, shown in front of the others. */
+  function addTab(url: string): Tab {
+    if (!win || win.isDestroyed() || !tabSession) throw new AppError('NOT_FOUND', 'The preview is not open.');
+    if (tabs.length >= MAX_TABS) throw new AppError('VALIDATION', `At most ${MAX_TABS} preview tabs can be open.`);
+    const origin = tabOrigin as string;
+    const w = win;
+    let view!: WebContentsView;
+    creating = true;
+    try {
+      view = new WebContentsView({
+        webPreferences: { session: tabSession, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
+      });
+    } finally {
+      creating = false;
+    }
+    const tab: Tab = { id: nextTabId++, view, title: '' };
+    w.contentView.addChildView(view);
+    const [cw, ch] = w.getContentSize();
+    view.setBounds({ x: 0, y: 0, width: cw ?? 0, height: ch ?? 0 });
+    tabs.push(tab);
+    const wc = view.webContents;
+    hardenWebContents(wc, [origin]);
+    wc.on('console-message', (event) => diag.push(event.level === 'error' ? 'error' : 'console', event.message));
+    wc.on('did-fail-load', (_e, code, desc, u) => {
+      if (code !== -3) diag.push('load-failed', `${desc} (${code}) ${u}`);
+    });
+    wc.on('render-process-gone', (_e, d) => diag.push('crashed', `Renderer gone: ${d.reason}`));
+    wc.on('page-title-updated', (_e, t) => {
+      tab.title = String(t).slice(0, 200);
+    });
+    void wc.loadURL(url).catch((e: unknown) => diag.push('load-failed', e instanceof Error ? e.message : String(e)));
+    select(tab.id);
+    return tab;
+  }
+
+  function select(id: number) {
+    if (!tabs.some((t) => t.id === id)) return;
+    activeId = id;
+    for (const t of tabs) t.view.setVisible(t.id === id);
   }
 
   function openView(target: LocalTarget) {
@@ -70,39 +128,28 @@ export function createPreview(deps: PreviewDeps) {
       cb({ cancel: !ok });
     });
     creating = true;
+    let own: BrowserWindow;
     try {
-      const own = new BrowserWindow({ width: 1000, height: 720, title: 'Orbyte Preview', autoHideMenuBar: true });
-      win = own;
-      const view = new WebContentsView({
-        webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
-      });
-      win.contentView.addChildView(view);
-      const fit = () => {
-        if (!win || win.isDestroyed()) return;
-        const [w, h] = win.getContentSize();
-        view.setBounds({ x: 0, y: 0, width: w ?? 0, height: h ?? 0 });
-      };
-      fit();
-      win.on('resize', fit);
-      // Only a user-initiated close stops the preview; teardown() clears `win` first, so its own destroy is ignored
-      // (otherwise it would race the failure state set after a dev-server exit).
-      own.on('closed', () => {
-        if (win !== own) return;
-        win = null;
-        if (state === 'ready') void stop();
-      });
-      const wc = view.webContents;
-      wcRef = wc;
-      hardenWebContents(wc, [target.origin]);
-      wc.on('console-message', (event) => diag.push(event.level === 'error' ? 'error' : 'console', event.message));
-      wc.on('did-fail-load', (_e, code, desc, url) => {
-        if (code !== -3) diag.push('load-failed', `${desc} (${code}) ${url}`);
-      });
-      wc.on('render-process-gone', (_e, d) => diag.push('crashed', `Renderer gone: ${d.reason}`));
-      void wc.loadURL(target.origin).catch((e: unknown) => diag.push('load-failed', e instanceof Error ? e.message : String(e)));
+      own = new BrowserWindow({ width: 1000, height: 720, title: 'Orbyte Preview', autoHideMenuBar: true });
     } finally {
       creating = false;
     }
+    win = own;
+    tabSession = ses;
+    tabOrigin = target.origin;
+    own.on('resize', () => {
+      if (own.isDestroyed()) return;
+      const [w, h] = own.getContentSize();
+      for (const t of tabs) t.view.setBounds({ x: 0, y: 0, width: w ?? 0, height: h ?? 0 });
+    });
+    // Only a user-initiated close stops the preview; teardown() clears `win` first, so its own destroy is ignored
+    // (otherwise it would race the failure state set after a dev-server exit).
+    own.on('closed', () => {
+      if (win !== own) return;
+      win = null;
+      if (state === 'ready') void stop();
+    });
+    addTab(target.origin);
   }
 
   async function start(): Promise<PreviewStatus> {
@@ -193,8 +240,11 @@ export function createPreview(deps: PreviewDeps) {
 
   function status(): PreviewStatus {
     const d = diag.snapshot();
-    const h = wcRef && !wcRef.isDestroyed() ? wcRef.navigationHistory : null;
-    return { state, origin, message, warnings: warnings.slice(), diagnostics: d.items, dropped: d.dropped, canGoBack: h?.canGoBack() ?? false, canGoForward: h?.canGoForward() ?? false };
+    const h = activeWc()?.navigationHistory ?? null;
+    return { state, origin, message, warnings: warnings.slice(), diagnostics: d.items, dropped: d.dropped, canGoBack: h?.canGoBack() ?? false, canGoForward: h?.canGoForward() ?? false,
+      tabs: tabs.map((t) => ({ id: t.id, title: t.title, url: t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL().slice(0, 2048) })),
+      activeTab: activeId,
+    };
   }
 
   /** Resizes the preview window to a common device size so responsive layouts can be checked. */
@@ -206,7 +256,7 @@ export function createPreview(deps: PreviewDeps) {
 
   /** History moves and reload of the preview page. Navigation stays inside the allowed origin (hardenWebContents). */
   function nav(action: 'back' | 'forward' | 'reload'): PreviewStatus {
-    const wc = wcRef && !wcRef.isDestroyed() ? wcRef : null;
+    const wc = activeWc();
     if (wc) {
       if (action === 'reload') wc.reload();
       else if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
@@ -215,8 +265,40 @@ export function createPreview(deps: PreviewDeps) {
     return status();
   }
 
+  /** Opens, selects or closes a tab. The last tab cannot be closed (closing the window stops the preview). */
+  function tab(action: 'new' | 'select' | 'close', id?: number): PreviewStatus {
+    if (state !== 'ready' || !tabOrigin) throw new AppError('NOT_FOUND', 'The preview is not running.');
+    if (action === 'new') addTab(tabOrigin);
+    else {
+      const t = tabs.find((x) => x.id === id);
+      if (!t) throw new AppError('NOT_FOUND', 'No such preview tab.');
+      if (action === 'select') select(t.id);
+      else {
+        if (tabs.length <= 1) throw new AppError('VALIDATION', 'The last tab cannot be closed; stop the preview instead.');
+        const idx = tabs.indexOf(t);
+        tabs.splice(idx, 1);
+        if (win && !win.isDestroyed()) win.contentView.removeChildView(t.view);
+        if (!t.view.webContents.isDestroyed()) t.view.webContents.close();
+        if (activeId === t.id) select((tabs[idx] ?? tabs[idx - 1])!.id);
+      }
+    }
+    return status();
+  }
+
+  /** Address bar: loads a page of the verified origin in the active tab; anything else is rejected. */
+  function go(input: string): PreviewStatus {
+    if (state !== 'ready' || !tabOrigin) throw new AppError('NOT_FOUND', 'The preview is not running.');
+    const r = resolveAddress(input, tabOrigin);
+    if (!r.ok) throw new AppError('VALIDATION', r.message);
+    const wc = activeWc();
+    if (wc) void wc.loadURL(r.url).catch((e: unknown) => diag.push('load-failed', e instanceof Error ? e.message : String(e)));
+    return status();
+  }
+
   return {
     start,
+    tab,
+    go,
     stop,
     status,
     nav,
@@ -231,6 +313,6 @@ export function createPreview(deps: PreviewDeps) {
   };
 }
 
-export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status' | 'preview:nav' | 'preview:device'> {
-  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status(), 'preview:nav': (a) => p.nav(a.action), 'preview:device': (a) => p.device(a.device) };
+export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status' | 'preview:nav' | 'preview:device' | 'preview:tab' | 'preview:go'> {
+  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status(), 'preview:nav': (a) => p.nav(a.action), 'preview:device': (a) => p.device(a.device), 'preview:tab': (a) => p.tab(a.action, a.id), 'preview:go': (a) => p.go(a.url) };
 }
