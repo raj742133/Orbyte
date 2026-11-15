@@ -163,3 +163,33 @@ test('tabs and address bar: several pages of the same origin, capped, foreign ad
 
   await api('stop');
 });
+
+test('panel UI: tab strip and address bar drive the preview and show rejections', async () => {
+  await boot(PORT + 6);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
+  const panel = page.getByRole('region', { name: 'Dev server' });
+  await panel.getByRole('button', { name: 'Start dev server' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
+
+  const tabs = panel.getByRole('tab');
+  const address = panel.getByLabel('Address');
+  await expect(tabs).toHaveCount(1);
+  await panel.getByRole('button', { name: 'New tab' }).click();
+  await expect(tabs).toHaveCount(2);
+  await expect(panel.getByRole('tab', { selected: true })).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Close tab' }).first().click();
+  await expect(tabs).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: 'Close tab' })).toHaveCount(0);
+
+  await address.fill('/docs');
+  await address.press('Enter');
+  await expect(address).toHaveValue(`http://127.0.0.1:${PORT + 6}/docs`);
+  await address.fill('http://example.com/');
+  await address.press('Enter');
+  await expect(panel.getByRole('alert')).toContainText(`Only pages on http://127.0.0.1:${PORT + 6} can be opened`);
+  await panel.getByRole('button', { name: 'Stop' }).click();
+  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
+});
