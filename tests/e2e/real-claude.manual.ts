@@ -23,6 +23,8 @@ import { _electron as electron } from '@playwright/test';
   console.log('add provider:', JSON.stringify(added).slice(0, 200));
   await page.reload();
   await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.waitForSelector('.explorer-root');
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   const send = async (t: string) => {
     await page.locator('#asst-prompt').fill(t);
