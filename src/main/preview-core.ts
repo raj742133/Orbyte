@@ -84,7 +84,8 @@ export function createDiagBuffer(redact: (s: string) => string, max = 200, maxTe
 
 /** True for a request URL the isolated preview may load: its own origin (http/ws), or inline data/blob. */
 export function isAllowedRequest(url: string, origin: string): boolean {
-  if (/^(data|blob|about):/i.test(url)) return true;
+  // devtools: is the built-in DevTools frontend, which loads through the inspected page's session.
+  if (/^(data|blob|about|devtools):/i.test(url)) return true;
   try {
     const u = new URL(url);
     const scheme = u.protocol === 'ws:' ? 'http:' : u.protocol === 'wss:' ? 'https:' : u.protocol;

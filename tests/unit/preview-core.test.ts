@@ -67,7 +67,7 @@ describe('diagnostics buffer', () => {
 describe('isAllowedRequest', () => {
   const o = 'http://localhost:5173';
   it('allows own origin, its websocket, and inline schemes', () => {
-    for (const u of ['http://localhost:5173/a.js', 'ws://localhost:5173/', 'data:text/plain,x', 'blob:http://localhost:5173/1']) expect(isAllowedRequest(u, o)).toBe(true);
+    for (const u of ['http://localhost:5173/a.js', 'ws://localhost:5173/', 'data:text/plain,x', 'devtools://devtools/bundled/devtools_app.html', 'blob:http://localhost:5173/1']) expect(isAllowedRequest(u, o)).toBe(true);
   });
   it('blocks everything else', () => {
     for (const u of ['http://localhost:5174/', 'http://evil.example/', 'https://localhost:5173/', 'file:///C:/x', 'app://orbyte/', 'garbage']) expect(isAllowedRequest(u, o)).toBe(false);

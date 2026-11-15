@@ -23,6 +23,7 @@ export const PreviewStatus = z.object({
   zoom: z.number().optional(),
   find: z.object({ matches: z.number().int(), active: z.number().int() }).nullable().optional(),
   activeTab: z.number().int().nullable().optional(),
+  devtools: z.boolean().optional(),
 });
 
 export const PreviewNav = z.object({ action: z.enum(['back', 'forward', 'reload']) }).strict();
@@ -30,6 +31,17 @@ export const PreviewDevice = z.object({ device: z.enum(['desktop', 'tablet', 'mo
 export const PreviewTab = z.object({ action: z.enum(['new', 'select', 'close']), id: z.number().int().nonnegative().optional() }).strict();
 export const PreviewZoom = z.object({ action: z.enum(['in', 'out', 'reset']) }).strict();
 export const PreviewFind = z.object({ action: z.enum(['find', 'next', 'prev', 'clear']), text: z.string().max(200).optional() }).strict();
+export const PreviewDevtools = z.object({ action: z.enum(['open', 'close']) }).strict();
+export const PreviewShot = z.object({ untrusted: z.literal(true), width: z.number().int(), height: z.number().int(), mime: z.enum(['image/png', 'image/jpeg']), dataUrl: z.string().max(5_000_000) });
+/** Agent-drivable page tools. Everything returned is page-controlled text and is marked untrusted. */
+export const PreviewInspect = z
+  .object({
+    action: z.enum(['text', 'ax', 'click', 'type', 'console', 'network']),
+    selector: z.string().min(1).max(300).optional(),
+    text: z.string().max(2000).optional(),
+  })
+  .strict();
+export const PreviewInspectResult = z.object({ untrusted: z.literal(true), action: z.string(), content: z.string().max(40_000), truncated: z.boolean() });
 /** Address bar input. Format is validated against the verified origin in the main process. */
 export const PreviewGo = z.object({ url: z.string().min(1).max(2048) }).strict();
 export type PreviewStatus = z.infer<typeof PreviewStatus>;

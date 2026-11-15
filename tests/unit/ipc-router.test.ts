@@ -81,6 +81,9 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'preview:go': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
     'preview:zoom': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
     'preview:find': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
+    'preview:devtools': () => ({ state: 'idle', origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 }),
+    'preview:shot': () => ({ untrusted: true as const, width: 1, height: 1, mime: 'image/png' as const, dataUrl: 'data:image/png;base64,AA==' }),
+    'preview:inspect': () => ({ untrusted: true as const, action: 'text', content: '', truncated: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
@@ -242,6 +245,14 @@ describe('router', () => {
     expect((await router({ safe: true })('preview:zoom', ORIGIN, { action: 'huge' })).ok).toBe(false);
     expect((await router({ safe: true })('preview:find', ORIGIN, { action: 'find', text: 'x' })).ok).toBe(true);
     expect((await router({ safe: true })('preview:find', ORIGIN, { action: 'find', text: 'x'.repeat(201) })).ok).toBe(false);
+    expect((await router({ safe: true })('preview:devtools', ORIGIN, { action: 'open' })).ok).toBe(true);
+    expect((await router({ safe: true })('preview:devtools', ORIGIN, { action: 'pop' })).ok).toBe(false);
+    expect((await router({ safe: true })('preview:shot', ORIGIN, {})).ok).toBe(true);
+    expect((await router({ safe: true })('preview:inspect', ORIGIN, { action: 'click', selector: '#go' })).ok).toBe(false);
+    expect((await router({ safe: false })('preview:inspect', ORIGIN, { action: 'click', selector: '#go' })).ok).toBe(true);
+    expect((await router({ safe: true })('preview:inspect', ORIGIN, { action: 'eval', text: 'x' })).ok).toBe(false);
+    expect((await router({ safe: true })('preview:inspect', ORIGIN, { action: 'click', selector: 'x'.repeat(301) })).ok).toBe(false);
+    expect((await router({ safe: true })('preview:inspect', ORIGIN, { action: 'type', selector: 'a', text: 'x'.repeat(2001) })).ok).toBe(false);
     expect((await router({ safe: true })('preview:go', ORIGIN, { url: '/x', extra: 1 })).ok).toBe(false);
   });
 

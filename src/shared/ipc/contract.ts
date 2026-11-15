@@ -31,7 +31,7 @@ import {
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
 import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
-import { PreviewDevice, PreviewEmpty, PreviewFind, PreviewGo, PreviewNav, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
+import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
 import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import type { Channel } from './channels';
@@ -125,6 +125,9 @@ export const CONTRACT = {
   'preview:tab': { request: scoped(PreviewTab), response: PreviewStatus, permission: 'read' },
   'preview:zoom': { request: scoped(PreviewZoom), response: PreviewStatus, permission: 'read' },
   'preview:find': { request: scoped(PreviewFind), response: PreviewStatus, permission: 'read' },
+  'preview:devtools': { request: scoped(PreviewDevtools), response: PreviewStatus, permission: 'read' },
+  'preview:shot': { request: scoped(PreviewEmpty), response: PreviewShot, permission: 'read' },
+  'preview:inspect': { request: scoped(PreviewInspect), response: PreviewInspectResult, permission: 'write' },
   'preview:go': { request: scoped(PreviewGo), response: PreviewStatus, permission: 'read' },
   'preview:nav': { request: scoped(PreviewNav), response: PreviewStatus, permission: 'read' },
   'tasks:cancel': { request: scoped(TaskIdRequest), response: TaskCancelResult, permission: 'read' },
