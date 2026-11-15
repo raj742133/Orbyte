@@ -14,6 +14,7 @@ import type { ModelClient } from '../agent/runtime';
 import type { ClaudeCodeTarget } from '../../shared/schemas/providers';
 import { extractTurn, type RunReport } from './agent-cli';
 import type { UsageEvent } from '../../shared/ipc/api';
+import { PREVIEW_MCP_TOOL_NAMES } from '../preview-mcp';
 
 export interface ClaudeCodeDeps {
   target: ClaudeCodeTarget;
@@ -23,6 +24,8 @@ export interface ClaudeCodeDeps {
   baseEnv?: NodeJS.ProcessEnv;
   /** Extra variable names to pass through (tests only; the default is the shared allow-list plus Claude's own). */
   passEnv?: readonly RegExp[];
+  /** Returns the --mcp-config JSON that exposes the preview tools (loopback MCP server), or null when unavailable. */
+  mcpConfig?: () => Promise<string | null>;
   now?: () => number;
   onRun?: (r: RunReport) => void;
   onStep?: (s: { taskId: string | undefined; text: string }) => void;
@@ -94,6 +97,7 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         : `${ENVELOPE}${workspaceHint(deps.cwd)}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
       if (text.length > MAX_PROMPT_CHARS) throw new AppError('TOO_LARGE', 'The prompt is too large for the CLI');
 
+      const mcp = deps.mcpConfig ? await deps.mcpConfig().catch(() => null) : null;
       const args = [
         ...cli.prefixArgs,
         '-p',
@@ -103,7 +107,8 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         '--permission-mode',
         'plan',
         '--allowedTools',
-        'Read,Glob,Grep',
+        mcp ? `Read,Glob,Grep,${PREVIEW_MCP_TOOL_NAMES.join(',')}` : 'Read,Glob,Grep',
+        ...(mcp ? ['--mcp-config', mcp] : []),
         ...(target.model ? ['--model', target.model] : []),
         ...(deps.effort ? ['--effort', deps.effort] : []),
         ...(session ? ['--resume', session.sessionId] : []),

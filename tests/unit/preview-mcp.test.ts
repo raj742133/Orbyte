@@ -1,0 +1,83 @@
+import http from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createPreviewMcp, PREVIEW_MCP_TOOL_NAMES } from '../../src/main/preview-mcp';
+
+const tools = {
+  shot: async () => ({ width: 2, height: 2, mime: 'image/png', dataUrl: 'data:image/png;base64,AAAA' }),
+  inspect: async (action: string, selector?: string, text?: string) => ({ content: `[untrusted] ${action} ${selector ?? ''} ${text ?? ''}`.trim(), truncated: false }),
+};
+
+let mcp: ReturnType<typeof createPreviewMcp> | null = null;
+afterEach(() => {
+  mcp?.stop();
+  mcp = null;
+});
+
+async function boot(opts: { canWrite?: boolean; present?: boolean } = {}) {
+  mcp = createPreviewMcp({ tools: () => (opts.present === false ? null : (tools as never)), canWrite: () => opts.canWrite ?? true });
+  const cfg = JSON.parse(await mcp.config()).mcpServers['orbyte-preview'] as { url: string; headers: { Authorization: string } };
+  const call = (body: unknown, headers: Record<string, string> = { Authorization: cfg.headers.Authorization }) =>
+    fetch(cfg.url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const rpc = async (method: string, params?: unknown) => (await (await call({ jsonrpc: '2.0', id: 1, method, params })).json()) as { result?: any; error?: any };
+  return { cfg, call, rpc };
+}
+
+describe('preview MCP server', () => {
+  it('is loopback-only, http, and names the tools for --allowedTools', async () => {
+    const { cfg } = await boot();
+    expect(cfg.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    expect(PREVIEW_MCP_TOOL_NAMES).toContain('mcp__orbyte-preview__preview_click');
+  });
+
+  it('rejects requests without the token, with a wrong token, or with a foreign Host', async () => {
+    const { call, cfg } = await boot();
+    expect((await call({}, {})).status).toBe(401);
+    expect((await call({}, { Authorization: 'Bearer nope' })).status).toBe(401);
+    const u = new URL(cfg.url);
+    const status = await new Promise<number>((resolve, reject) => {
+      const r = http.request({ host: '127.0.0.1', port: u.port, path: '/mcp', method: 'POST', headers: { Host: 'evil.example', Authorization: cfg.headers.Authorization } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      r.on('error', reject);
+      r.end('{}');
+    });
+    expect(status).toBe(403);
+    expect((await fetch(cfg.url, { method: 'GET', headers: { Authorization: cfg.headers.Authorization } })).status).toBe(405);
+  });
+
+  it('initializes and lists tools', async () => {
+    const { rpc } = await boot();
+    expect((await rpc('initialize')).result.serverInfo.name).toBe('orbyte-preview');
+    const names = (await rpc('tools/list')).result.tools.map((t: { name: string }) => t.name);
+    expect(names).toEqual(['preview_screenshot', 'preview_read_text', 'preview_accessibility_tree', 'preview_console', 'preview_network', 'preview_click', 'preview_type']);
+    expect((await rpc('nope')).error.code).toBe(-32601);
+  });
+
+  it('returns read tools and screenshots', async () => {
+    const { rpc } = await boot();
+    const t = await rpc('tools/call', { name: 'preview_read_text', arguments: {} });
+    expect(t.result.content[0].text).toContain('[untrusted] text');
+    const s = await rpc('tools/call', { name: 'preview_screenshot', arguments: {} });
+    expect(s.result.content[1]).toEqual({ type: 'image', data: 'AAAA', mimeType: 'image/png' });
+  });
+
+  it('validates arguments and refuses click/type in safe mode', async () => {
+    const { rpc } = await boot();
+    expect((await rpc('tools/call', { name: 'preview_click', arguments: {} })).result.isError).toBe(true);
+    expect((await rpc('tools/call', { name: 'preview_click', arguments: { selector: 'x'.repeat(301) } })).result.isError).toBe(true);
+    expect((await rpc('tools/call', { name: 'preview_type', arguments: { selector: 'a', text: 'b', extra: 1 } })).result.isError).toBe(true);
+    const ok = await rpc('tools/call', { name: 'preview_type', arguments: { selector: '#q', text: 'hi' } });
+    expect(ok.result.content[0].text).toContain('type #q hi');
+    mcp?.stop();
+    const safe = await boot({ canWrite: false });
+    const r = await safe.rpc('tools/call', { name: 'preview_click', arguments: { selector: '#b' } });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toContain('safe mode');
+  });
+
+  it('reports a missing preview as a tool error', async () => {
+    const { rpc } = await boot({ present: false });
+    expect((await rpc('tools/call', { name: 'preview_read_text', arguments: {} })).result.isError).toBe(true);
+  });
+});

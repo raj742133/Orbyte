@@ -17,7 +17,8 @@ import { createApprovalBroker } from './agent/runtime';
 import { agentHandlers } from './agent/handlers';
 import { previewHandlers } from './preview';
 import { proofHandlers } from './proof';
-import { createProjectContext } from './project-context';
+import { createProjectContext, type ProjectContext } from './project-context';
+import { createPreviewMcp } from './preview-mcp';
 import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
 import { createSkills, skillsHandlers } from './skills/installer';
@@ -129,7 +130,10 @@ function start(store: OpenResult): void {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   };
 
-  const makeProject = (id: string) => createProjectContext({
+  const makeProject = (id: string): ProjectContext => {
+  // Loopback MCP server for this project's preview tools; only offered to the agent while the preview is running.
+  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode });
+  const ctx: ProjectContext = createProjectContext({
     id,
     redactor,
     workspace: [
@@ -151,7 +155,7 @@ function start(store: OpenResult): void {
       recorder,
       broker: approvals,
       provider: (id) => providers.get(id),
-      clientFor: (p, ctx) => modelClientFor(p, { reveal: (id) => secrets.reveal(id), ...ctx }),
+      clientFor: (p, c) => modelClientFor(p, { reveal: (sid) => secrets.reveal(sid), ...c, mcpConfig: async () => (ctx.preview.status().state === 'ready' ? previewMcp.config() : null) }),
       confirmWorkspace: async (root) => {
         if (!mainWindow) return false;
         if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
@@ -180,6 +184,8 @@ The agent may read files here and propose changes. Each change still needs your 
       skillContext: async (prompt) => (skillContext ? skillContext(prompt) : { lines: [], names: [] }),
     },
   });
+  return ctx;
+  };
   const project = makeProject(DEFAULT_PROJECT_ID);
   const { workspace } = project;
   projects.add(project);

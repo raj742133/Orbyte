@@ -57,6 +57,8 @@ export function createPreview(deps: PreviewDeps) {
   let saved: { paths: string[]; active: number } | null = null;
   /** Recent requests of the preview page (method, url, status), bounded. Page-controlled, so untrusted. */
   let netLog: string[] = [];
+  /** DevTools docked under the pages, in the same window; only one at a time. */
+  let dock: WebContentsView | null = null;
   let lastFind = '';
   let findResult: { matches: number; active: number } | null = null;
   const activeTab = () => tabs.find((t) => t.id === activeId) ?? null;
@@ -101,10 +103,29 @@ export function createPreview(deps: PreviewDeps) {
     tabOrigin = null;
     findResult = null;
     netLog = [];
+    dock = null;
     if (w && !w.isDestroyed()) w.destroy();
     const c = child;
     child = null;
     if (c?.pid) await killTree(c.pid).catch(() => undefined);
+  }
+
+  /** Pages fill the window; with DevTools docked they take the top 60% and DevTools the rest. */
+  function layout() {
+    if (!win || win.isDestroyed()) return;
+    const [w, h] = win.getContentSize();
+    const width = w ?? 0;
+    const height = h ?? 0;
+    const pageH = dock ? Math.round(height * 0.6) : height;
+    for (const t of tabs) t.view.setBounds({ x: 0, y: 0, width, height: pageH });
+    dock?.setBounds({ x: 0, y: pageH, width, height: height - pageH });
+  }
+
+  function undock() {
+    const d = dock;
+    dock = null;
+    if (d && win && !win.isDestroyed()) win.contentView.removeChildView(d);
+    layout();
   }
 
   /** Adds a page (always on the verified origin) in its own view, shown in front of the others. */
@@ -124,9 +145,8 @@ export function createPreview(deps: PreviewDeps) {
     }
     const tab: Tab = { id: nextTabId++, view, title: '', url, loading: true, error: null, devtools: false };
     w.contentView.addChildView(view);
-    const [cw, ch] = w.getContentSize();
-    view.setBounds({ x: 0, y: 0, width: cw ?? 0, height: ch ?? 0 });
     tabs.push(tab);
+    layout();
     const wc = view.webContents;
     hardenWebContents(wc, [origin]);
     wc.on('console-message', (event) => diag.push(event.level === 'error' ? 'error' : 'console', event.message));
@@ -160,6 +180,7 @@ export function createPreview(deps: PreviewDeps) {
     });
     wc.on('devtools-closed', () => {
       tab.devtools = false;
+      if (dock && tab.id === activeId) undock();
     });
     wc.on('page-title-updated', (_e, t) => {
       tab.title = String(t).slice(0, 200);
@@ -172,6 +193,7 @@ export function createPreview(deps: PreviewDeps) {
   function select(id: number) {
     if (!tabs.some((t) => t.id === id)) return;
     if (activeId !== id) {
+      if (dock) activeWc()?.closeDevTools();
       activeWc()?.stopFindInPage('clearSelection');
       findResult = null;
     }
@@ -204,9 +226,7 @@ export function createPreview(deps: PreviewDeps) {
     tabSession = ses;
     tabOrigin = target.origin;
     own.on('resize', () => {
-      if (own.isDestroyed()) return;
-      const [w, h] = own.getContentSize();
-      for (const t of tabs) t.view.setBounds({ x: 0, y: 0, width: w ?? 0, height: h ?? 0 });
+      if (!own.isDestroyed()) layout();
     });
     // Only a user-initiated close stops the preview; teardown() clears `win` first, so its own destroy is ignored
     // (otherwise it would race the failure state set after a dev-server exit).
@@ -393,12 +413,31 @@ export function createPreview(deps: PreviewDeps) {
     return status();
   }
 
-  /** DevTools for the active tab, in their own window. */
+  /** DevTools for the active tab, docked under the page in the preview window. */
   function devtools(action: 'open' | 'close'): PreviewStatus {
     const wc = activeWc();
-    if (wc) {
-      if (action === 'open' && !wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' });
-      if (action === 'close' && wc.isDevToolsOpened()) wc.closeDevTools();
+    if (wc && win && !win.isDestroyed() && tabSession) {
+      if (action === 'open' && !dock && !activeTab()?.devtools) {
+        let view!: WebContentsView;
+        creating = true;
+        try {
+          // Same session as the pages, so the devtools: scheme is allowed by its request filter and nothing else is.
+          view = new WebContentsView({ webPreferences: { session: tabSession, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
+        } finally {
+          creating = false;
+        }
+        dock = view;
+        win.contentView.addChildView(view);
+        layout();
+        wc.setDevToolsWebContents(view.webContents);
+        wc.openDevTools();
+      }
+      if (action === 'close') {
+        if (wc.isDevToolsOpened()) wc.closeDevTools();
+        const t = activeTab();
+        if (t) t.devtools = false;
+        undock();
+      }
     }
     return status();
   }
