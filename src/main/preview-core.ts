@@ -95,6 +95,23 @@ export function isAllowedRequest(url: string, origin: string): boolean {
 }
 
 export const MAX_TABS = 8;
+export const ZOOM_MIN = 0.5;
+export const ZOOM_MAX = 3;
+
+/** Next zoom factor: 10% steps, clamped, rounded so repeated steps do not drift (1.1 + 0.1 !== 1.2 in floats). */
+export function nextZoom(current: number, action: 'in' | 'out' | 'reset'): number {
+  if (action === 'reset') return 1;
+  const n = Math.round((current + (action === 'in' ? 0.1 : -0.1)) * 10) / 10;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, n));
+}
+
+/** The path+query+hash of a tab URL, to re-open the same page after the dev server (and its port) restarts. */
+export function savedPath(url: string, origin: string): string | null {
+  const r = resolveAddress(url, origin);
+  if (!r.ok) return null;
+  const u = new URL(r.url);
+  return u.pathname + u.search + u.hash;
+}
 
 export type Address = { ok: true; url: string } | { ok: false; message: string };
 
