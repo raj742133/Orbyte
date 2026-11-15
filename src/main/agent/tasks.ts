@@ -13,6 +13,7 @@ import type { Recorder } from './recorder';
 import { createAgentRuntime, DEFAULT_AUTONOMY, type ApprovalBroker, type Autonomy, type ModelClient } from './runtime';
 import type { PatchEngine } from '../patch/engine';
 import type { Limiter } from '../limiter';
+import { changedPaths, snapshotTree } from './snapshot';
 
 export interface TaskRunnerDeps {
   recorder: Recorder;
@@ -93,6 +94,7 @@ export function conversationOf(events: ReadonlyArray<{ type: string; summary?: s
   const applied = new Set<string>();
   const rejected = new Set<string>();
   const skills = new Set<string>();
+  const direct = new Set<string>();
   for (const e of events) {
     let p: { path?: unknown } = {};
     try {
@@ -109,9 +111,13 @@ export function conversationOf(events: ReadonlyArray<{ type: string; summary?: s
     } else if (e.type === 'skills.used') {
       const names = (p as { names?: unknown }).names;
       if (Array.isArray(names)) for (const n of names) if (typeof n === 'string') skills.add(n);
+    } else if (e.type === 'agent.direct-edit') {
+      const ps = (p as { paths?: unknown }).paths;
+      if (Array.isArray(ps)) for (const x of ps) if (typeof x === 'string') direct.add(x);
     } else if (e.type === 'task.undone' && typeof p.path === 'string') applied.delete(p.path);
   }
   if (applied.size) kept.push(`Earlier, these files were changed in this chat: ${[...applied].slice(0, 30).join(', ')}`);
+  if (direct.size) kept.push(`Earlier, a CLI agent edited these files directly (not through Orbyte patches): ${[...direct].slice(0, 30).join(', ')}`);
   if (rejected.size) kept.push(`Earlier, the user rejected changes to: ${[...rejected].slice(0, 30).join(', ')}`);
   if (skills.size) kept.push(`Earlier, these skills were used: ${[...skills].slice(0, 20).join(', ')}`);
   return kept;
@@ -217,7 +223,29 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         }
         const done = (lim ? lim.acquire(ac.signal) : Promise.resolve(() => {}))
           .then(
-            (release) => runtime.run(task.id, prompt, ac.signal, seed).finally(release),
+            async (release) => {
+              const before = await snapshotTree(ws.root).catch(() => null);
+              const evCount = recorder.events(task.id).length;
+              try {
+                await runtime.run(task.id, prompt, ac.signal, seed);
+              } finally {
+                release();
+                // Files the CLI changed itself (not through an Orbyte patch) are recorded so a later provider knows.
+                try {
+                  if (before) {
+                    const applied = new Set<string>();
+                    for (const e of recorder.events(task.id).slice(evCount)) {
+                      const m = e.type === 'patch.applied' ? /^Applied (.+)$/.exec(e.summary ?? '') : null;
+                      if (m) applied.add(m[1]!.split('\\').join('/'));
+                    }
+                    const direct = changedPaths(before, await snapshotTree(ws.root)).filter((p) => !applied.has(p));
+                    if (direct.length) recorder.append(task.id, { type: 'agent.direct-edit', summary: `Changed outside Orbyte: ${direct.slice(0, 5).join(', ')}`, payload: { paths: direct.slice(0, 30) } });
+                  }
+                } catch {
+                  /* detection is best-effort */
+                }
+              }
+            },
             () => {
               // Cancelled while queued: nothing ran.
               try {
