@@ -79,3 +79,15 @@ Unverified: mic capture end to end in the real app; sherpa-onnx-node loading fro
 ## Packaging
 Added devDependency electron-builder 26.18.0 (exact) for 
 pm run pack (unpacked win-x64 build in release/, gitignored; no signing, no installer). Rationale: needed to verify the packaged app; sherpa-onnx and node-pty are asarUnpack'd. Verified: the voice worker loads sherpa-onnx from the packaged app.asar and transcribes a WAV; Orbyte.exe starts. Not verified: mic in the packaged app, installer, signing, auto-update.
+
+## C2. Whisper re-pass (accuracy)
+Why: the streaming zipformer en-20M is too inaccurate on real speech. Change: the live text stays; when dictation stops, the worker
+re-transcribes the audio captured in memory (never saved, capped at 5 minutes, 25 s pieces because Whisper decodes at most 30 s)
+with Whisper small.en int8 via sherpa-onnx `OfflineRecognizer`, and the result replaces the live text unless the user edited the box.
+Model: csukuangfj/sherpa-onnx-whisper-small.en at revision d9533f69affd85061aee349af7fea5cb2996dbbe, from huggingface.co only:
+small.en-encoder.int8.onnx 112,442,483 B sha256 8bdac288...e462f; small.en-decoder.int8.onnx 262,223,042 B sha256 710ccf89...6fb;
+small.en-tokens.txt 835,554 B sha256 306cd27f...d930 (full hashes in `voice-models.ts`). Total download now about 420 MB
+(streaming 44 MB + Whisper 375 MB); the consent dialog shows the combined size; files already present are skipped.
+R24: Whisper is loaded only after stop, 2 threads, and the worker process exits when finished, freeing the memory. Base.en (about 160 MB)
+is a smaller alternative if small.en is too slow here. Unverified: real-mic accuracy, re-pass latency and RAM on the 7.7 GB machine,
+and the real model run (not downloaded yet; needs the user's go-ahead).

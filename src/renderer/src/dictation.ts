@@ -8,6 +8,8 @@ type VoiceApi = OrbyteBridge['voice'];
 export interface Dictation {
   listening: boolean;
   busy: boolean;
+  /** True after stopping, until the more accurate transcript has replaced the live one. */
+  refining: boolean;
   error: string | null;
   toggle: () => void;
 }
@@ -20,15 +22,23 @@ function toBase64(pcm: Int16Array): string {
 }
 
 /** `onText(kind, text)`: partial replaces the live fragment; final commits it. */
-export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['events'] | undefined, onText: (kind: 'partial' | 'final', text: string) => void): Dictation {
+export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['events'] | undefined, onText: (kind: 'partial' | 'final' | 'refined', text: string) => void): Dictation {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refining, setRefining] = useState(false);
   const rig = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
 
-  useEffect(() => events?.on('voice:text', (e) => cb.current(e.kind, e.text)), [events]);
+  useEffect(
+    () =>
+      events?.on('voice:text', (e) => {
+        if (e.kind === 'refined' || e.kind === 'done') setRefining(false);
+        if (e.kind !== 'done') cb.current(e.kind, e.text);
+      }),
+    [events],
+  );
 
   const release = useCallback(() => {
     const r = rig.current;
@@ -41,8 +51,13 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
   }, []);
 
   const stop = useCallback(async () => {
+    const was = rig.current !== null;
     release();
     setListening(false);
+    if (was) {
+      setRefining(true);
+      setTimeout(() => setRefining(false), 120_000);
+    }
     await voice?.stop({});
   }, [release, voice]);
 
@@ -98,5 +113,5 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
     }
   }, [voice, busy, listening, stop, release]);
 
-  return { listening, busy, error, toggle: () => void toggle() };
+  return { listening, busy, refining, error, toggle: () => void toggle() };
 }

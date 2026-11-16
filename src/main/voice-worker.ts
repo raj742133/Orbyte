@@ -8,6 +8,36 @@ const nodeRequire = createRequire(__filename);
 let recognizer: any = null;
 let stream: any = null;
 let last = '';
+let modelDir = '';
+// Audio of this dictation, kept in memory only, for the Whisper re-pass on stop (capped at 5 minutes).
+const MAX_SAMPLES = 16000 * 300;
+const SEGMENT = 16000 * 25; // Whisper decodes at most 30 s at a time
+let chunks: Float32Array[] = [];
+let total = 0;
+
+/** Loads Whisper only now, transcribes the captured audio in 25 s pieces, and lets it go with the process. */
+function refine(): string {
+  const sherpa = nodeRequire('sherpa-onnx-node');
+  const all = new Float32Array(total);
+  let o = 0;
+  for (const c of chunks) {
+    all.set(c, o);
+    o += c.length;
+  }
+  const wr = new sherpa.OfflineRecognizer({
+    featConfig: { sampleRate: 16000, featureDim: 80 },
+    modelConfig: { whisper: { encoder: join(modelDir, 'small.en-encoder.int8.onnx'), decoder: join(modelDir, 'small.en-decoder.int8.onnx'), language: 'en', task: 'transcribe' }, tokens: join(modelDir, 'small.en-tokens.txt'), numThreads: 2, provider: 'cpu' },
+  });
+  const parts: string[] = [];
+  for (let i = 0; i < all.length; i += SEGMENT) {
+    const s = wr.createStream();
+    s.acceptWaveform({ sampleRate: 16000, samples: all.subarray(i, i + SEGMENT) });
+    wr.decode(s);
+    const t = String(wr.getResult(s).text ?? '').trim();
+    if (t) parts.push(t);
+  }
+  return parts.join(' ');
+}
 
 function pump() {
   while (recognizer.isReady(stream)) recognizer.decode(stream);
@@ -27,6 +57,9 @@ port.on('message', ({ data }) => {
     if (data.type === 'start') {
       const sherpa = nodeRequire('sherpa-onnx-node');
       const d = data.dir as string;
+      modelDir = d;
+      chunks = [];
+      total = 0;
       recognizer = new sherpa.OnlineRecognizer({
         featConfig: { sampleRate: 16000, featureDim: 80 },
         modelConfig: {
@@ -41,6 +74,10 @@ port.on('message', ({ data }) => {
       stream = recognizer.createStream();
       port.postMessage({ type: 'ready' });
     } else if (data.type === 'pcm' && recognizer) {
+      if (total < MAX_SAMPLES) {
+        chunks.push(data.samples as Float32Array);
+        total += (data.samples as Float32Array).length;
+      }
       stream.acceptWaveform({ sampleRate: 16000, samples: data.samples as Float32Array });
       pump();
     } else if (data.type === 'stop' && recognizer) {
@@ -49,6 +86,19 @@ port.on('message', ({ data }) => {
       while (recognizer.isReady(stream)) recognizer.decode(stream);
       const text = String(recognizer.getResult(stream).text ?? '').trim().toLowerCase();
       if (text) port.postMessage({ type: 'text', kind: 'final', text });
+      recognizer = null;
+      stream = null;
+      if (total >= 8000) {
+        try {
+          const refined = refine();
+          if (refined) port.postMessage({ type: 'text', kind: 'refined', text: refined });
+        } catch {
+          /* the live text stays; the re-pass is best effort */
+        }
+      }
+      chunks = [];
+      total = 0;
+      port.postMessage({ type: 'text', kind: 'done', text: '' });
       port.postMessage({ type: 'stopped' });
     }
   } catch (e) {

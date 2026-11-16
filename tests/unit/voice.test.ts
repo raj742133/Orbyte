@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createVoice, type VoiceWorker } from '../../src/main/voice';
-import { downloadModels, type ModelFile } from '../../src/main/voice-models';
+import { downloadModels, MODEL_FILES, type ModelFile } from '../../src/main/voice-models';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -21,6 +21,20 @@ const file: ModelFile = { name: 'm.bin', size: body.length, sha256: createHash('
 const reply = (b: Buffer, status = 200) => (async () => new Response(new Uint8Array(b), { status })) as unknown as typeof fetch;
 
 describe('voice models', () => {
+  it('pins the Whisper files by revision, size and hash, from their own repo', async () => {
+    const w = MODEL_FILES.filter((f) => f.name.startsWith('small.en-'));
+    expect(w).toHaveLength(3);
+    for (const f of w) {
+      expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(f.repo).toMatch(/sherpa-onnx-whisper-small\.en\/resolve\/[0-9a-f]{40}\/$/);
+    }
+    const urls: string[] = [];
+    const d = tmp();
+    const f2: ModelFile = { ...file, repo: 'https://w/' };
+    await downloadModels(d, () => undefined, (async (u: string) => (urls.push(u), new Response(new Uint8Array(body)))) as unknown as typeof fetch, undefined, [f2]);
+    expect(urls).toEqual(['https://w/m.bin']);
+  });
+
   it('keeps a file only when size and SHA-256 match', async () => {
     const d = tmp();
     const seen: number[] = [];
@@ -81,6 +95,20 @@ describe('voice manager', () => {
     v.audio(pcm.toString('base64'));
     expect(f.sent.filter((m) => m.type === 'pcm')).toHaveLength(1);
     v.dispose();
+    expect(f.killed()).toBe(true);
+  });
+
+  it('relays the refined transcript and exits the worker when it reports stopped', () => {
+    const f = fakeWorker();
+    const texts: unknown[] = [];
+    const v = createVoice({ dir: 'x', present: () => true, spawnWorker: () => f.w, emit: (t) => texts.push(t) });
+    v.start();
+    v.stop();
+    expect(f.killed()).toBe(false);
+    f.handlers['message']!({ type: 'text', kind: 'refined', text: 'Hello, world.' });
+    f.handlers['message']!({ type: 'text', kind: 'done', text: '' });
+    f.handlers['message']!({ type: 'stopped' });
+    expect(texts).toEqual([{ kind: 'refined', text: 'Hello, world.' }, { kind: 'done', text: '' }]);
     expect(f.killed()).toBe(true);
   });
 

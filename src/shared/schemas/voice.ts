@@ -12,6 +12,6 @@ export const VoiceStatus = z.object({
   error: z.string().max(300).nullable(),
 });
 export const VoiceAudio = z.object({ pcm: z.string().max(90_000) }).strict();
-export const VoiceText = z.object({ kind: z.enum(['partial', 'final']), text: z.string().max(2000) });
+export const VoiceText = z.object({ kind: z.enum(['partial', 'final', 'refined', 'done']), text: z.string().max(8000) });
 export type VoiceStatus = z.infer<typeof VoiceStatus>;
 export type VoiceText = z.infer<typeof VoiceText>;

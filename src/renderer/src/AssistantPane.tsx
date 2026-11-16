@@ -331,11 +331,22 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [prompt, setPrompt] = useState('');
   // Dictation: text already in the box stays; the live fragment follows it until it is final.
   const dictBase = useRef('');
+  const dictOrig = useRef('');
+  const dictShown = useRef('');
   const dictation = useDictation(api.voice, api.events, (kind, text) => {
+    if (kind === 'refined') {
+      // The accurate pass replaces the live text, unless the user has edited the box since.
+      const sep = dictOrig.current && !/\s$/.test(dictOrig.current) ? ' ' : '';
+      const next = (dictOrig.current + sep + text).slice(0, 8000);
+      const shown = dictShown.current;
+      setPrompt((cur) => (cur === shown ? next : cur));
+      return;
+    }
     const sep = dictBase.current && !/\s$/.test(dictBase.current) ? ' ' : '';
     const next = dictBase.current + sep + text;
     if (kind === 'final') dictBase.current = next + ' ';
-    setPrompt(next.slice(0, 8000));
+    dictShown.current = next.slice(0, 8000);
+    setPrompt(dictShown.current);
   });
   const [runModel, setRunModel] = useState('');
   const [runEffort, setRunEffort] = useState('');
@@ -895,10 +906,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 className={`icon-btn${dictation.listening ? ' recording' : ''}`}
                 aria-label={dictation.listening ? 'Stop dictation' : 'Dictate'}
                 aria-pressed={dictation.listening}
-                title={dictation.listening ? 'Stop dictation (microphone is on)' : 'Dictate (on-device speech recognition)'}
+                title={dictation.listening ? 'Stop dictation (microphone is on)' : dictation.refining ? 'Improving the transcript…' : 'Dictate (on-device speech recognition)'}
                 disabled={dictation.busy || providers.length === 0}
                 onClick={() => {
-                  if (!dictation.listening) dictBase.current = prompt;
+                  if (!dictation.listening) dictBase.current = dictOrig.current = prompt;
                   dictation.toggle();
                 }}
               >

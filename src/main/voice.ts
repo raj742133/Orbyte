@@ -65,7 +65,8 @@ export function createVoice(deps: VoiceDeps) {
     listening = true;
     w.on('message', (m: { type: string; kind?: 'partial' | 'final'; text?: string; message?: string }) => {
       if (w !== worker) return;
-      if (m.type === 'text' && m.kind && typeof m.text === 'string') deps.emit({ kind: m.kind, text: m.text.slice(0, 2000) });
+      if (m.type === 'text' && m.kind && typeof m.text === 'string') deps.emit({ kind: m.kind, text: m.text.slice(0, 8000) });
+      else if (m.type === 'stopped') end();
       else if (m.type === 'error') {
         error = m.message ?? 'Speech recognizer failed';
         end();
@@ -90,7 +91,7 @@ export function createVoice(deps: VoiceDeps) {
     worker.postMessage({ type: 'pcm', samples });
   }
 
-  /** Flushes the last words, then shuts the worker down shortly after. */
+  /** Flushes the last words and lets the worker re-transcribe with Whisper; it exits on 'stopped' (or after 2 minutes). */
   function stop(): VoiceStatus {
     const w = worker;
     if (w && listening) {
@@ -98,7 +99,7 @@ export function createVoice(deps: VoiceDeps) {
       listening = false;
       setTimeout(() => {
         if (worker === w) end();
-      }, 1500).unref?.();
+      }, 120_000).unref?.();
     }
     return status();
   }
