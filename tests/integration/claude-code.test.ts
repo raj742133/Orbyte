@@ -63,11 +63,41 @@ describe('ClaudeCodeTarget schema', () => {
     expect(parseClaudeCodeTarget(JSON.stringify({ command: 'claude', loginTermsAcknowledged: true, extra: 1 })).ok).toBe(false);
     expect(parseClaudeCodeTarget(JSON.stringify({ command: 'claude', loginTermsAcknowledged: true, model: '--dangerous' })).ok).toBe(false);
   });
+  it('agentMode defaults to propose and only accepts propose or act', () => {
+    expect(target().agentMode).toBe('propose');
+    expect(target({ agentMode: 'act' }).agentMode).toBe('act');
+    expect(parseClaudeCodeTarget(JSON.stringify({ command: 'claude', loginTermsAcknowledged: true, agentMode: 'yolo' })).ok).toBe(false);
+  });
   it('is accepted by ProviderInput with the claude-code kind', () => {
     const ok = ProviderInput.safeParse({ label: 'c', kind: 'claude-code', target: JSON.stringify({ command: 'claude', loginTermsAcknowledged: true }) });
     expect(ok.success).toBe(true);
     const bad = ProviderInput.safeParse({ label: 'c', kind: 'claude-code', target: 'owner/space' });
     expect(bad.success).toBe(false);
+  });
+});
+
+describe('act mode', () => {
+  const MCP = JSON.stringify({ mcpServers: { 'orbyte-preview': { type: 'http', url: 'http://127.0.0.1:1/mcp' } } });
+  it('uses the default permission mode with the approval tool and never bypasses; propose mode is unchanged', async () => {
+    const s = setup('ok');
+    const act = createClaudeCodeClient({ target: target({ agentMode: 'act' }), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], mcpConfig: async () => MCP });
+    await act.next({ taskId: 'a', prompt: 'make it', history: [], signal: live() });
+    const a = s.calls()[0]!.args;
+    expect(a[a.indexOf('--permission-mode') + 1]).toBe('default');
+    expect(a[a.indexOf('--permission-prompt-tool') + 1]).toBe('mcp__orbyte-preview__approve');
+    expect(a[a.indexOf('--setting-sources') + 1]).toBe('project');
+    expect(a.join(' ')).not.toMatch(/dangerously|bypass|acceptEdits/i);
+    const p = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], mcpConfig: async () => MCP });
+    await p.next({ taskId: 'b', prompt: 'make it', history: [], signal: live() });
+    const b = s.calls()[1]!.args;
+    expect(b[b.indexOf('--permission-mode') + 1]).toBe('plan');
+    expect(b).not.toContain('--permission-prompt-tool');
+  });
+  it('refuses to run in act mode without the approval channel', async () => {
+    const s = setup('ok');
+    const act = createClaudeCodeClient({ target: target({ agentMode: 'act' }), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
+    await expect(act.next({ taskId: 'a', prompt: 'x', history: [], signal: live() })).rejects.toThrow(/approval channel/);
+    expect(s.calls()).toHaveLength(0);
   });
 });
 

@@ -44,6 +44,15 @@ const ENVELOPE = [
   'When the task asks you to create or change something, propose the patch now with sensible defaults. Do not ask for requirements first.',
 ].join('\n');
 
+// act mode: the CLI edits and runs commands itself, but every such action is approved in a native Orbyte dialog
+// (--permission-prompt-tool). Verified against Claude Code 2.1.325 (docs/claude-code/RATIONALE_AGENT_EDIT_AND_COMMANDS.md).
+const ACT_ENVELOPE = [
+  'You are a coding assistant controlled by Orbyte IDE. You may read, edit and create files and run commands in the project folder. Each edit and command is approved by the user in a dialog, so make the changes directly instead of proposing patches, and only do what the task needs.',
+  'Your final reply must be exactly one JSON object and nothing else: {"type":"final","message":"..."} where message says what you did and what you could not do.',
+  'When the task asks you to create or change something, do it now with sensible defaults. Do not ask for requirements first.',
+].join('\n');
+export const APPROVE_TOOL = 'mcp__orbyte-preview__approve';
+
 function workspaceHint(cwd: string | undefined): string {
   if (!cwd) return '';
   try {
@@ -91,13 +100,15 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       const cli = resolve();
       if (!cli) throw new AppError('PROVIDER_FAILED', 'The Claude CLI (claude) was not found on PATH. Install it and sign in first.');
 
+      const act = target.agentMode === 'act';
       const session = taskId ? sessions.get(taskId) : undefined;
       const text = session
         ? `Continue the task. New information:\n${history.slice(session.sent).join('\n\n') || '(none)'}\n\nReply with the same JSON format.`
-        : `${ENVELOPE}${workspaceHint(deps.cwd)}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
+        : `${act ? ACT_ENVELOPE : ENVELOPE}${workspaceHint(deps.cwd)}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
       if (text.length > MAX_PROMPT_CHARS) throw new AppError('TOO_LARGE', 'The prompt is too large for the CLI');
 
       const mcp = deps.mcpConfig ? await deps.mcpConfig().catch(() => null) : null;
+      if (act && !mcp) throw new AppError('PROVIDER_FAILED', 'Edit and command mode needs the approval channel, which is not available right now.');
       const args = [
         ...cli.prefixArgs,
         '-p',
@@ -105,10 +116,11 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         'stream-json',
         '--verbose',
         '--permission-mode',
-        'plan',
+        act ? 'default' : 'plan',
         '--allowedTools',
         mcp ? `Read,Glob,Grep,${PREVIEW_MCP_TOOL_NAMES.join(',')}` : 'Read,Glob,Grep',
         ...(mcp ? ['--mcp-config', mcp] : []),
+        ...(act ? ['--permission-prompt-tool', APPROVE_TOOL, '--setting-sources', 'project'] : []),
         ...(target.model ? ['--model', target.model] : []),
         ...(deps.effort ? ['--effort', deps.effort] : []),
         ...(session ? ['--resume', session.sessionId] : []),

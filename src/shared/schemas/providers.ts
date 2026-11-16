@@ -100,6 +100,8 @@ export const ClaudeCodeTarget = z
   .object({
     command: z.literal('claude'),
     loginTermsAcknowledged: z.boolean().default(false),
+    /** `propose` (default): read-only, changes come back as patches. `act`: the CLI may edit files and run commands, each one approved in a native Orbyte dialog. */
+    agentMode: z.enum(['propose', 'act']).default('propose'),
     model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:\-\[\]]{0,99}$/).optional(),
     timeoutMs: z.number().int().min(10_000).max(1_800_000).default(300_000),
   })
