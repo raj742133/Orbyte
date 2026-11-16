@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
     "test:real": "npm run build && tsx tests/e2e/real-claude.manual.ts && tsx tests/e2e/real-agy.manual.ts",
-    "pack": "npm run build && electron-builder --dir"
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.11",
@@ -69,7 +70,12 @@
       "**/node_modules/node-pty/**"
     ],
     "win": {
-      "target": "dir"
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
     },
     "npmRebuild": false
   }

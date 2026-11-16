@@ -160,3 +160,21 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 
 ## 2026-11-16 — tsx 4.20.6 added as a pinned devDependency
 Rationale: `npm run test:real` ran `npx tsx ...`, which downloads an unpinned package at run time. Pinning it makes the manual real-CLI scripts reproducible and avoids an unreviewed install on each run. Impact: devDependency only (not shipped); esbuild's postinstall stays unapproved under npm 11 and tsx works without it. No runtime or security surface change.
+
+## Phase 10 — performance budgets, NSIS target, soak (2026-11-16), no new dependency
+- `package.json`: `build.win.target` is now `nsis` (unsigned; per-user, not one-click, install dir selectable); `npm run dist` builds it (`pack` still produces the `--dir` build). `release/Orbyte Setup 0.1.0.exe` is 155 MB. SmartScreen will warn because it is unsigned. electron-builder fetched its NSIS and 7zip tools into its cache over the network.
+- `scripts/soak.cjs <Orbyte.exe> [minutes]` launches a build with a throwaway `--user-data-dir`, stubs the native folder picker from the test side (packaged builds ignore `ORBYTE_*` test env vars on purpose, and no backdoor was added), runs a terminal smoke, cycles terminals and page reloads, and samples the process tree via `app.getAppMetrics()`.
+- Smoke target: the NSIS installer was extracted with 7za into a temp folder (not installed on the system), and its `Orbyte.exe` was run.
+
+### Measured (i5-11260H, 7.7 GB RAM, Windows 11, one machine, noisy)
+| Metric | Measured | Budget |
+|---|---|---|
+| Packaged startup to `.workbench` | 580 ms and 1595 ms (two runs); dev build 728 ms, first contentful paint 708 ms | ≤ 3 s |
+| Idle CPU, whole process tree (4 processes) | 0.25–0.6% typical, max 1.48% | ≤ 2% |
+| Working set, whole tree | 92–251 MB over the soak; 468–474 MB in the 1-minute smoke run | ≤ 600 MB |
+| 30-minute soak (45 terminal create/kill cycles, reload every 15) | no crash, no hang | no crash |
+
+### Not established
+- Memory growth: average of first fifth of samples 92 MB, last fifth 172 MB, peak 251 MB. Samples swing by ±60 MB between readings, so this neither shows nor rules out a slow leak. A longer run with forced GC or a heap snapshot is needed before claiming "no leak trend".
+- The 92 MB soak figures and the 470 MB smoke figures were both read from `getAppMetrics` and differ a lot; I did not find out why.
+- No pre-change baseline exists, so the cost of recent components is unknown. The installer was not run through a real install/uninstall.
