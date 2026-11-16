@@ -73,27 +73,35 @@ recognizer in a utilityProcess (`voice-worker`); the renderer streams 16 kHz Int
 partials and finals return as the `voice:text` event. Models: three per-file int8 downloads (~43.6 MB, not the 128 MB tar.bz2), pinned by
 HF revision, size and SHA-256, hashed while streaming, downloaded only after a consent dialog, stored in userData/voice-models.
 Mic permission is allowed only for audio-only requests from the app origins; the mic opens only after the button is pressed.
-Not built (deliberately): Silero VAD (recognizer endpointing is used), saved audio/transcripts/retention, Whisper re-pass, cloud ASR.
+Not built (deliberately): Silero VAD (recognizer endpointing is used), saved audio/transcripts/retention, cloud ASR.
 Unverified: mic capture end to end in the real app; sherpa-onnx-node loading from a packaged (asar) build; CPU/RAM on the 7.7 GB target.
 
 ## Packaging
 Added devDependency electron-builder 26.18.0 (exact) for 
 pm run pack (unpacked win-x64 build in release/, gitignored; no signing, no installer). Rationale: needed to verify the packaged app; sherpa-onnx and node-pty are asarUnpack'd. Verified: the voice worker loads sherpa-onnx from the packaged app.asar and transcribes a WAV; Orbyte.exe starts. Not verified: mic in the packaged app, installer, signing, auto-update.
 
-## C2. Whisper re-pass (accuracy)
-Why: the streaming zipformer en-20M is too inaccurate on real speech. Change: the live text stays; when dictation stops, the worker
-re-transcribes the audio captured in memory (never saved, capped at 5 minutes, 25 s pieces because Whisper decodes at most 30 s)
-with Whisper small.en int8 via sherpa-onnx `OfflineRecognizer`, and the result replaces the live text unless the user edited the box.
-Model: csukuangfj/sherpa-onnx-whisper-small.en at revision d9533f69affd85061aee349af7fea5cb2996dbbe, from huggingface.co only:
-small.en-encoder.int8.onnx 112,442,483 B sha256 8bdac288...e462f; small.en-decoder.int8.onnx 262,223,042 B sha256 710ccf89...6fb;
-small.en-tokens.txt 835,554 B sha256 306cd27f...d930 (full hashes in `voice-models.ts`). Total download now about 420 MB
-(streaming 44 MB + Whisper 375 MB); the consent dialog shows the combined size; files already present are skipped.
-R24: Whisper is loaded only after stop, 2 threads, and the worker process exits when finished, freeing the memory. Base.en (about 160 MB)
-is a smaller alternative if small.en is too slow here. Unverified: real-mic accuracy, re-pass latency and RAM on the 7.7 GB machine,
-and the real model run (not downloaded yet; needs the user's go-ahead).
-Verified (real model, hashes matched): on a ~10 s public-speech WAV the streaming text ended "...the squalid quarter of the brafflels";
-the Whisper re-pass returned "After early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels."
-about 5 s after stop (includes model load; i5-11260H, 2 threads). RAM was not measured; real-mic accuracy is still unverified.
+## C2. Parakeet re-pass (accuracy)
+Why: the streaming zipformer en-20M is too inaccurate on real speech, and Whisper small.en (first tried here) was slower and unpunctuated.
+The user chose NVIDIA Parakeet TDT 0.6B v2. Change: the live text stays; when dictation stops, the worker re-transcribes the audio captured
+in memory (never saved, capped at 5 minutes, 25 s pieces to bound memory) with Parakeet via the existing sherpa-onnx `OfflineRecognizer`
+(`nemo_transducer`, 2 threads, no new dependency), and the result replaces the live text unless the user edited the box.
+Whisper was removed rather than kept: keeping both would add a 375 MB download for no benefit (rule 15: impact is a larger one-time download, below).
+Model: csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 at revision 84b478d541cdbf0c296a7ab5f1e20a6f8f998114, huggingface.co only:
+encoder.int8.onnx 652,282,309 B sha256 92a10bd9...ca8b; decoder.int8.onnx 7,257,753 B sha256 4d097bae...0f41;
+joiner.int8.onnx 1,739,080 B sha256 77a29f3e...f428; tokens.txt 9,384 B sha256 ec182b70...497d (hashes of the first three are the Hugging Face LFS
+values, all four matched after a real download; stored locally as `parakeet-*` because tokens.txt collides with the streaming model's).
+Total download is now about 705 MB (streaming 44 MB + Parakeet 661 MB); the consent dialog shows it and the progress bar tracks it.
+Users who already downloaded Whisper must download Parakeet; the old small.en files stay in the models folder, unused.
+R24: Parakeet is loaded only after stop and the worker process exits when finished, freeing the memory.
+Cross-check: OpenWhispr/openwhispr (MIT, confirmed via its LICENSE) uses the same four-file transducer set and sherpa `nemo_transducer`;
+no code was copied.
+Verified (real model, same ~6.6 s public-speech WAV, i5-11260H, 2 threads; plain Node, `OfflineRecognizer` only): Parakeet load 2.9 s, decode 0.65 s,
+peak process RSS 834 MB: "After early nightfall the yellow lamps would light up, here and there, the squalid quarter of the brothels."
+Whisper small.en: load 2.1 s, decode 3.2 s, peak 884 MB: same words, no punctuation. In the real worker (utility process) the whole stop-to-refined
+sequence took 4.8 s and the process peaked at about 886 MB working set. Streaming text on the same clip ended "...the squalid quarter of the brafflels".
+Unverified: real-mic accuracy, one clip only, behaviour under memory pressure on long dictations.
+Attribution: Parakeet TDT 0.6B v2 is (c) NVIDIA, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/); ONNX int8 conversion by
+csukuangfj (sherpa-onnx). The models are downloaded, not redistributed with Orbyte.
 
 ### Model download progress
-`voice:progress` (Zod `VoiceProgress`, throttled to ~100 ms) streams per-file and overall bytes from main; `voice:cancel` aborts the fetch and removes the `.part` file. The composer shows a determinate bar with percent and MB, Cancel, and an error with Retry. Consent dialog and streaming SHA-256 check are unchanged. Covered by unit tests with mocked fetch; not yet watched against a live ~420 MB download.
+`voice:progress` (Zod `VoiceProgress`, throttled to ~100 ms) streams per-file and overall bytes from main; `voice:cancel` aborts the fetch and removes the `.part` file. The composer shows a determinate bar with percent and MB, Cancel, and an error with Retry. Consent dialog and streaming SHA-256 check are unchanged. Covered by unit tests with mocked fetch; not yet watched against a live ~705 MB download.

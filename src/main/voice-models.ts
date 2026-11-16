@@ -8,17 +8,18 @@ import { pipeline } from 'node:stream/promises';
 import { AppError } from './errors';
 
 const REPO = 'https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/';
-export interface ModelFile { name: string; size: number; sha256: string; /** Base URL when different from the streaming repo. */ repo?: string }
-// Whisper small.en (int8), used for the accuracy re-pass when dictation stops. Revision-pinned like the streaming files.
-const WHISPER = 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small.en/resolve/d9533f69affd85061aee349af7fea5cb2996dbbe/';
+export interface ModelFile { name: string; size: number; sha256: string; /** Base URL when different from the streaming repo. */ repo?: string; /** File name in that repo, when it differs from the local name. */ remote?: string }
+// NVIDIA Parakeet TDT 0.6B v2 (int8, CC-BY-4.0), run offline when dictation stops for the accurate final transcript. Revision-pinned.
+const PARAKEET = 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/';
 export const MODEL_FILES: readonly ModelFile[] = [
   { name: 'encoder-epoch-99-avg-1.int8.onnx', size: 42845182, sha256: '3810755ce7c3ab26b42a8bcf39d191308fa27fb0f53358823ba46141d03b7eb3' },
   { name: 'decoder-epoch-99-avg-1.int8.onnx', size: 539499, sha256: '21e2a2acd961b3ac72f55be2f10f1a285e1b0b0ba010d7c0b6eab141411b163c' },
   { name: 'joiner-epoch-99-avg-1.int8.onnx', size: 259572, sha256: 'e085d73b593cf9b0707f370dbd656d58327d3fe36d80d849202ef81df02cb01e' },
   { name: 'tokens.txt', size: 5048, sha256: '49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb' },
-  { name: 'small.en-encoder.int8.onnx', size: 112442483, sha256: '8bdac288f369aa94ee2194059238c465ed82ea9d47ee8fa4a8c0a891873e462f', repo: WHISPER },
-  { name: 'small.en-decoder.int8.onnx', size: 262223042, sha256: '710ccf890e10f3faa15f51ec346081a2723c9f3adb6e4da81c6573a5a6f877fb', repo: WHISPER },
-  { name: 'small.en-tokens.txt', size: 835554, sha256: '306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930', repo: WHISPER },
+  { name: 'parakeet-encoder.int8.onnx', remote: 'encoder.int8.onnx', size: 652282309, sha256: '92a10bd9c23936ea0566c29f963bc57c2a5df4261b6a8921c39abea66557ca8b', repo: PARAKEET },
+  { name: 'parakeet-decoder.int8.onnx', remote: 'decoder.int8.onnx', size: 7257753, sha256: '4d097bae3bac5c96018d5293ba39f1b657296102b142affda40378f38b020f41', repo: PARAKEET },
+  { name: 'parakeet-joiner.int8.onnx', remote: 'joiner.int8.onnx', size: 1739080, sha256: '77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428', repo: PARAKEET },
+  { name: 'parakeet-tokens.txt', remote: 'tokens.txt', size: 9384, sha256: 'ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d', repo: PARAKEET },
 ];
 export const MODEL_BYTES = MODEL_FILES.reduce((n, f) => n + f.size, 0);
 
@@ -48,7 +49,7 @@ export async function downloadModels(
       onBytes(f.size, f.name, f.size, f.size);
       continue;
     }
-    const res = await fetchFn((f.repo && base === REPO ? f.repo : base) + f.name, { redirect: 'follow', signal });
+    const res = await fetchFn((f.repo && base === REPO ? f.repo : base) + (f.remote ?? f.name), { redirect: 'follow', signal });
     if (!res.ok || !res.body) throw new AppError('PROVIDER_FAILED', `Model download failed (${res.status})`);
     const tmp = `${dest}.part`;
     const hash = createHash('sha256');

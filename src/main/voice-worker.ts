@@ -9,13 +9,13 @@ let recognizer: any = null;
 let stream: any = null;
 let last = '';
 let modelDir = '';
-// Audio of this dictation, kept in memory only, for the Whisper re-pass on stop (capped at 5 minutes).
+// Audio of this dictation, kept in memory only, for the Parakeet re-pass on stop (capped at 5 minutes).
 const MAX_SAMPLES = 16000 * 300;
-const SEGMENT = 16000 * 25; // Whisper decodes at most 30 s at a time
+const SEGMENT = 16000 * 25; // decoded in pieces to bound memory
 let chunks: Float32Array[] = [];
 let total = 0;
 
-/** Loads Whisper only now, transcribes the captured audio in 25 s pieces, and lets it go with the process. */
+/** Loads Parakeet only now, transcribes the captured audio in 25 s pieces, and lets it go with the process. */
 function refine(): string {
   const sherpa = nodeRequire('sherpa-onnx-node');
   const all = new Float32Array(total);
@@ -26,7 +26,7 @@ function refine(): string {
   }
   const wr = new sherpa.OfflineRecognizer({
     featConfig: { sampleRate: 16000, featureDim: 80 },
-    modelConfig: { whisper: { encoder: join(modelDir, 'small.en-encoder.int8.onnx'), decoder: join(modelDir, 'small.en-decoder.int8.onnx'), language: 'en', task: 'transcribe' }, tokens: join(modelDir, 'small.en-tokens.txt'), numThreads: 2, provider: 'cpu' },
+    modelConfig: { transducer: { encoder: join(modelDir, 'parakeet-encoder.int8.onnx'), decoder: join(modelDir, 'parakeet-decoder.int8.onnx'), joiner: join(modelDir, 'parakeet-joiner.int8.onnx') }, tokens: join(modelDir, 'parakeet-tokens.txt'), modelType: 'nemo_transducer', numThreads: 2, provider: 'cpu' },
   });
   const parts: string[] = [];
   for (let i = 0; i < all.length; i += SEGMENT) {
