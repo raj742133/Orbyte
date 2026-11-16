@@ -135,7 +135,7 @@ function start(store: OpenResult): void {
 
   const makeProject = (id: string): ProjectContext => {
   // Loopback MCP server for this project's preview tools; only offered to the agent while the preview is running.
-  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode });
+  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u) });
   const ctx: ProjectContext = createProjectContext({
     id,
     redactor,
@@ -158,7 +158,7 @@ function start(store: OpenResult): void {
       recorder,
       broker: approvals,
       provider: (id) => providers.get(id),
-      clientFor: (p, c) => modelClientFor(p, { reveal: (sid) => secrets.reveal(sid), ...c, mcpConfig: async () => (ctx.preview.status().state === 'ready' ? previewMcp.config() : null) }),
+      clientFor: (p, c) => modelClientFor(p, { reveal: (sid) => secrets.reveal(sid), ...c, mcpConfig: async () => previewMcp.config() }),
       confirmWorkspace: async (root) => {
         if (!mainWindow) return false;
         if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
