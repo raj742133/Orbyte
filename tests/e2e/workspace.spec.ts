@@ -95,7 +95,7 @@ test('Open folder works in a second project tab and turns its dot green', async 
 test('Assistant provider and model choices survive the periodic project refresh', async () => {
   const f = page.locator('form.connect');
   await f.locator('select').selectOption('claude');
-  await f.locator('input[type=checkbox]').check();
+  await f.getByRole('checkbox', { name: /I understand/ }).check();
   await f.getByRole('button', { name: 'Connect' }).click();
   await page.getByRole('button', { name: 'Add provider' }).click();
   await f.locator('select').selectOption('login');
