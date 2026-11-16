@@ -51,7 +51,7 @@ need a per-origin confirm, text capped and untrusted. Reachable from the UI and 
 in the Preview panel showing the text as plain untrusted output. The per-origin approval is a NATIVE main-process dialog (`dialog.showMessageBox`,
 same pattern as secrets), not a renderer dialog: a compromised renderer could click a renderer-side one. Loopback needs no approval; approval lasts
 until quit. Tests: tests/e2e/browser-read.spec.ts (scheme/credential rejection, cancel refuses, loopback read + panel). Approving a real external
-site was NOT exercised (no external network used). NOT exposed to the agent (no MCP tool).
+site was NOT exercised (no external network used). The Claude Code agent can also call it as the MCP tool `browser_read_page` (same per-origin native approval, refused in safe mode, result marked untrusted). Verified by unit tests with a stub reader only; a real `claude` CLI call is unverified. The MCP server is now offered whether or not the preview is running (preview tools then return a not-running error).
 UNVERIFIED: the real `claude` CLI accepting the inline `--mcp-config` and calling the tools in plan mode (needs the user's login and quota).
 Dependencies: none required. Risk: view z-order/bounds sync with the React layout; prompt injection from page text.
 
