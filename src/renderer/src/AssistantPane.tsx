@@ -924,7 +924,32 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </button>
             )}
           </div>
-          {dictation.error && <p className="composer-note" role="alert">{dictation.error}</p>}
+          {dictation.download && (
+            <div className="composer-note dl-progress" role="group" aria-label="Downloading speech models">
+              <progress
+                max={dictation.download.total || 1}
+                value={dictation.download.received}
+                aria-valuetext={`${Math.round((dictation.download.received / (dictation.download.total || 1)) * 100)} percent`}
+              />
+              <span className="muted small">
+                {Math.round((dictation.download.received / (dictation.download.total || 1)) * 100)}% · {(dictation.download.received / 1e6).toFixed(1)} / {(dictation.download.total / 1e6).toFixed(0)} MB
+                {dictation.download.file ? ` · ${dictation.download.file}` : ''}
+              </span>
+              <button type="button" className="btn small" disabled={dictation.download.cancelling} onClick={dictation.cancelDownload}>
+                {dictation.download.cancelling ? 'Cancelling…' : 'Cancel'}
+              </button>
+            </div>
+          )}
+          {dictation.error && (
+            <p className="composer-note" role="alert">
+              {dictation.error}{' '}
+              {dictation.failed && (
+                <button type="button" className="btn small" onClick={dictation.toggle}>
+                  Retry
+                </button>
+              )}
+            </p>
+          )}
           <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
           {open && !active && chat && canUndo(chat.events) && (
             <p className="muted small composer-note">

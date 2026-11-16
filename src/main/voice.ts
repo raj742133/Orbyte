@@ -1,6 +1,6 @@
 // On-device dictation manager. The recognizer lives in a utility process (voice-worker) so decoding never blocks main (R24).
 // Audio arrives as base64 16 kHz mono Int16 PCM from the renderer; nothing is stored. Transcripts go back only as 'voice:text'.
-import type { VoiceStatus, VoiceText } from '../shared/schemas/voice';
+import type { VoiceProgress, VoiceStatus, VoiceText } from '../shared/schemas/voice';
 import { AppError } from './errors';
 import type { Handlers } from './ipc/router';
 import { downloadModels, MODEL_BYTES, modelsPresent } from './voice-models';
@@ -15,6 +15,7 @@ export interface VoiceDeps {
   dir: string;
   spawnWorker: () => VoiceWorker;
   emit: (t: VoiceText) => void;
+  emitProgress?: (p: VoiceProgress) => void;
   download?: typeof downloadModels;
   present?: (dir: string) => boolean;
 }
@@ -26,6 +27,7 @@ export function createVoice(deps: VoiceDeps) {
   let received = 0;
   let error: string | null = null;
   let worker: VoiceWorker | null = null;
+  let abort: AbortController | null = null;
   let listening = false;
 
   function status(): VoiceStatus {
@@ -45,13 +47,47 @@ export function createVoice(deps: VoiceDeps) {
     downloading = true;
     received = 0;
     error = null;
-    void download(deps.dir, (n) => (received += n))
+    const ac = new AbortController();
+    abort = ac;
+    let file = '';
+    let fileGot = 0;
+    let fileTotal = 0;
+    let lastSent = 0;
+    const send = (state: VoiceProgress['state']) => deps.emitProgress?.({ state, file, fileReceived: fileGot, fileTotal, received, total: MODEL_BYTES, error });
+    void download(
+      deps.dir,
+      (n, name, got, size) => {
+        received += n;
+        file = name;
+        fileGot = got;
+        fileTotal = size;
+        const now = Date.now();
+        if (now - lastSent >= 100) {
+          lastSent = now;
+          send('downloading');
+        }
+      },
+      undefined,
+      undefined,
+      undefined,
+      ac.signal,
+    )
+      .then(() => send('done'))
       .catch((e: unknown) => {
+        if (ac.signal.aborted) return send('cancelled');
         error = e instanceof AppError ? e.message : 'Model download failed';
+        send('error');
       })
       .finally(() => {
         downloading = false;
+        abort = null;
       });
+    return status();
+  }
+
+  /** Stops a running model download; partial files are removed and a later download starts clean. */
+  function cancel(): VoiceStatus {
+    abort?.abort();
     return status();
   }
 
@@ -104,7 +140,7 @@ export function createVoice(deps: VoiceDeps) {
     return status();
   }
 
-  return { status, startDownload, start, audio, stop, dispose: end };
+  return { status, startDownload, cancel, start, audio, stop, dispose: end };
 }
 export type Voice = ReturnType<typeof createVoice>;
 
@@ -115,5 +151,6 @@ export function voiceHandlers(v: Voice) {
     'voice:start': () => v.start(),
     'voice:audio': ({ pcm }: { pcm: string }) => (v.audio(pcm), {}),
     'voice:stop': () => v.stop(),
+    'voice:cancel': () => v.cancel(),
   } satisfies Partial<Handlers>;
 }

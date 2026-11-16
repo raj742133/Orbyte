@@ -135,6 +135,7 @@ export const CONTRACT = {
   'voice:start': { request: VoiceEmpty, response: VoiceStatus, permission: 'write' },
   'voice:audio': { request: VoiceAudio, response: VoiceEmpty, permission: 'write' },
   'voice:stop': { request: VoiceEmpty, response: VoiceStatus, permission: 'read' },
+  'voice:cancel': { request: VoiceEmpty, response: VoiceStatus, permission: 'write' },
   'preview:go': { request: scoped(PreviewGo), response: PreviewStatus, permission: 'read' },
   'preview:nav': { request: scoped(PreviewNav), response: PreviewStatus, permission: 'read' },
   'tasks:cancel': { request: scoped(TaskIdRequest), response: TaskCancelResult, permission: 'read' },

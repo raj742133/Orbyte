@@ -50,6 +50,34 @@ describe('voice models', () => {
     expect(existsSync(join(d, 'm.bin.part'))).toBe(false);
   });
 
+  it('reports per-file progress and the running file size while streaming', async () => {
+    const d = tmp();
+    const calls: [number, string, number, number][] = [];
+    await downloadModels(d, (n, name, got, size) => calls.push([n, name, got, size]), reply(body), 'https://x/', [file]);
+    expect(calls.length).toBeGreaterThan(0);
+    const last = calls.at(-1)!;
+    expect(last.slice(1)).toEqual(['m.bin', body.length, body.length]);
+    expect(calls.reduce((t, c) => t + c[0], 0)).toBe(body.length);
+  });
+
+  it('aborts on cancel and leaves no partial or final file', async () => {
+    const d = tmp();
+    const ac = new AbortController();
+    const slow = (async (_u: string, init?: RequestInit) => {
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(new Uint8Array(body.subarray(0, 3)));
+          init?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        },
+      });
+      return new Response(stream);
+    }) as unknown as typeof fetch;
+    const p = downloadModels(d, () => ac.abort(), slow, 'https://x/', [file], ac.signal);
+    await expect(p).rejects.toThrow();
+    expect(existsSync(join(d, 'm.bin'))).toBe(false);
+    expect(existsSync(join(d, 'm.bin.part'))).toBe(false);
+  });
+
   it('rejects an HTTP error and an oversized body', async () => {
     const d = tmp();
     await expect(downloadModels(d, () => undefined, reply(body, 404), 'https://x/', [file])).rejects.toThrow(/404/);
@@ -110,6 +138,36 @@ describe('voice manager', () => {
     f.handlers['message']!({ type: 'stopped' });
     expect(texts).toEqual([{ kind: 'refined', text: 'Hello, world.' }, { kind: 'done', text: '' }]);
     expect(f.killed()).toBe(true);
+  });
+
+  it('emits throttled progress, then done; cancel reports cancelled and a retry can start', async () => {
+    const events: any[] = [];
+    let mode: 'ok' | 'hang' | 'fail' = 'hang';
+    const download = (async (_dir: string, onBytes: any, _f: unknown, _b: unknown, _fs: unknown, signal: AbortSignal) => {
+      onBytes(10, 'a.bin', 10, 100);
+      onBytes(10, 'a.bin', 20, 100);
+      if (mode === 'hang') await new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('aborted'))));
+      if (mode === 'fail') throw new Error('x');
+    }) as never;
+    const v = createVoice({ dir: 'x', present: () => false, spawnWorker: () => fakeWorker().w, emit: () => undefined, emitProgress: (p) => events.push(p), download });
+    expect((await v.startDownload()).state).toBe('downloading');
+    await Promise.resolve();
+    // throttled: two quick callbacks produce one event
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ state: 'downloading', file: 'a.bin', fileReceived: 10, fileTotal: 100, received: 10 });
+    v.cancel();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(events.at(-1)).toMatchObject({ state: 'cancelled' });
+    expect(v.status()).toMatchObject({ state: 'missing', error: null });
+    mode = 'fail';
+    await v.startDownload();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(events.at(-1)).toMatchObject({ state: 'error', error: 'Model download failed' });
+    expect(v.status().error).toBe('Model download failed');
+    mode = 'ok';
+    await v.startDownload();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(events.at(-1)).toMatchObject({ state: 'done', error: null });
   });
 
   it('surfaces a worker error and stops listening', () => {

@@ -27,6 +27,7 @@ import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
 import { terminalHandlers } from './pty';
 import { createVoice, voiceHandlers } from './voice';
+import { VoiceProgress } from '../shared/schemas/voice';
 import { workspaceHandlers } from './workspace-session';
 import { allowedOrigins, APP_ORIGIN, createWindowOptions, devCsp, hardenSession, hardenWebContents, loopbackOrigin, windowColors } from './window';
 
@@ -214,6 +215,10 @@ The agent may read files here and propose changes. Each change still needs your 
   const voice = createVoice({
     dir: join(app.getPath('userData'), 'voice-models'),
     emit: (t) => mainWindow?.webContents.send('voice:text', t),
+    emitProgress: (p) => {
+      const v = VoiceProgress.safeParse(p);
+      if (v.success) mainWindow?.webContents.send('voice:progress', v.data);
+    },
     spawnWorker: () => {
       const c = utilityProcess.fork(join(__dirname, 'voice-worker.js'), [], { serviceName: 'orbyte-voice', stdio: 'ignore' });
       return { postMessage: (m) => c.postMessage(m), on: (e: string, cb: (m: never) => void) => void c.on(e as 'message', cb as never), kill: () => void c.kill() };
