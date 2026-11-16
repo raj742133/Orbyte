@@ -91,3 +91,6 @@ small.en-tokens.txt 835,554 B sha256 306cd27f...d930 (full hashes in `voice-mode
 R24: Whisper is loaded only after stop, 2 threads, and the worker process exits when finished, freeing the memory. Base.en (about 160 MB)
 is a smaller alternative if small.en is too slow here. Unverified: real-mic accuracy, re-pass latency and RAM on the 7.7 GB machine,
 and the real model run (not downloaded yet; needs the user's go-ahead).
+Verified (real model, hashes matched): on a ~10 s public-speech WAV the streaming text ended "...the squalid quarter of the brafflels";
+the Whisper re-pass returned "After early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels."
+about 5 s after stop (includes model load; i5-11260H, 2 threads). RAM was not measured; real-mic accuracy is still unverified.
