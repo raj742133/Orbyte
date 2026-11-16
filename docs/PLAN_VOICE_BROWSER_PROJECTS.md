@@ -94,3 +94,6 @@ and the real model run (not downloaded yet; needs the user's go-ahead).
 Verified (real model, hashes matched): on a ~10 s public-speech WAV the streaming text ended "...the squalid quarter of the brafflels";
 the Whisper re-pass returned "After early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels."
 about 5 s after stop (includes model load; i5-11260H, 2 threads). RAM was not measured; real-mic accuracy is still unverified.
+
+### Model download progress
+`voice:progress` (Zod `VoiceProgress`, throttled to ~100 ms) streams per-file and overall bytes from main; `voice:cancel` aborts the fetch and removes the `.part` file. The composer shows a determinate bar with percent and MB, Cancel, and an error with Retry. Consent dialog and streaming SHA-256 check are unchanged. Covered by unit tests with mocked fetch; not yet watched against a live ~420 MB download.

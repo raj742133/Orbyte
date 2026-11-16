@@ -5,7 +5,19 @@ import type { OrbyteBridge } from '../../shared/ipc/api';
 import { confirmDialog } from './ConfirmDialog';
 
 type VoiceApi = OrbyteBridge['voice'];
+export interface DownloadView {
+  /** Overall bytes received / expected, and the file being fetched. */
+  received: number;
+  total: number;
+  file: string;
+  cancelling: boolean;
+}
 export interface Dictation {
+  /** Set while the speech models download; null otherwise. */
+  download: DownloadView | null;
+  cancelDownload: () => void;
+  /** Set after a failed download, so the UI can offer Retry. */
+  failed: boolean;
   listening: boolean;
   busy: boolean;
   /** True after stopping, until the more accurate transcript has replaced the live one. */
@@ -27,9 +39,21 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refining, setRefining] = useState(false);
+  const [download, setDownload] = useState<DownloadView | null>(null);
+  const [failed, setFailed] = useState(false);
+  const cancelling = useRef(false);
   const rig = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
+
+  useEffect(
+    () =>
+      events?.on('voice:progress', (p) => {
+        if (p.state === 'downloading') setDownload({ received: p.received, total: p.total, file: p.file, cancelling: cancelling.current });
+        else setDownload(null);
+      }),
+    [events],
+  );
 
   useEffect(
     () =>
@@ -75,6 +99,9 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
         const mb = Math.round(st.data.downloadBytes / 1e6);
         const ok = await confirmDialog(`Dictation runs on this computer. It needs a one-time download of about ${mb} MB of speech models (from huggingface.co, checked against fixed hashes). Nothing you say leaves the app. Download now?`, 'Download');
         if (!ok) return;
+        cancelling.current = false;
+        setFailed(false);
+        setDownload({ received: 0, total: st.data.downloadBytes, file: '', cancelling: false });
         await voice.download({});
         for (;;) {
           await new Promise((r) => setTimeout(r, 700));
@@ -82,7 +109,12 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
           if (!st.ok) throw new Error(st.message);
           if (st.data.state !== 'downloading') break;
         }
-        if (st.data.state !== 'ready') throw new Error(st.data.error ?? 'Download did not finish');
+        setDownload(null);
+        if (st.data.state !== 'ready') {
+          if (cancelling.current) return;
+          setFailed(true);
+          throw new Error(st.data.error ?? 'Download did not finish');
+        }
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
       const s = await voice.start({});
@@ -106,6 +138,7 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
       rig.current = { ctx, stream, node };
       setListening(true);
     } catch (e) {
+      setDownload(null);
       release();
       setError(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone access was denied.' : e instanceof Error ? e.message.slice(0, 160) : 'Dictation failed');
     } finally {
@@ -113,5 +146,11 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
     }
   }, [voice, busy, listening, stop, release]);
 
-  return { listening, busy, refining, error, toggle: () => void toggle() };
+  const cancelDownload = useCallback(() => {
+    cancelling.current = true;
+    setDownload((d) => (d ? { ...d, cancelling: true } : d));
+    void voice?.cancel({});
+  }, [voice]);
+
+  return { download, cancelDownload, failed, listening, busy, refining, error, toggle: () => void toggle() };
 }

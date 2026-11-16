@@ -2108,3 +2108,5 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .icon-btn.recording { color: var(--danger, #e5484d); animation: rec-pulse 1.4s ease-in-out infinite; }
 @keyframes rec-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .icon-btn.recording { animation: none; } }
+.dl-progress { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dl-progress progress { flex: 1 1 140px; height: 6px; accent-color: var(--accent, currentColor); }

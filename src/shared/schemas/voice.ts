@@ -13,5 +13,16 @@ export const VoiceStatus = z.object({
 });
 export const VoiceAudio = z.object({ pcm: z.string().max(90_000) }).strict();
 export const VoiceText = z.object({ kind: z.enum(['partial', 'final', 'refined', 'done']), text: z.string().max(8000) });
+/** Model download progress, streamed from main. Byte counts are of verified-while-streaming data; `file` is the one in flight. */
+export const VoiceProgress = z.object({
+  state: z.enum(['downloading', 'done', 'error', 'cancelled']),
+  file: z.string().max(120),
+  fileReceived: z.number().int().nonnegative(),
+  fileTotal: z.number().int().nonnegative(),
+  received: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  error: z.string().max(300).nullable(),
+});
+export type VoiceProgress = z.infer<typeof VoiceProgress>;
 export type VoiceStatus = z.infer<typeof VoiceStatus>;
 export type VoiceText = z.infer<typeof VoiceText>;

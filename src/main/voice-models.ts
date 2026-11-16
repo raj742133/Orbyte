@@ -33,15 +33,22 @@ export function modelsPresent(dir: string): boolean {
 }
 
 /** Downloads missing files; each is hashed while streaming and moved into place only if it matches. */
-export async function downloadModels(dir: string, onBytes: (n: number) => void, fetchFn: typeof fetch = fetch, base = REPO, files: readonly ModelFile[] = MODEL_FILES): Promise<void> {
+export async function downloadModels(
+  dir: string,
+  onBytes: (n: number, file: string, fileReceived: number, fileTotal: number) => void,
+  fetchFn: typeof fetch = fetch,
+  base = REPO,
+  files: readonly ModelFile[] = MODEL_FILES,
+  signal?: AbortSignal,
+): Promise<void> {
   mkdirSync(dir, { recursive: true });
   for (const f of files) {
     const dest = join(dir, f.name);
     if (existsSync(dest) && statSync(dest).size === f.size) {
-      onBytes(f.size);
+      onBytes(f.size, f.name, f.size, f.size);
       continue;
     }
-    const res = await fetchFn((f.repo && base === REPO ? f.repo : base) + f.name, { redirect: 'follow' });
+    const res = await fetchFn((f.repo && base === REPO ? f.repo : base) + f.name, { redirect: 'follow', signal });
     if (!res.ok || !res.body) throw new AppError('PROVIDER_FAILED', `Model download failed (${res.status})`);
     const tmp = `${dest}.part`;
     const hash = createHash('sha256');
@@ -51,10 +58,10 @@ export async function downloadModels(dir: string, onBytes: (n: number) => void, 
       got += c.length;
       if (got > f.size) src.destroy(new AppError('PROVIDER_FAILED', 'Model file is larger than expected'));
       hash.update(c);
-      onBytes(c.length);
+      onBytes(c.length, f.name, got, f.size);
     });
     try {
-      await pipeline(src, createWriteStream(tmp));
+      await pipeline(src, createWriteStream(tmp), { signal });
       if (got !== f.size || hash.digest('hex') !== f.sha256) throw new AppError('PROVIDER_FAILED', `Model file ${f.name} failed its integrity check`);
       renameSync(tmp, dest);
     } catch (e) {
