@@ -172,6 +172,16 @@ describe('voice manager', () => {
     expect(events.at(-1)).toMatchObject({ state: 'done', error: null });
   });
 
+  it('relays a notice (for example the 5-minute cap) without ending the session', () => {
+    const f = fakeWorker();
+    const texts: unknown[] = [];
+    const v = createVoice({ dir: 'x', present: () => true, spawnWorker: () => f.w, emit: (t) => texts.push(t) });
+    v.start();
+    f.handlers['message']!({ type: 'text', kind: 'notice', text: 'past 5 minutes' });
+    expect(texts).toEqual([{ kind: 'notice', text: 'past 5 minutes' }]);
+    expect(f.killed()).toBe(false);
+  });
+
   it('surfaces a worker error and stops listening', () => {
     const f = fakeWorker();
     const v = createVoice({ dir: 'x', present: () => true, spawnWorker: () => f.w, emit: () => undefined });

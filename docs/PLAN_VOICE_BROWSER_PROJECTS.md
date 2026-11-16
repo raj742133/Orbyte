@@ -99,7 +99,8 @@ Verified (real model, same ~6.6 s public-speech WAV, i5-11260H, 2 threads; plain
 peak process RSS 834 MB: "After early nightfall the yellow lamps would light up, here and there, the squalid quarter of the brothels."
 Whisper small.en: load 2.1 s, decode 3.2 s, peak 884 MB: same words, no punctuation. In the real worker (utility process) the whole stop-to-refined
 sequence took 4.8 s and the process peaked at about 886 MB working set. Streaming text on the same clip ended "...the squalid quarter of the brafflels".
-Unverified: real-mic accuracy, one clip only, behaviour under memory pressure on long dictations.
+Long dictation (real worker in an Electron utility process; synthetic Windows-SAPI speech with technical words, joined; audio sent in 4096-sample chunks, stream drained before stop): 29 s: stop to text about 8 s; 177 s: 19.9 s, utility-process peak 1254 MB; 295 s: 31.1 s, peak 1369 MB. Beyond the 5-minute in-memory cap the worker skips the re-pass (it would cover only the first 5 minutes and replace all the live text), keeps the live transcript, and sends a `notice` shown in the composer. Synthetic clips (TTS, clean and with added noise) transcribed with correct casing/punctuation but missed some technical words ("Zod" came out "Z"/"Zid", "Vitest" came out "Vitas"/"VTAST", "diff" came out "div"): these are TTS voices, not real speech.
+Unverified: real-mic accuracy (needs a person at the mic), the packaged build's microphone.
 Attribution: Parakeet TDT 0.6B v2 is (c) NVIDIA, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/); ONNX int8 conversion by
 csukuangfj (sherpa-onnx). The models are downloaded, not redistributed with Orbyte.
 

@@ -1,5 +1,5 @@
 // Push-to-dictate for the task composer. The microphone is opened only after the user presses the button (and, the first time,
-// agrees to the ~44 MB on-device model download). Audio goes to the main process as 16 kHz mono PCM; nothing is stored or uploaded.
+// agrees to the on-device model download). Audio goes to the main process as 16 kHz mono PCM; nothing is stored or uploaded.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import { confirmDialog } from './ConfirmDialog';
@@ -59,7 +59,8 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
     () =>
       events?.on('voice:text', (e) => {
         if (e.kind === 'refined' || e.kind === 'done') setRefining(false);
-        if (e.kind !== 'done') cb.current(e.kind, e.text);
+        if (e.kind === 'notice') setError(e.text);
+        else if (e.kind !== 'done') cb.current(e.kind, e.text);
       }),
     [events],
   );
@@ -97,7 +98,7 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
       if (!st.ok) throw new Error(st.message);
       if (st.data.state === 'missing') {
         const mb = Math.round(st.data.downloadBytes / 1e6);
-        const ok = await confirmDialog(`Dictation runs on this computer. It needs a one-time download of about ${mb} MB of speech models (from huggingface.co, checked against fixed hashes). Nothing you say leaves the app. Download now?`, 'Download');
+        const ok = await confirmDialog(`Dictation runs on this computer. It needs a one-time download of about ${mb} MB of speech models (from huggingface.co, checked against fixed hashes). Nothing you say leaves the app. The accuracy model is NVIDIA Parakeet TDT 0.6B v2 (CC-BY-4.0, huggingface.co/nvidia/parakeet-tdt-0.6b-v2). Download now?`, 'Download');
         if (!ok) return;
         cancelling.current = false;
         setFailed(false);

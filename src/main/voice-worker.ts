@@ -14,6 +14,7 @@ const MAX_SAMPLES = 16000 * 300;
 const SEGMENT = 16000 * 25; // decoded in pieces to bound memory
 let chunks: Float32Array[] = [];
 let total = 0;
+let capped = false;
 
 /** Loads Parakeet only now, transcribes the captured audio in 25 s pieces, and lets it go with the process. */
 function refine(): string {
@@ -60,6 +61,7 @@ port.on('message', ({ data }) => {
       modelDir = d;
       chunks = [];
       total = 0;
+      capped = false;
       recognizer = new sherpa.OnlineRecognizer({
         featConfig: { sampleRate: 16000, featureDim: 80 },
         modelConfig: {
@@ -77,7 +79,7 @@ port.on('message', ({ data }) => {
       if (total < MAX_SAMPLES) {
         chunks.push(data.samples as Float32Array);
         total += (data.samples as Float32Array).length;
-      }
+      } else capped = true;
       stream.acceptWaveform({ sampleRate: 16000, samples: data.samples as Float32Array });
       pump();
     } else if (data.type === 'stop' && recognizer) {
@@ -88,7 +90,10 @@ port.on('message', ({ data }) => {
       if (text) port.postMessage({ type: 'text', kind: 'final', text });
       recognizer = null;
       stream = null;
-      if (total >= 8000) {
+      if (capped) {
+        // The re-pass would only cover the first 5 minutes and replace the whole live text, so keep the live text instead.
+        port.postMessage({ type: 'text', kind: 'notice', text: 'Dictation ran past 5 minutes, so the live transcript was kept without the accuracy pass.' });
+      } else if (total >= 8000) {
         try {
           const refined = refine();
           if (refined) port.postMessage({ type: 'text', kind: 'refined', text: refined });
@@ -98,6 +103,7 @@ port.on('message', ({ data }) => {
       }
       chunks = [];
       total = 0;
+      capped = false;
       port.postMessage({ type: 'text', kind: 'done', text: '' });
       port.postMessage({ type: 'stopped' });
     }
