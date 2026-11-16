@@ -27,8 +27,10 @@ In `act` mode:
 ## Still NOT verified
 - Behavior while a dialog is open and the run is cancelled or times out.
 - Whether `--setting-sources project` also drops user hooks Orbyte currently discloses.
-- The same flow inside the Orbyte adapter with the real CLI (only a stand-alone probe and fake-CLI tests were run).
 - The native dialog itself (shown by the main process) has no automated test.
+
+## Verified in the adapter (2026-11-16)
+`tests/integration/zz-act-real.live.test.ts` (ORBYTE_LIVE=1, one haiku call, throw-away folder): the real adapter plus the real MCP approve tool with a stub approver. An allowed Write created the file, a denied one did not. The native dialog was not exercised.
 
 ## Risks
 Approval fatigue; a single approved command can do anything the user can do; CLI hooks/settings of the user still apply. This weakens CLAUDE.md rule 9 ("diff approval does not authorize commands") only in the sense that commands get their own separate approval, which keeps the rule intact.
