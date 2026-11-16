@@ -75,3 +75,7 @@ HF revision, size and SHA-256, hashed while streaming, downloaded only after a c
 Mic permission is allowed only for audio-only requests from the app origins; the mic opens only after the button is pressed.
 Not built (deliberately): Silero VAD (recognizer endpointing is used), saved audio/transcripts/retention, Whisper re-pass, cloud ASR.
 Unverified: mic capture end to end in the real app; sherpa-onnx-node loading from a packaged (asar) build; CPU/RAM on the 7.7 GB target.
+
+## Packaging
+Added devDependency electron-builder 26.18.0 (exact) for 
+pm run pack (unpacked win-x64 build in release/, gitignored; no signing, no installer). Rationale: needed to verify the packaged app; sherpa-onnx and node-pty are asarUnpack'd. Verified: the voice worker loads sherpa-onnx from the packaged app.asar and transcribes a WAV; Orbyte.exe starts. Not verified: mic in the packaged app, installer, signing, auto-update.

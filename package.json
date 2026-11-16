@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "test:real": "npm run build && npx tsx tests/e2e/real-claude.manual.ts && npx tsx tests/e2e/real-agy.manual.ts"
+    "test:real": "npm run build && npx tsx tests/e2e/real-claude.manual.ts && npx tsx tests/e2e/real-agy.manual.ts",
+    "pack": "npm run build && electron-builder --dir"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.11",
@@ -39,6 +40,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "electron": "45.1.0",
+    "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "jsdom": "30.1.3",
     "typescript": "7.0.2",
@@ -50,5 +52,24 @@
   },
   "overrides": {
     "dompurify": "3.4.17"
+  },
+  "build": {
+    "appId": "dev.orbyte.ide",
+    "productName": "Orbyte",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/sherpa-onnx-*/**",
+      "**/node_modules/node-pty/**"
+    ],
+    "win": {
+      "target": "dir"
+    },
+    "npmRebuild": false
   }
 }
