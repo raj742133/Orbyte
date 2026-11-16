@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changedPaths, snapshotTree } from '../../src/main/agent/snapshot';
+import { MAX_FILES, changedPaths, snapshotTree } from '../../src/main/agent/snapshot';
 import { conversationOf } from '../../src/main/agent/tasks';
 
 describe('direct edit detection', () => {
@@ -23,6 +23,19 @@ describe('direct edit detection', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('flags a folder over the cap as truncated instead of silently skipping', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'orbyte-snap-big-'));
+    try {
+      for (let i = 0; i < MAX_FILES + 5; i++) writeFileSync(join(root, `f${i}.txt`), 'x');
+      const s = await snapshotTree(root);
+      expect(s.size).toBe(MAX_FILES);
+      expect(s.truncated).toBe(true);
+      expect((await snapshotTree(mkdtempSync(join(tmpdir(), 'orbyte-snap-s-')))).truncated).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120000);
 
   it('puts direct edits into the follow-up seed', () => {
     const lines = conversationOf([{ type: 'agent.direct-edit', summary: 's', redactedPayloadJson: JSON.stringify({ paths: ['src/x.ts'] }) }]);

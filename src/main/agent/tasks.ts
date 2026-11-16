@@ -238,8 +238,13 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
                       const m = e.type === 'patch.applied' ? /^Applied (.+)$/.exec(e.summary ?? '') : null;
                       if (m) applied.add(m[1]!.split('\\').join('/'));
                     }
-                    const direct = changedPaths(before, await snapshotTree(ws.root)).filter((p) => !applied.has(p));
-                    if (direct.length) recorder.append(task.id, { type: 'agent.direct-edit', summary: `Changed outside Orbyte: ${direct.slice(0, 5).join(', ')}`, payload: { paths: direct.slice(0, 30) } });
+                    const afterSnap = await snapshotTree(ws.root);
+                    const partial = !!(before.truncated || afterSnap.truncated);
+                    const direct = changedPaths(before, afterSnap).filter((p) => !applied.has(p));
+                    if (direct.length || partial) {
+                      const note = partial ? ' (large folder: only the first files were compared, so this list may be incomplete)' : '';
+                      recorder.append(task.id, { type: 'agent.direct-edit', summary: `Changed outside Orbyte: ${direct.slice(0, 5).join(', ') || 'none found'}${note}`, payload: { paths: direct.slice(0, 30), partial } });
+                    }
                   }
                 } catch {
                   /* detection is best-effort */

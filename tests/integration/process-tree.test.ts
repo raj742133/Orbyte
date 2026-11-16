@@ -24,11 +24,21 @@ function spawnTree(detached = false): Promise<{ child: number; grandchild: numbe
   });
 }
 
+/** The process table can lag the PID the child just printed, most of all while the full suite loads the machine. Poll instead of reading it once. */
+async function descendantsOf(pid: number, want: number): Promise<number[]> {
+  const until = Date.now() + 10_000;
+  for (;;) {
+    const d = descendants(pid, await processTable());
+    if (d.includes(want) || Date.now() > until) return d;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+}
+
 describe.runIf(process.platform === 'win32')('killTree', () => {
   it('finds descendants in the process table', async () => {
     const { child, grandchild } = await spawnTree();
     try {
-      expect(descendants(child, await processTable())).toContain(grandchild);
+      expect(await descendantsOf(child, grandchild)).toContain(grandchild);
     } finally {
       await killTree(child);
     }
@@ -49,7 +59,7 @@ describe.runIf(process.platform === 'win32')('killTree', () => {
 
   it('kills an orphaned grandchild from the snapshot after its parent died', async () => {
     const { child, grandchild } = await spawnTree(true);
-    const snapshot = descendants(child, await processTable());
+    const snapshot = await descendantsOf(child, grandchild);
     process.kill(child, 'SIGKILL'); // the grandchild is now re-parented; taskkill /T cannot reach it
     await new Promise((r) => setTimeout(r, 200));
     expect(isAlive(grandchild)).toBe(true);

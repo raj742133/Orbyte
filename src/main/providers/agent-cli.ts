@@ -55,7 +55,11 @@ export function stepText(o: Record<string, unknown>): string {
   const pick = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : '');
   const label = pick('description') || pick('summary') || pick('title') || pick('text') || pick('message') || pick('step') || pick('name');
   const kind = pick('tool') || pick('tool_name') || pick('step_type') || pick('kind') || pick('status');
-  const text = [kind && kind !== label ? kind : '', label].filter(Boolean).join(': ');
+  // Real agy 1.5.3 tool steps: {step_type:'tool', tool_name:'write_file', tool_info:{parameters:{Path}}} (verified in a throwaway project).
+  const info = o['tool_info'];
+  const params = info && typeof info === 'object' ? (info as Record<string, unknown>)['parameters'] : undefined;
+  const target = params && typeof params === 'object' && typeof (params as Record<string, unknown>)['Path'] === 'string' ? ((params as Record<string, string>)['Path'] as string).slice(-120) : '';
+  const text = [kind && kind !== label ? kind : '', label || target].filter(Boolean).join(': ');
   // Real agy step_update events carry step_index / state / text_delta (deltas are partial text, so not shown).
   return text || (typeof o['step_index'] === 'number' ? `Step ${o['step_index']}${pick('state') ? ` (${pick('state').toLowerCase()})` : ''}` : '');
 }

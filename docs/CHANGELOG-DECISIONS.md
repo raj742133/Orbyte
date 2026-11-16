@@ -157,3 +157,6 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 - Impact: renderer only; no Node access or IPC change. Bundle grows (see build output). CSP unchanged (no inline-style failures seen in E2E).
 - Scope so far: Button for Connect/Cancel, Approve/Reject and Open folder. Other controls stay native until each is checked against the E2E suite.
 - Astryx Button renders hidden `role="status"` live regions, so the E2E safe-mode check now scopes its status query to the status bar.
+
+## 2026-11-16 — tsx 4.20.6 added as a pinned devDependency
+Rationale: `npm run test:real` ran `npx tsx ...`, which downloads an unpinned package at run time. Pinning it makes the manual real-CLI scripts reproducible and avoids an unreviewed install on each run. Impact: devDependency only (not shipped); esbuild's postinstall stays unapproved under npm 11 and tsx works without it. No runtime or security surface change.
