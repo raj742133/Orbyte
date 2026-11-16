@@ -135,7 +135,33 @@ function start(store: OpenResult): void {
 
   const makeProject = (id: string): ProjectContext => {
   // Loopback MCP server for this project's preview tools; only offered to the agent while the preview is running.
-  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u) });
+  // Act mode: the Claude CLI asks here before every edit or command it was not auto-allowed. Native dialog, main process only.
+  const approveAgentAction = async (toolName: string, input: unknown): Promise<boolean> => {
+    if (!mainWindow) return false;
+    let shown: string;
+    try {
+      shown = JSON.stringify(input, null, 1) ?? '';
+    } catch {
+      shown = '(unreadable input)';
+    }
+    shown = shown.replace(/[ --]/g, '');
+    if (shown.length > 1500) shown = `${shown.slice(0, 1500)}
+… (${shown.length - 1500} more characters)`;
+    const r = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      buttons: ['Allow once', 'Deny'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+      message: 'Let the agent do this?',
+      detail: `Tool: ${toolName.slice(0, 100)}
+${shown}
+
+Allowing runs it on this computer. A worktree is not a sandbox: a command can still reach the network and files outside the project.`,
+    });
+    return r.response === 0;
+  };
+  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction });
   const ctx: ProjectContext = createProjectContext({
     id,
     redactor,

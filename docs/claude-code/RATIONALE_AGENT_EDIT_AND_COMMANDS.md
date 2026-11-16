@@ -1,6 +1,8 @@
-# Rationale: letting the Claude CLI edit files and run commands (proposal, not implemented)
+# Rationale: letting the Claude CLI edit files and run commands
 
-Status: design only. Nothing here is built or verified. Requested by the user ("Edit files + run commands").
+Status: built (opt-in `agentMode: 'act'` on a claude-code provider, added via the Connect form checkbox). Unit and adapter-args tests pass against a fake CLI; the full adapter-to-real-CLI act flow has not been run. Requested by the user ("Edit files + run commands").
+
+Deviation from the proposal: no separate git snapshot; `tasks.ts` already reports changed files. Dialog: Allow once / Deny, default Deny, safe mode denies, the approval tool is not in --allowedTools.
 
 ## Today
 `claude-code.ts` runs `claude -p` with `--permission-mode plan` and `--allowedTools Read,Glob,Grep` (+ preview MCP tools). File changes return as patch proposals through the ApprovalBroker. Run command / Use browser / Run tests show "Not available yet" in the Tools panel.
@@ -25,7 +27,8 @@ In `act` mode:
 ## Still NOT verified
 - Behavior while a dialog is open and the run is cancelled or times out.
 - Whether `--setting-sources project` also drops user hooks Orbyte currently discloses.
-- The same flow inside the Orbyte adapter itself (only a stand-alone probe was run).
+- The same flow inside the Orbyte adapter with the real CLI (only a stand-alone probe and fake-CLI tests were run).
+- The native dialog itself (shown by the main process) has no automated test.
 
 ## Risks
 Approval fatigue; a single approved command can do anything the user can do; CLI hooks/settings of the user still apply. This weakens CLAUDE.md rule 9 ("diff approval does not authorize commands") only in the sense that commands get their own separate approval, which keeps the rule intact.

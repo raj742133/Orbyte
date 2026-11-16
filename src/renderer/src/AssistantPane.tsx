@@ -79,12 +79,13 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
   const [mode, setMode] = useState<'login' | 'adc' | 'claude'>('login');
   const [model, setModel] = useState('');
   const [ack, setAck] = useState(false);
+  const [act, setAct] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const add = async () => {
     setBusy(true);
     if (mode === 'claude') {
-      const r = await api.providers.add({ label: 'Claude CLI (signed in)', kind: 'claude-code', target: JSON.stringify({ command: 'claude', loginTermsAcknowledged: ack, ...(model.trim() ? { model: model.trim() } : {}) }), billing: 'quota', privacy: 'hosted-private' });
+      const r = await api.providers.add({ label: act ? 'Claude CLI (can edit, asks first)' : 'Claude CLI (signed in)', kind: 'claude-code', target: JSON.stringify({ command: 'claude', loginTermsAcknowledged: ack, ...(act ? { agentMode: 'act' } : {}), ...(model.trim() ? { model: model.trim() } : {}) }), billing: 'quota', privacy: 'hosted-private' });
       setBusy(false);
       if (r.ok) onAdded(r.data);
       else setError(r.message);
@@ -121,6 +122,12 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
         <span>Model (optional)</span>
         <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="CLI default" spellCheck={false} />
       </label>
+      {mode === 'claude' && (
+        <label className="check">
+          <input type="checkbox" checked={act} onChange={(e) => setAct(e.target.checked)} />
+          <span>Let it edit files and run commands. Orbyte asks you in a separate dialog before each one. A worktree is not a sandbox: an approved command can still reach the network and other files.</span>
+        </label>
+      )}
       {mode === 'claude' && (
         <label className="check">
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
@@ -447,6 +454,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const active = tasks?.find((t) => OPEN.includes(t.status)) ?? null;
   const openTask = tasks?.find((t) => t.id === open) ?? null;
   const selected = providers.find((p) => p.id === providerId) ?? null;
+  const actMode = (() => {
+    if (selected?.kind !== 'claude-code') return false;
+    try {
+      return (JSON.parse(selected.target) as { agentMode?: unknown }).agentMode === 'act';
+    } catch {
+      return false;
+    }
+  })();
   // A model picked for another provider (e.g. a Claude ID left over after switching to Antigravity) must not be sent.
   const modelList = selected?.kind === 'claude-code' ? CLAUDE_MODELS : MODELS;
   const model = modelList.some(([v]) => v === runModel) ? runModel : '';
@@ -720,7 +735,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <Icon name="logo" />
               </span>
               <p className="asst-empty-title">What should we build?</p>
-              <p className="muted">Describe a change below. Edits come back as patches you approve before anything is written.</p>
+              <p className="muted">Describe a change below. {actMode ? 'This assistant can edit files and run commands, and asks you before each one.' : 'Edits come back as patches you approve before anything is written.'}</p>
             </div>
           )}
 
@@ -992,7 +1007,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <Icon name={t.icon} />
                 <span>{t.name}</span>
                 <span className="tool-state" data-on={t.on}>
-                  {t.on ? 'Allowed' : 'Not available yet'}
+                  {t.on ? 'Allowed' : actMode && (t.name === 'Run command' || t.name === 'Run tests') ? 'Asks first' : 'Not available yet'}
                 </span>
               </li>
             ))}

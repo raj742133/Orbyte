@@ -13,8 +13,8 @@ afterEach(() => {
   mcp = null;
 });
 
-async function boot(opts: { canWrite?: boolean; present?: boolean; readPage?: (u: string) => Promise<{ url: string; title: string; text: string; truncated: boolean }> } = {}) {
-  mcp = createPreviewMcp({ tools: () => (opts.present === false ? null : (tools as never)), canWrite: () => opts.canWrite ?? true, readPage: opts.readPage });
+async function boot(opts: { canWrite?: boolean; present?: boolean; readPage?: (u: string) => Promise<{ url: string; title: string; text: string; truncated: boolean }>; approve?: (t: string, i: unknown) => Promise<boolean> } = {}) {
+  mcp = createPreviewMcp({ tools: () => (opts.present === false ? null : (tools as never)), canWrite: () => opts.canWrite ?? true, readPage: opts.readPage, approve: opts.approve });
   const cfg = JSON.parse(await mcp.config()).mcpServers['orbyte-preview'] as { url: string; headers: { Authorization: string } };
   const call = (body: unknown, headers: Record<string, string> = { Authorization: cfg.headers.Authorization }) =>
     fetch(cfg.url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
@@ -97,6 +97,29 @@ describe('preview MCP server', () => {
     expect((await m.rpc('tools/call', { name: 'browser_read_page', arguments: { url: 'http://a', extra: 1 } })).result.isError).toBe(true);
     expect(seen).toHaveLength(1);
     expect(PREVIEW_MCP_TOOL_NAMES).toContain('mcp__orbyte-preview__browser_read_page');
+  });
+
+  it('approve: allow echoes the input, deny/throw/safe mode/invalid deny, and it is not listed unless wired', async () => {
+    const asked: Array<[string, unknown]> = [];
+    const call = (m: Awaited<ReturnType<typeof boot>>, args: unknown) => m.rpc('tools/call', { name: 'approve', arguments: args }).then((r) => JSON.parse(r.result.content[0].text));
+    const yes = await boot({ approve: async (t, i) => (asked.push([t, i]), true) });
+    expect((await yes.rpc('tools/list')).result.tools.map((t: { name: string }) => t.name)).toContain('approve');
+    expect(await call(yes, { tool_name: 'PowerShell', input: { command: 'npm test' }, tool_use_id: 'x' })).toEqual({ behavior: 'allow', updatedInput: { command: 'npm test' } });
+    expect(asked).toEqual([['PowerShell', { command: 'npm test' }]]);
+    expect((await call(yes, { input: {} })).behavior).toBe('deny');
+    mcp?.stop();
+    expect((await call(await boot({ approve: async () => false }), { tool_name: 'Write', input: {} })).behavior).toBe('deny');
+    mcp?.stop();
+    expect((await call(await boot({ approve: async () => { throw new Error('x'); } }), { tool_name: 'Write', input: {} })).behavior).toBe('deny');
+    mcp?.stop();
+    const seen: string[] = [];
+    expect((await call(await boot({ canWrite: false, approve: async (t) => (seen.push(t), true) }), { tool_name: 'Write', input: {} })).behavior).toBe('deny');
+    expect(seen).toEqual([]);
+    mcp?.stop();
+    const none = await boot();
+    expect((await none.rpc('tools/list')).result.tools.map((t: { name: string }) => t.name)).not.toContain('approve');
+    expect((await call(none, { tool_name: 'Write', input: {} })).behavior).toBe('deny');
+    expect(PREVIEW_MCP_TOOL_NAMES).not.toContain('mcp__orbyte-preview__approve');
   });
 
   it('browser_read_page is refused in safe mode and surfaces a denied approval as a tool error', async () => {
