@@ -127,7 +127,7 @@ export function createVoice(deps: VoiceDeps) {
     worker.postMessage({ type: 'pcm', samples });
   }
 
-  /** Flushes the last words and lets the worker re-transcribe with Whisper; it exits on 'stopped' (or after 2 minutes). */
+  /** Flushes the last words and lets the worker re-transcribe with Parakeet; it exits on 'stopped' (or after 2 minutes). */
   function stop(): VoiceStatus {
     const w = worker;
     if (w && listening) {

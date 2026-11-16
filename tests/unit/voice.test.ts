@@ -21,16 +21,18 @@ const file: ModelFile = { name: 'm.bin', size: body.length, sha256: createHash('
 const reply = (b: Buffer, status = 200) => (async () => new Response(new Uint8Array(b), { status })) as unknown as typeof fetch;
 
 describe('voice models', () => {
-  it('pins the Whisper files by revision, size and hash, from their own repo', async () => {
-    const w = MODEL_FILES.filter((f) => f.name.startsWith('small.en-'));
-    expect(w).toHaveLength(3);
+  it('pins the Parakeet files by revision, size and hash, from their own repo, under local names that do not clash', async () => {
+    const w = MODEL_FILES.filter((f) => f.name.startsWith('parakeet-'));
+    expect(w).toHaveLength(4);
+    expect(new Set(MODEL_FILES.map((f) => f.name)).size).toBe(MODEL_FILES.length);
+    expect(w.find((f) => f.name === 'parakeet-tokens.txt')?.remote).toBe('tokens.txt');
     for (const f of w) {
       expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(f.repo).toMatch(/sherpa-onnx-whisper-small\.en\/resolve\/[0-9a-f]{40}\/$/);
+      expect(f.repo).toMatch(/sherpa-onnx-nemo-parakeet-tdt-0\.6b-v2-int8\/resolve\/[0-9a-f]{40}\/$/);
     }
     const urls: string[] = [];
     const d = tmp();
-    const f2: ModelFile = { ...file, repo: 'https://w/' };
+    const f2: ModelFile = { ...file, name: 'local.bin', remote: 'm.bin', repo: 'https://w/' };
     await downloadModels(d, () => undefined, (async (u: string) => (urls.push(u), new Response(new Uint8Array(body)))) as unknown as typeof fetch, undefined, [f2]);
     expect(urls).toEqual(['https://w/m.bin']);
   });
