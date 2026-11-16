@@ -47,7 +47,11 @@ Update (2026-11-16): DONE: the preview tools are exposed to the Claude CLI throu
 Host check, Zod-strict args, click/type refused in safe mode); DevTools are docked under the page in the preview window; optional headless
 Chrome is `src/main/external-browser.ts` (user-approved 2026-11-16, relaxes R29 for that module only): system Chrome/Edge, throw-away profile,
 raw CDP over a loopback port with Node's WebSocket instead of `playwright-core` (no dependency), http(s) only, non-loopback origins and redirects
-need a per-origin confirm, text capped and untrusted. It is NOT yet reachable from the UI, IPC or the agent (module + tests only).
+need a per-origin confirm, text capped and untrusted. Reachable from the UI and IPC (2026-11-16): channel `browser:read` ('write', so safe mode blocks it; Zod `{url}` strict), a "Read a web page" row
+in the Preview panel showing the text as plain untrusted output. The per-origin approval is a NATIVE main-process dialog (`dialog.showMessageBox`,
+same pattern as secrets), not a renderer dialog: a compromised renderer could click a renderer-side one. Loopback needs no approval; approval lasts
+until quit. Tests: tests/e2e/browser-read.spec.ts (scheme/credential rejection, cancel refuses, loopback read + panel). Approving a real external
+site was NOT exercised (no external network used). NOT exposed to the agent (no MCP tool).
 UNVERIFIED: the real `claude` CLI accepting the inline `--mcp-config` and calling the tools in plan mode (needs the user's login and quota).
 Dependencies: none required. Risk: view z-order/bounds sync with the React layout; prompt injection from page text.
 
@@ -100,7 +104,10 @@ peak process RSS 834 MB: "After early nightfall the yellow lamps would light up,
 Whisper small.en: load 2.1 s, decode 3.2 s, peak 884 MB: same words, no punctuation. In the real worker (utility process) the whole stop-to-refined
 sequence took 4.8 s and the process peaked at about 886 MB working set. Streaming text on the same clip ended "...the squalid quarter of the brafflels".
 Long dictation (real worker in an Electron utility process; synthetic Windows-SAPI speech with technical words, joined; audio sent in 4096-sample chunks, stream drained before stop): 29 s: stop to text about 8 s; 177 s: 19.9 s, utility-process peak 1254 MB; 295 s: 31.1 s, peak 1369 MB. Beyond the 5-minute in-memory cap the worker skips the re-pass (it would cover only the first 5 minutes and replace all the live text), keeps the live transcript, and sends a `notice` shown in the composer. Synthetic clips (TTS, clean and with added noise) transcribed with correct casing/punctuation but missed some technical words ("Zod" came out "Z"/"Zid", "Vitest" came out "Vitas"/"VTAST", "diff" came out "div"): these are TTS voices, not real speech.
-Unverified: real-mic accuracy (needs a person at the mic), the packaged build's microphone.
+Packaged build (2026-11-16, `electron-builder --dir`, throw-away `--user-data-dir`, models pre-copied): getUserMedia works, status `ready`, and the real
+Dictate button went mic -> worker -> partials -> final -> Parakeet `refined`. Audio was SAPI TTS played through the laptop speakers and re-captured by
+its mic: "Open the TypeScript file and run npm install, then check the IPC handler for the preload bridge." (live text was poor, refined text exact).
+Unverified: accuracy with a real human voice and room noise (needs a person at the mic).
 Attribution: Parakeet TDT 0.6B v2 is (c) NVIDIA, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/); ONNX int8 conversion by
 csukuangfj (sherpa-onnx). The models are downloaded, not redistributed with Orbyte.
 

@@ -27,6 +27,7 @@ import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
 import { terminalHandlers } from './pty';
 import { createVoice, voiceHandlers } from './voice';
+import { createExternalBrowser } from './external-browser';
 import { VoiceProgress } from '../shared/schemas/voice';
 import { workspaceHandlers } from './workspace-session';
 import { allowedOrigins, APP_ORIGIN, createWindowOptions, devCsp, hardenSession, hardenWebContents, loopbackOrigin, windowColors } from './window';
@@ -225,6 +226,25 @@ The agent may read files here and propose changes. Each change still needs your 
     },
   });
   app.on('will-quit', () => voice.dispose());
+  // Headless Chrome page reader. Each new non-loopback origin needs a native main-process approval (a compromised renderer cannot click it).
+  const externalBrowser = createExternalBrowser({
+    confirm: async (origin) => {
+      if (!mainWindow) return false;
+      const r = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        buttons: ['Allow this site', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        message: 'Open this site in headless Chrome?',
+        detail: `${origin}
+
+Orbyte will load it in a separate, signed-out Chrome profile and read the page text. The page is untrusted. This approval lasts until Orbyte quits.`,
+      });
+      return r.response === 0;
+    },
+  });
+  app.on('will-quit', () => void externalBrowser.stop());
   const handlers: Handlers = {
     'projects:list': () =>
       projects.list().map((c) => ({
@@ -272,6 +292,7 @@ The agent may read files here and propose changes. Each change still needs your 
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),
     ...voiceHandlers(voice),
+    'browser:read': ({ url }) => externalBrowser.read(url),
     ...scopedHandlers(projects, WORKSPACE_KEYS, (c) => workspaceHandlers(c.workspace, pickFolder)),
     ...scopedHandlers(projects, ['terminal:create', 'terminal:write', 'terminal:resize', 'terminal:kill'], (c) => terminalHandlers(c.terminals)),
   };

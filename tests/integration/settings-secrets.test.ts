@@ -83,6 +83,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'voice:audio': () => ({}),
     'voice:stop': () => ({ state: 'missing' as const, downloadBytes: 0, receivedBytes: 0, error: null }),
     'voice:cancel': () => ({ state: 'missing' as const, downloadBytes: 0, receivedBytes: 0, error: null }),
+    'browser:read': () => ({ url: 'http://localhost/', title: '', text: '', truncated: false }),
     'preview:inspect': () => ({ untrusted: true as const, action: 'text', content: '', truncated: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
