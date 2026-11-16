@@ -31,6 +31,7 @@ import {
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
 import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
+import { BrowserReadRequest, BrowserReadResult } from '../schemas/browser';
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
@@ -136,6 +137,8 @@ export const CONTRACT = {
   'voice:audio': { request: VoiceAudio, response: VoiceEmpty, permission: 'write' },
   'voice:stop': { request: VoiceEmpty, response: VoiceStatus, permission: 'read' },
   'voice:cancel': { request: VoiceEmpty, response: VoiceStatus, permission: 'write' },
+  // Reads one page through headless system Chrome. Non-loopback origins need a native main-process confirmation per origin per session.
+  'browser:read': { request: BrowserReadRequest, response: BrowserReadResult, permission: 'write' },
   'preview:go': { request: scoped(PreviewGo), response: PreviewStatus, permission: 'read' },
   'preview:nav': { request: scoped(PreviewNav), response: PreviewStatus, permission: 'read' },
   'tasks:cancel': { request: scoped(TaskIdRequest), response: TaskCancelResult, permission: 'read' },

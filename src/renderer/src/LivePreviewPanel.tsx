@@ -20,6 +20,9 @@ export function LivePreviewPanel() {
   const [selector, setSelector] = useState('');
   const [typed, setTyped] = useState('');
   const [toolOut, setToolOut] = useState<string | null>(null);
+  const [readUrl, setReadUrl] = useState('');
+  const [reading, setReading] = useState(false);
+  const [page, setPage] = useState<{ url: string; title: string; text: string; truncated: boolean } | null>(null);
   const editing = useRef(false);
   const activeUrl = status.tabs?.find((t) => t.id === status.activeTab)?.url ?? '';
   useEffect(() => {
@@ -93,6 +96,19 @@ export function LivePreviewPanel() {
     const r = await api.preview.inspect({ action: tool, ...(selector ? { selector } : {}), ...(tool === 'type' ? { text: typed } : {}) });
     if (r.ok) setToolOut(r.data.content + (r.data.truncated ? '\n[truncated]' : ''));
     else setError(r.message);
+  };
+  // Reads a page through headless Chrome. Main asks for a native approval per non-loopback origin; we only show the result.
+  const readPage = async () => {
+    if (!readUrl.trim() || reading) return;
+    setReading(true);
+    setError(null);
+    const r = await api.browser.read({ url: readUrl.trim() });
+    setReading(false);
+    if (r.ok) setPage(r.data);
+    else {
+      setPage(null);
+      setError(r.message);
+    }
   };
   const stop = async () => {
     const r = await api.preview.stop({});
@@ -210,6 +226,26 @@ export function LivePreviewPanel() {
           {toolOut !== null ? <pre className="proof-evidence" aria-label="Inspect output">{toolOut}</pre> : null}
         </>
       )}
+      <form className="preview-address" aria-label="Read a web page" onSubmit={(e) => { e.preventDefault(); void readPage(); }}>
+        <input
+          className="preview-address-input"
+          aria-label="Page to read in headless Chrome"
+          spellCheck={false}
+          value={readUrl}
+          placeholder="Read a web page (headless Chrome), https://…"
+          onChange={(e) => setReadUrl(e.target.value)}
+        />
+        <button type="submit" className="ghost small" disabled={reading || !readUrl.trim()} title="Loads the page in a separate signed-out Chrome. A site that is not on this computer needs your approval first.">{reading ? 'Reading…' : 'Read'}</button>
+      </form>
+      {page ? (
+        <figure className="preview-shot">
+          <figcaption className="small muted">Untrusted page text from {page.url}{page.truncated ? ' (cut off)' : ''}</figcaption>
+          <pre className="proof-evidence" aria-label="Page text" data-testid="browser-page-text">{`${page.title}
+
+${page.text}`}</pre>
+          <button type="button" className="ghost small" onClick={() => setPage(null)}>Dismiss</button>
+        </figure>
+      ) : null}
       {error ? <p className="small proof-error" role="alert">{error}</p> : null}
       {status.warnings.map((w) => (
         <p key={w} className="small proof-unverified" role="alert">{w}</p>

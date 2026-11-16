@@ -68,6 +68,7 @@ export const CHANNELS = [
   'voice:audio',
   'voice:stop',
   'voice:cancel',
+  'browser:read',
   'approvals:pending',
   'approvals:decide',
 ] as const;
