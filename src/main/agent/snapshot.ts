@@ -4,9 +4,10 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const SKIP = new Set(['.git', 'node_modules', '.hg', '.svn']);
-const MAX_FILES = 5000;
+export const MAX_FILES = 20000;
 
-export type Snapshot = Map<string, string>;
+/** `truncated` is set when the folder had more than MAX_FILES files, so only the first MAX_FILES were compared. */
+export type Snapshot = Map<string, string> & { truncated?: boolean };
 
 /** Bounded walk; links are not followed. Returns null-safe empty map on error. */
 export async function snapshotTree(root: string): Promise<Snapshot> {
@@ -19,7 +20,10 @@ export async function snapshotTree(root: string): Promise<Snapshot> {
       return;
     }
     for (const e of entries) {
-      if (out.size >= MAX_FILES) return;
+      if (out.size >= MAX_FILES) {
+        out.truncated = true;
+        return;
+      }
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
         if (!SKIP.has(e.name)) await walk(join(dir, e.name), r);
