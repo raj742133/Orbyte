@@ -147,7 +147,11 @@ export function createLiveChrome(deps: LiveChromeDeps) {
       if (await deps.confirm(origin)) {
         approved.add(origin);
         verdict = 'allow';
-      } else verdict = 'deny';
+      } else {
+        verdict = 'deny';
+        message = `${origin} was not approved, so it was blocked.`;
+        emit();
+      }
     }
     try {
       if (verdict === 'allow') await send('Fetch.continueRequest', { requestId: p.requestId }, sessionId);
@@ -261,6 +265,28 @@ export function createLiveChrome(deps: LiveChromeDeps) {
         ws = sock;
         await send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => {});
         await send('Target.setDiscoverTargets', { discover: true });
+        // Chrome does not always push title changes, so refresh titles and addresses once a second while it runs.
+        const sock2 = ws;
+        const poll = setInterval(() => {
+          if (ws !== sock2) return clearInterval(poll);
+          void send('Target.getTargets')
+            .then((r: { targetInfos: { targetId: string; title?: string; url?: string }[] }) => {
+              let changed = false;
+              for (const i of r.targetInfos) {
+                const t = tabs.get(i.targetId);
+                if (!t) continue;
+                const title = String(i.title ?? '');
+                const url = String(i.url ?? '');
+                if (t.title !== title || t.url !== url) {
+                  t.title = title;
+                  t.url = url;
+                  changed = true;
+                }
+              }
+              if (changed) emit();
+            })
+            .catch(() => {});
+        }, 1000);
       } catch (e) {
         cleanup();
         throw e;
