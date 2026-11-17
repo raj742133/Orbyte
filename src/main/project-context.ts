@@ -15,6 +15,8 @@ type Params = {
   workspace: Parameters<typeof createWorkspaceSession>;
   terminals: Pick<TerminalManagerOptions, 'sink' | 'nextId' | 'canCreate'>;
   runner: Omit<TaskRunnerDeps, 'workspace'>;
+  /** Native, main-process yes/no for attaching the preview to a loopback server Orbyte did not start. Default: refuse. */
+  confirmOrigin?: (origin: string) => Promise<boolean>;
 };
 
 export interface ProjectContext {
@@ -35,7 +37,7 @@ export function createProjectContext(p: Params): ProjectContext {
   const terminals = createTerminalManager({ redactor: p.redactor, cwd: () => workspace.root(), ...p.terminals });
   const runner = createTaskRunner({ ...p.runner, workspace: () => workspace.workspace() });
   const redact = (s: string) => p.redactor.redact(s);
-  const preview = createPreview({ workspace: () => workspace.workspace(), redact });
+  const preview = createPreview({ workspace: () => workspace.workspace(), redact, confirmOrigin: p.confirmOrigin ?? (async () => false) });
   const proof = createProof({ workspace: () => workspace.workspace(), redact });
   return {
     id: p.id,

@@ -136,3 +136,24 @@ export function resolveAddress(input: string, origin: string): Address {
   if (`${u.protocol}//${u.host}`.toLowerCase() !== origin.toLowerCase()) return { ok: false, message: `Only pages on ${origin} can be opened in the preview.` };
   return { ok: true, url: u.href };
 }
+
+export type LoopbackOrigin = { ok: true; target: LocalTarget; url: string } | { ok: false; message: string };
+
+/** A user-typed server to attach to: http(s) on localhost, 127.0.0.1 or [::1], any port, no credentials. */
+export function parseLoopbackOrigin(input: string): LoopbackOrigin {
+  let text = input.trim();
+  if (!text) return { ok: false, message: 'Enter a localhost address, for example localhost:5173.' };
+  if (text.length > 2048) return { ok: false, message: 'That address is too long.' };
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `http://${text}`;
+  let u: URL;
+  try {
+    u = new URL(text);
+  } catch {
+    return { ok: false, message: 'Not a valid address. Use something like localhost:5173.' };
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, message: 'Only http and https addresses can be opened.' };
+  if (u.username || u.password) return { ok: false, message: 'Addresses with a username or password are not allowed.' };
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return { ok: false, message: 'Only this computer (localhost, 127.0.0.1 or [::1]) can be opened here.' };
+  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+  return { ok: true, url: u.href, target: { origin: u.origin, host: u.hostname, port } };
+}

@@ -1,6 +1,6 @@
 // Phase 6 Live Preview helpers: URL discovery, port ownership, bounded redacted diagnostics, request allow-list.
 import { describe, expect, it } from 'vitest';
-import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, nextZoom, parseNetstat, resolveAddress, savedPath } from '../../src/main/preview-core';
+import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, nextZoom, parseLoopbackOrigin, parseNetstat, resolveAddress, savedPath } from '../../src/main/preview-core';
 
 describe('extractLocalTarget', () => {
   it.each([
@@ -131,5 +131,19 @@ describe('savedPath', () => {
     expect(savedPath('http://localhost:3000/a', o)).toBeNull();
     expect(savedPath('https://evil.example/', o)).toBeNull();
     expect(savedPath('', o)).toBeNull();
+  });
+});
+
+describe('parseLoopbackOrigin', () => {
+  it('accepts loopback hosts on any port, with or without a scheme', () => {
+    for (const [i, o] of [['localhost:5173', 'http://localhost:5173'], ['http://127.0.0.1:8080/x?y=1', 'http://127.0.0.1:8080'], ['[::1]:3000', 'http://[::1]:3000'], ['https://localhost', 'https://localhost']] as const) {
+      const r = parseLoopbackOrigin(i);
+      expect(r.ok && r.target.origin).toBe(o);
+    }
+  });
+  it('rejects other hosts, schemes, credentials and empty input', () => {
+    for (const i of ['', 'example.com', 'http://192.168.1.2:3000', 'http://localhost.evil.com', 'file:///etc/passwd', 'ftp://localhost', 'http://u:p@localhost:1', 'javascript:alert(1)']) {
+      expect(parseLoopbackOrigin(i).ok, i).toBe(false);
+    }
   });
 });

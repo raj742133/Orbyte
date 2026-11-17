@@ -1,4 +1,5 @@
 import type { VoiceProgress, VoiceText } from '../schemas/voice';
+import type { ChromeFrame, ChromeState } from '../schemas/chrome';
 // Type of `window.orbyte`, derived from the contract. Types only; no runtime code.
 import type { Result } from '../schemas/app';
 import type { TerminalDataEvent, TerminalExitEvent } from '../schemas/terminal';
@@ -46,6 +47,8 @@ export interface EventPayloads {
   'terminal:exit': TerminalExitEvent;
   'voice:text': VoiceText;
   'voice:progress': VoiceProgress;
+  'chrome:frame': ChromeFrame;
+  'chrome:state-changed': ChromeState;
 }
 export interface OrbyteEvents {
   on<E extends EventName>(name: E, cb: (payload: EventPayloads[E]) => void): () => void;

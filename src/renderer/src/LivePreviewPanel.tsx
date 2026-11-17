@@ -22,6 +22,7 @@ export function LivePreviewPanel() {
   const [toolOut, setToolOut] = useState<string | null>(null);
   const [readUrl, setReadUrl] = useState('');
   const [reading, setReading] = useState(false);
+  const [attach, setAttach] = useState('');
   const [page, setPage] = useState<{ url: string; title: string; text: string; truncated: boolean } | null>(null);
   const editing = useRef(false);
   const activeUrl = status.tabs?.find((t) => t.id === status.activeTab)?.url ?? '';
@@ -110,6 +111,20 @@ export function LivePreviewPanel() {
       setError(r.message);
     }
   };
+  // Attach to a localhost server started elsewhere. Main shows a native confirmation once per origin.
+  const attachServer = async () => {
+    if (!attach.trim()) return;
+    setError(null);
+    const r = await api.preview.open({ url: attach.trim() });
+    if (r.ok) {
+      setStatus(r.data);
+      setAttach('');
+    } else setError(r.message);
+  };
+  const fullscreen = async () => {
+    const r = await api.preview.fullscreen({ on: !status.fullscreen });
+    if (r.ok) setStatus(r.data);
+  };
   const stop = async () => {
     const r = await api.preview.stop({});
     if (r.ok) setStatus(r.data);
@@ -130,6 +145,7 @@ export function LivePreviewPanel() {
             <button type="button" className="icon-btn ghost" aria-label="Back" title="Back" disabled={!status.canGoBack} onClick={() => void nav('back')}><Icon name="chevronLeft" /></button>
             <button type="button" className="icon-btn ghost" aria-label="Forward" title="Forward" disabled={!status.canGoForward} onClick={() => void nav('forward')}><Icon name="chevronRight" /></button>
             <button type="button" className="icon-btn ghost" aria-label="Reload" title="Reload" onClick={() => void nav('reload')}><Icon name="refresh" /></button>
+            <button type="button" className="ghost small" aria-pressed={!!status.fullscreen} title="Full screen (Esc or F11 inside the page also leaves it)" onClick={() => void fullscreen()}>{status.fullscreen ? 'Exit full screen' : 'Full screen'}</button>
             <select className="preview-device" aria-label="Window size" defaultValue="desktop" onChange={(e) => void device(e.target.value as 'desktop' | 'tablet' | 'mobile')}>
               <option value="desktop">Desktop</option>
               <option value="tablet">Tablet 768×1024</option>
@@ -225,6 +241,12 @@ export function LivePreviewPanel() {
           ) : null}
           {toolOut !== null ? <pre className="proof-evidence" aria-label="Inspect output">{toolOut}</pre> : null}
         </>
+      )}
+      {!live && (
+        <form className="preview-address" aria-label="Open a local server" onSubmit={(e) => { e.preventDefault(); void attachServer(); }}>
+          <input className="preview-address-input" aria-label="Local server to open" spellCheck={false} value={attach} placeholder="Open a server from another IDE, localhost:5173" onChange={(e) => setAttach(e.target.value)} />
+          <button type="submit" className="ghost small" disabled={!attach.trim()} title="Opens a server on this computer in the isolated preview window. You confirm each new address once.">Open</button>
+        </form>
       )}
       <form className="preview-address" aria-label="Read a web page" onSubmit={(e) => { e.preventDefault(); void readPage(); }}>
         <input

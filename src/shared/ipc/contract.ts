@@ -32,8 +32,9 @@ import {
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
 import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
 import { BrowserReadRequest, BrowserReadResult } from '../schemas/browser';
+import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
-import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
+import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
 import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
@@ -163,7 +164,16 @@ export const CONTRACT = {
   'voice:stop': { request: VoiceEmpty, response: VoiceStatus, permission: 'read' },
   'voice:cancel': { request: VoiceEmpty, response: VoiceStatus, permission: 'write' },
   // Reads one page through headless system Chrome. Non-loopback origins need a native main-process confirmation per origin per session.
+  'chrome:open': { request: ChromeOpen, response: ChromeState, permission: 'write' },
+  'chrome:state': { request: ChromeEmpty, response: ChromeState, permission: 'read' },
+  'chrome:tab': { request: ChromeTab, response: ChromeState, permission: 'write' },
+  'chrome:go': { request: ChromeGo, response: ChromeState, permission: 'write' },
+  'chrome:nav': { request: ChromeNav, response: ChromeState, permission: 'write' },
+  'chrome:input': { request: ChromeInput, response: ChromeEmpty, permission: 'write' },
+  'chrome:stop': { request: ChromeEmpty, response: ChromeState, permission: 'write' },
   'browser:read': { request: BrowserReadRequest, response: BrowserReadResult, permission: 'write' },
+  'preview:open': { request: scoped(PreviewOpen), response: PreviewStatus, permission: 'write' },
+  'preview:fullscreen': { request: scoped(PreviewFullscreen), response: PreviewStatus, permission: 'read' },
   'preview:go': { request: scoped(PreviewGo), response: PreviewStatus, permission: 'read' },
   'preview:nav': { request: scoped(PreviewNav), response: PreviewStatus, permission: 'read' },
   'tasks:cancel': { request: scoped(TaskIdRequest), response: TaskCancelResult, permission: 'read' },

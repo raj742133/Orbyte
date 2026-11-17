@@ -18,6 +18,7 @@ import { createApprovalBroker } from './agent/runtime';
 import { agentHandlers } from './agent/handlers';
 import { previewHandlers } from './preview';
 import { proofHandlers } from './proof';
+import { createLiveChrome } from './live-chrome';
 import { createProjectContext, type ProjectContext } from './project-context';
 import { createPreviewMcp } from './preview-mcp';
 import { createLimiter } from './limiter';
@@ -169,6 +170,13 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
   const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction });
   const ctx: ProjectContext = createProjectContext({
     id,
+    confirmOrigin: async (origin) => {
+      if (!mainWindow) return false;
+      const r = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Open in preview', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: 'Open a server Orbyte did not start?', detail: `${origin}
+
+The preview will load this local server in an isolated window. Its pages are untrusted and it can only reach this origin. This approval lasts until Orbyte quits.` });
+      return r.response === 0;
+    },
     redactor,
     workspace: [
       (m) => log('warn', m),
@@ -261,8 +269,8 @@ The agent may read files here and propose changes. Each change still needs your 
   });
   app.on('will-quit', () => voice.dispose());
   // Headless Chrome page reader. Each new non-loopback origin needs a native main-process approval (a compromised renderer cannot click it).
-  const externalBrowser = createExternalBrowser({
-    confirm: async (origin) => {
+  const confirmSite = async (origin: string): Promise<boolean> => {
+    {
       if (!mainWindow) return false;
       const r = await dialog.showMessageBox(mainWindow, {
         type: 'question',
@@ -276,9 +284,17 @@ The agent may read files here and propose changes. Each change still needs your 
 Orbyte will load it in a separate, signed-out Chrome profile and read the page text. The page is untrusted. This approval lasts until Orbyte quits.`,
       });
       return r.response === 0;
-    },
-  });
+    }
+  };
+  const externalBrowser = createExternalBrowser({ confirm: confirmSite });
   app.on('will-quit', () => void externalBrowser.stop());
+  // Live Chrome view: frames and tab state go to the renderer; navigation approvals are native dialogs like the reader above.
+  const liveChrome = createLiveChrome({
+    confirm: confirmSite,
+    onFrame: (f) => mainWindow?.webContents.send('chrome:frame', f),
+    onState: (st) => mainWindow?.webContents.send('chrome:state-changed', st),
+  });
+  app.on('will-quit', () => liveChrome.dispose());
   const handlers: Handlers = {
     'projects:list': () =>
       projects.list().map((c) => ({
@@ -338,11 +354,21 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
         return msg;
       },
     }, hookManager)),
-    ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect'], (c) => previewHandlers(c.preview)),
+    ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect', 'preview:open', 'preview:fullscreen'], (c) => previewHandlers(c.preview)),
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),
     ...voiceHandlers(voice),
     'browser:read': ({ url }) => externalBrowser.read(url),
+    'chrome:open': ({ url }) => liveChrome.open(url),
+    'chrome:state': () => liveChrome.state(),
+    'chrome:tab': ({ action, id, url }) => liveChrome.tab(action, id, url),
+    'chrome:go': ({ url }) => liveChrome.go(url),
+    'chrome:nav': ({ action }) => liveChrome.nav(action),
+    'chrome:input': async (i) => {
+      await liveChrome.input(i);
+      return {};
+    },
+    'chrome:stop': () => liveChrome.stop(),
     ...scopedHandlers(projects, WORKSPACE_KEYS, (c) => workspaceHandlers(c.workspace, pickFolder)),
     ...scopedHandlers(projects, ['terminal:create', 'terminal:write', 'terminal:resize', 'terminal:kill'], (c) => terminalHandlers(c.terminals)),
   };
