@@ -91,10 +91,12 @@ export function hardenSession(session: Session, micOrigins: readonly string[] = 
   const mic = (origin: string | null | undefined | false) => !!origin && micOrigins.includes(origin);
   session.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+    if (permission === 'fullscreen') return callback(String(details.requestingUrl).startsWith(APP_ORIGIN)); // the app's own UI only, never a web page
     callback(permission === 'media' && mic(details.requestingUrl && originOf(details.requestingUrl)) && types.length > 0 && types.every((t) => t === 'audio'));
   });
   session.setPermissionCheckHandler((_wc, permission, origin, details) => {
     const t = (details as { mediaType?: string }).mediaType;
+    if (permission === 'fullscreen') return String((details as { requestingUrl?: string }).requestingUrl ?? origin).startsWith(APP_ORIGIN);
     return permission === 'media' && mic(origin && originOf(origin)) && t === 'audio';
   });
   session.setDevicePermissionHandler(() => false);
