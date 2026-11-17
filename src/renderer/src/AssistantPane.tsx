@@ -578,6 +578,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const replies = turns[turns.length - 1]?.replies ?? [];
   const failures = chat ? chat.events.filter((e) => e.type === 'error' || e.type === 'patch.failed') : [];
   const runs = chat ? chat.events.filter((e) => e.type === 'provider.run') : [];
+  const supplied = chat ? chat.events.filter((e) => e.type === 'context.supplied') : [];
   const pendingIds = new Set(pending.map((p) => p.patch.id));
   // Orbyte cannot ask agy whether it is signed in, so Sign in is offered only on evidence that it is not:
   // a failure in the open chat, or the most recently finished task having failed.
@@ -805,6 +806,20 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                       {took(e.summary)}
                     </p>
                   ))}
+                  {supplied.map((e) => {
+                    const pl = payload(e) as { parts?: { name: string; chars: number }[]; dropped?: string[]; flags?: string[]; handoffFrom?: string | null };
+                    return (
+                      <details key={e.id} className="muted small" data-testid="context-sent">
+                        <summary>Context sent: {(pl.parts ?? []).map((x) => x.name).join(', ') || 'nothing'}</summary>
+                        <p>
+                          {(pl.parts ?? []).map((x) => `${x.name} (${x.chars} characters)`).join(', ')}
+                          {pl.handoffFrom ? ' · includes a handoff from the previous chat' : ''}
+                          {pl.dropped?.length ? ` · left out for space: ${pl.dropped.join(', ')}` : ''}
+                          {pl.flags?.length ? ` · ${pl.flags.join('; ')}` : ''}
+                        </p>
+                      </details>
+                    );
+                  })}
                 </div>
               </div>
             </>

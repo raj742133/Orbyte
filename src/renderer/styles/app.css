@@ -2110,3 +2110,5 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 @media (prefers-reduced-motion: reduce) { .icon-btn.recording { animation: none; } }
 .dl-progress { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dl-progress progress { flex: 1 1 140px; height: 6px; accent-color: var(--accent, currentColor); }
+.ctx-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.ctx-editor { width: 100%; resize: vertical; font-family: var(--font-mono, monospace); font-size: var(--text-xs); background: var(--hover-bg); color: inherit; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 6px; }

@@ -14,6 +14,8 @@ import { createAgentRuntime, DEFAULT_AUTONOMY, type ApprovalBroker, type Autonom
 import type { PatchEngine } from '../patch/engine';
 import type { Limiter } from '../limiter';
 import { changedPaths, snapshotTree } from './snapshot';
+import { buildHandoff } from '../context/injection';
+import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY, type ContextInjection } from '../../shared/schemas/context';
 
 export interface TaskRunnerDeps {
   recorder: Recorder;
@@ -33,6 +35,10 @@ export interface TaskRunnerDeps {
   confirmWorkspace?: (root: string) => Promise<boolean>;
   /** Notes from enabled skills that match the prompt (untrusted text). Best-effort. */
   skillContext?: (prompt: string) => Promise<{ lines: string[]; names: string[] }>;
+  /** Approved project memory for a run (OUC-1). Best-effort except for a constraints-too-large block. */
+  /** Best-effort copy of the latest handoff to local/HANDOFF.md for CLIs started outside Orbyte. */
+  writeHandoff?: (ws: Workspace, text: string) => Promise<void>;
+  context?: (ws: Workspace, opts: { budget: number; handoff: { text: string; from: string } | null }) => Promise<ContextInjection>;
   /** App-wide limit on concurrent runs across projects. A run waits here (queued) until a slot is free. */
   limiter?: Limiter;
   /** A run ended. Structured fields only (never model text), for notifications. Failures here never affect the run. */
@@ -198,6 +204,52 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           }
         } catch {
           /* skills are optional context; a failure must not stop the run */
+        }
+        // Project memory (OUC-1): approved context for CLI providers. Never stops a run, except when the user's constraints cannot fit.
+        if (deps.context && (provider.kind === 'claude-code' || provider.kind === 'agent-cli')) {
+          try {
+            let handoff: { text: string; from: string } | null = null;
+            const me = workspaceKey(ws.root);
+            let prev: { id: string; title: string; status: string } | undefined;
+            if (taskId) {
+              const last = recorder.events(taskId).filter((e) => e.type === 'context.supplied').pop();
+              let lastKind = '';
+              try {
+                lastKind = (JSON.parse(last?.redactedPayloadJson ?? '{}') as { providerKind?: string }).providerKind ?? '';
+              } catch {
+                /* no earlier record */
+              }
+              if (lastKind && lastKind !== provider.kind) prev = { id: taskId, title: recorder.getTask(taskId).title ?? 'Previous run', status: recorder.getTask(taskId).status };
+            } else {
+              const t = recorder.listTasks(50).find((x) => x.id !== task.id && x.workspaceId === me && ['completed', 'failed', 'cancelled', 'interrupted'].includes(x.status));
+              if (t) prev = { id: t.id, title: t.title ?? 'Previous chat', status: t.status };
+            }
+            if (prev) {
+              const text = buildHandoff({ taskId: prev.id, title: prev.title, status: prev.status, events: recorder.events(prev.id) });
+              handoff = { text, from: prev.title };
+              void deps.writeHandoff?.(ws, text).catch(() => undefined);
+            }
+            const inj = await deps.context(ws, { budget: provider.kind === 'agent-cli' ? DIGEST_BUDGET_ANTIGRAVITY : DIGEST_BUDGET, handoff });
+            if (inj.blocked) {
+              // A new chat must not be left behind with no run: close it as failed with the reason.
+              if (!taskId) recorder.setStatus(task.id, 'failed', { type: 'error', summary: inj.blocked });
+              throw new AppError('VALIDATION', inj.blocked);
+            }
+            if (inj.text) seed = [inj.text, ...(seed ?? [])];
+            if (inj.parts.length || inj.flags.length) {
+              recorder.append(task.id, {
+                type: 'context.supplied',
+                summary: `Project memory sent: ${inj.parts.map((p) => p.name).join(', ') || 'nothing'}`,
+                payload: { providerKind: provider.kind, parts: inj.parts, dropped: inj.dropped, flags: inj.flags, chars: inj.text.length, handoffFrom: inj.handoffFrom },
+              });
+            }
+            if (inj.flags.some((f) => f.includes('changed outside'))) {
+              recorder.append(task.id, { type: 'context.external-change', summary: 'Project memory changed outside Orbyte', payload: { flags: inj.flags } });
+            }
+          } catch (e) {
+            if (e instanceof AppError && e.code === 'VALIDATION') throw e;
+            /* project memory is optional context; any other failure must not stop the run */
+          }
         }
         const ac = new AbortController();
         const engine = createPatchEngine(ws);

@@ -12,6 +12,7 @@ import { ConfirmHost, confirmDialog } from './ConfirmDialog';
 import { ToastHost } from './Toast';
 import { PreviewPane } from './PreviewPane';
 import { SkillsPanel } from './SkillsPanel';
+import { ContextPanel } from './ContextPanel';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
 import type { OrbyteBridge } from '../../shared/ipc/api';
@@ -76,7 +77,12 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
               explorer: <Explorer useWs={useWs} />,
               assistant: <ProjectAssistant api={api} useWs={useWs} />,
               preview: <PreviewPane useWs={useWs} />,
-              skills: <SkillsPanel />,
+              skills: (
+                <>
+                  <ContextPanel />
+                  <SkillsPanel />
+                </>
+              ),
               editor: (
                 <Suspense fallback={loading}>
                   <EditorPane useWs={useWs} />

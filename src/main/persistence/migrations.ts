@@ -103,4 +103,74 @@ export const MIGRATIONS: readonly Migration[] = [
     // A chat title: set from the first message and renamable. Nullable; older tasks fall back to their first message.
     sql: 'ALTER TABLE tasks ADD COLUMN title TEXT;',
   },
+  {
+    version: 6,
+    name: 'universal_context',
+    // OUC-1 project memory. Approval state lives here, never in the repository: a repo cannot approve itself.
+    sql: `
+      CREATE TABLE context_projects (
+        project_id TEXT PRIMARY KEY,
+        root_key TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX context_projects_root ON context_projects(root_key);
+      CREATE TABLE context_approved (
+        project_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        approved_at INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        task_id TEXT,
+        PRIMARY KEY (project_id, file, sha256)
+      ) STRICT;
+      CREATE TABLE context_snapshots (
+        project_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        content TEXT NOT NULL,
+        approved_at INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        PRIMARY KEY (project_id, file, sha256)
+      ) STRICT;
+      CREATE TABLE context_proposals (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        base_sha TEXT,
+        new_sha TEXT NOT NULL,
+        content TEXT NOT NULL,
+        diff TEXT NOT NULL,
+        source TEXT NOT NULL,
+        task_id TEXT,
+        redacted INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        note TEXT,
+        created_at INTEGER NOT NULL,
+        decided_at INTEGER
+      ) STRICT;
+      CREATE INDEX context_proposals_project ON context_proposals(project_id, state);
+      CREATE TABLE context_write_intents (
+        proposal_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        new_sha TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
+  {
+    version: 7,
+    name: 'context_projection',
+    // OUC-2: the hash of the body Orbyte last wrote into a user-owned file, so a hand-edited block is detected and never overwritten.
+    sql: `
+      CREATE TABLE context_projection (
+        project_id TEXT NOT NULL,
+        target TEXT NOT NULL,
+        body_sha TEXT NOT NULL,
+        written_at INTEGER NOT NULL,
+        PRIMARY KEY (project_id, target)
+      ) STRICT;
+    `,
+  },
 ];
