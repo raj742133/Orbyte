@@ -1,6 +1,7 @@
 // TESTING.md #6: router order — channel → origin → size → validate → authorize → call → validate response.
 import { describe, expect, it, vi } from 'vitest';
 import { createRouter, originOf, type Handlers } from '../../src/main/ipc/router';
+import { CONTEXT_KEYS } from '../../src/main/context/handlers';
 import { AppError } from '../../src/main/errors';
 import { createRedactor } from '../../src/main/redact';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
@@ -70,6 +71,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'tasks:rename': () => ({ id: 't', workspaceId: 'w', mode: 'approval-first', status: 'completed', createdAt: 1, updatedAt: 1 }),
     'approvals:pending': () => [],
     'approvals:decide': () => null,
+    ...(Object.fromEntries(CONTEXT_KEYS.map((k) => [k, () => { throw new Error('unused'); }])) as unknown as Pick<Handlers, (typeof CONTEXT_KEYS)[number]>),
     'tasks:run': () => {
       throw new Error('unused');
     },
@@ -227,6 +229,52 @@ describe('router', () => {
     }
     expect(spy).not.toHaveBeenCalled();
     expect(await router({ safe: true })('skills:list', ORIGIN, undefined)).toEqual({ ok: true, data: list });
+  });
+
+  it('I7: context channels reject malformed input and write channels are blocked in safe mode (OUC-1)', async () => {
+    const spy = vi.fn(() => ({ ok: true as const }));
+    const h = Object.fromEntries(CONTEXT_KEYS.map((k) => [k, spy])) as unknown as Partial<Handlers>;
+    const sha = 'a'.repeat(64);
+    const bad: [string, unknown][] = [
+      ['context:read', { file: '../../etc/passwd' }],
+      ['context:read', { file: 'AGENTS.md' }],
+      ['context:read', { file: 'PROJECT.md', path: 'C:/x' }],
+      ['context:history', { file: 'x.md' }],
+      ['context:propose', { file: 'PROJECT.md', content: 'x', baseSha: 'nothex', source: 'user' }],
+      ['context:propose', { file: 'PROJECT.md', content: 'x', baseSha: null, source: 'model' }],
+      ['context:propose', { file: 'PROJECT.md', content: 'x'.repeat(70 * 1024), baseSha: null, source: 'user' }],
+      ['context:propose', { file: 'PROJECT.md', content: 'x', baseSha: null, source: 'user', path: '/tmp/x' }],
+      ['context:decide', { proposalId: '', decision: 'approve' }],
+      ['context:decide', { proposalId: 'p', decision: 'maybe' }],
+      ['context:restore', { file: 'PROJECT.md', sha256: 'short' }],
+      ['context:delete', { confirm: false }],
+      ['context:delete', {}],
+      ['context:init', { seedFromExisting: 'yes' }],
+      ['context:draftRun', { providerId: 'p', confirm: false }],
+      ['context:draftRun', { providerId: 'p' }],
+      ['context:hooksInstall', { beforeSha: null }],
+      ['context:hooksInstall', { beforeSha: 'short', confirm: true }],
+      ['context:draftInfo', {}],
+    ];
+    for (const [ch, req] of bad) expect(await router({ handlers: h })(ch as never, ORIGIN, req)).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(spy).not.toHaveBeenCalled();
+    const writes: [string, unknown][] = [
+      ['context:init', {}],
+      ['context:propose', { file: 'PROJECT.md', content: 'x', baseSha: null, source: 'user' }],
+      ['context:decide', { proposalId: 'p', decision: 'approve' }],
+      ['context:restore', { file: 'PROJECT.md', sha256: sha }],
+      ['context:disable', undefined],
+      ['context:delete', { confirm: true }],
+      ['context:inboxIngest', undefined],
+      ['context:draftRun', { providerId: 'p', confirm: true }],
+      ['context:hooksInstall', { beforeSha: null, confirm: true }],
+      ['context:hooksUninstall', undefined],
+    ];
+    for (const [ch, req] of writes) expect(await router({ safe: true, handlers: h })(ch as never, ORIGIN, req)).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    expect(spy).not.toHaveBeenCalled();
+    expect(await router({ safe: true, handlers: h })('context:status' as never, ORIGIN, undefined)).not.toMatchObject({ code: 'SAFE_MODE' });
+    expect(await router({ safe: true, handlers: h })('context:projectionPlan' as never, ORIGIN, undefined)).not.toMatchObject({ code: 'SAFE_MODE' });
+    for (const ch of ['context:outside', 'context:hooksStatus']) expect(await router({ safe: true, handlers: h })(ch as never, ORIGIN, undefined)).not.toMatchObject({ code: 'SAFE_MODE' });
   });
 
   it('validates proof:run and preview:start, blocks them in safe mode, keeps stop/status available (Phase 6)', async () => {

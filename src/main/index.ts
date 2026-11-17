@@ -1,4 +1,5 @@
 // Orbyte main process: lifecycle, protocol, window, IPC wiring.
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { AppError } from './errors';
 import { MAX_PROJECTS } from '../shared/schemas/projects';
@@ -23,6 +24,9 @@ import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
 import { createSkills, skillsHandlers } from './skills/installer';
 import { taskRunHandlers } from './agent/tasks';
+import { createContextService } from './context/service';
+import { contextHandlers, CONTEXT_KEYS } from './context/handlers';
+import { createHookManager } from './context/hooks';
 import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
 import { terminalHandlers } from './pty';
@@ -113,6 +117,7 @@ function start(store: OpenResult): void {
   // Flight Recorder: work left open by a previous run is recorded as interrupted, never resumed.
   // In safe mode the (read-only) DB still serves history reads; recovery waits for a normal start.
   const recorder = createRecorder(store.db, { redactor });
+  const contextService = createContextService({ db: store.db, redactor });
   const approvals = createApprovalBroker();
   if (!store.safeMode) try {
     const rec = recorder.recover();
@@ -211,11 +216,14 @@ The agent may read files here and propose changes. Each change still needs your 
         new Notification({ title: 'Orbyte', body: e.status === 'completed' ? 'An agent run finished.' : 'An agent run failed.' }).show();
       },
       skillContext: async (prompt) => (skillContext ? skillContext(prompt) : { lines: [], names: [] }),
+      context: (w, o) => contextService.buildInjection(w, o),
+      writeHandoff: (w, t) => contextService.handoffWrite(w, t),
     },
   });
   return ctx;
   };
   const project = makeProject(DEFAULT_PROJECT_ID);
+  const hookManager = createHookManager({ settingsPath: join(homedir(), '.claude', 'settings.json'), dataDir: join(app.getPath('userData'), 'hooks') });
   const { workspace } = project;
   projects.add(project);
   let nextProject = 1;
@@ -314,6 +322,22 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
     ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),
+    ...scopedHandlers(projects, CONTEXT_KEYS, (c) => contextHandlers(contextService, () => c.workspace.workspace(), {
+      info: (id) => {
+        const p = providers.get(id);
+        return { label: p.label, billing: p.billing, kind: p.kind };
+      },
+      run: async (id, prompt) => {
+        const p = providers.get(id);
+        if (p.kind !== 'claude-code' && p.kind !== 'agent-cli') throw new AppError('VALIDATION', 'Drafting needs a signed-in CLI provider');
+        const t = await c.runner.start({ providerId: id, prompt });
+        await c.runner.settled(t.id);
+        const reply = recorder.events(t.id).filter((e) => e.type === 'model.response').pop();
+        const msg = (JSON.parse(reply?.redactedPayloadJson ?? '{}') as { message?: string }).message;
+        if (!msg) throw new AppError('VALIDATION', 'The model returned no reply to draft from');
+        return msg;
+      },
+    }, hookManager)),
     ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect'], (c) => previewHandlers(c.preview)),
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),

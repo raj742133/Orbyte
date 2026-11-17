@@ -22,6 +22,8 @@ export const EventType = z.enum([
   'provider.run',
   'skills.used',
   'agent.direct-edit',
+  'context.supplied',
+  'context.external-change',
   'error',
 ]);
 export type EventType = z.infer<typeof EventType>;

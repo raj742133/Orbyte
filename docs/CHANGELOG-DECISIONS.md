@@ -178,3 +178,13 @@ Rationale: `npm run test:real` ran `npx tsx ...`, which downloads an unpinned pa
 - Memory growth: average of first fifth of samples 92 MB, last fifth 172 MB, peak 251 MB. Samples swing by ±60 MB between readings, so this neither shows nor rules out a slow leak. A longer run with forced GC or a heap snapshot is needed before claiming "no leak trend".
 - The 92 MB soak figures and the 470 MB smoke figures were both read from `getAppMetrics` and differ a lot; I did not find out why.
 - No pre-change baseline exists, so the cost of recent components is unknown. The installer was not run through a real install/uninstall.
+
+## 2026-11-17 — Universal Context (OUC) accepted; OUC-0 gates closed, OUC-1 started
+Rationale and full design: `docs/universal-context/` (01 inspection, 02 ADRs, 03 spec, 04 roadmap, 05 tests, 06 questions, 07 self-review). The user answered Q1–Q11 with the recommendations and said "start implementation" (2026-11-17).
+- Scope now: OUC-1 only (canonical store in `.orbyte/context/`, approval panel, injection into Orbyte-launched runs, recorder-derived handoff). No `AGENTS.md`/`CLAUDE.md` writes, no hooks, no extra model calls, no new dependency.
+- U6 resolved from source: `AgentEvent.taskId` is mandatory and a foreign key to `tasks`, so panel edits that belong to no task are stored in the context tables (migration v6), not in the recorder.
+- Naming: `ProjectContext` in `src/main/project-context.ts` already means "one open project's runtime"; OUC code lives in `src/main/context/` and uses "project memory" in the UI to avoid confusion.
+- Impact: new IPC channels (Zod-validated, write channels safe-mode gated), additive migration v6, one injection seam in `tasks.ts`. Probes for U1/U2 (Q9) are deferred to OUC-2 entry and will be re-confirmed with exact commands first.
+
+## OUC-1: EVENT_SCHEMA_VERSION not bumped
+`context.supplied` and `context.external-change` are additive event types with their own payloads; existing readers ignore unknown types, so the version stays unchanged. Migration v6 adds only the `context_*` tables.

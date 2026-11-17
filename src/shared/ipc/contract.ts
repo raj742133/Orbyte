@@ -36,6 +36,7 @@ import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
 import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
+import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -111,6 +112,30 @@ export const CONTRACT = {
   // Stopping only ever reduces activity, so it stays available.
   // Reverting the agent's applied patches writes files, so it is a write (blocked in safe mode).
   'tasks:undo': { request: scoped(TaskIdRequest), response: TaskUndoResult, permission: 'write' },
+  'context:status': { request: scopedNone, response: ContextStatus, permission: 'read' },
+  'context:read': { request: scoped(ContextFileRequest), response: ContextReadResult, permission: 'read' },
+  'context:proposals': { request: scopedNone, response: ContextProposalsResult, permission: 'read' },
+  'context:history': { request: scoped(ContextFileRequest), response: z.object({ entries: z.array(ContextHistoryEntry) }).strict(), permission: 'read' },
+  'context:preview': { request: scoped(ContextPreviewRequest), response: ContextInjection, permission: 'read' },
+  'context:init': { request: scoped(ContextInitRequest), response: ContextProposalsResult, permission: 'write' },
+  'context:propose': { request: scoped(ContextProposeRequest), response: ContextProposal, permission: 'write' },
+  'context:decide': { request: scoped(ContextDecideRequest), response: ContextProposal, permission: 'write' },
+  'context:restore': { request: scoped(ContextRestoreRequest), response: ContextProposal, permission: 'write' },
+  'context:disable': { request: scopedNone, response: OkResult, permission: 'write' },
+  'context:projectionPlan': { request: scopedNone, response: ProjectionPlan, permission: 'read' },
+  'context:projectionApply': { request: scoped(ProjectionApplyRequest), response: ProjectionItem, permission: 'write' },
+  'context:projectionRemove': { request: scopedNone, response: ProjectionItem, permission: 'write' },
+  // Notes in local/INBOX.md become a pending proposal only; never injected, never auto-approved.
+  'context:inboxIngest': { request: scopedNone, response: InboxResult, permission: 'write' },
+  'context:outside': { request: scopedNone, response: OutsideChanges, permission: 'read' },
+  // Cost is shown by draftInfo first; draftRun spends one model turn, only on an explicit click, and yields a proposal.
+  'context:draftInfo': { request: scoped(DraftInfoRequest), response: DraftInfo, permission: 'read' },
+  'context:draftRun': { request: scoped(DraftRunRequest), response: InboxResult, permission: 'write' },
+  // Edits the user's own ~/.claude/settings.json: status is a read, install/uninstall are click-only writes.
+  'context:hooksStatus': { request: scopedNone, response: HookStatus, permission: 'read' },
+  'context:hooksInstall': { request: scoped(HookInstallRequest), response: HookStatus, permission: 'write' },
+  'context:hooksUninstall': { request: scopedNone, response: HookUninstallResult, permission: 'write' },
+  'context:delete': { request: scoped(ContextDeleteRequest), response: OkResult, permission: 'write' },
   // Runs the project's own scripts (code execution), so it is a write: click-only and blocked in safe mode.
   'proof:run': { request: scoped(ProofRunRequest), response: ProofResult, permission: 'write' },
   'skills:list': { request: NoArgs, response: SkillList, permission: 'read' },

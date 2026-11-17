@@ -16,6 +16,7 @@ import { agentHandlers } from '../../src/main/agent/handlers';
 import { createRecorder } from '../../src/main/agent/recorder';
 import { createApprovalBroker } from '../../src/main/agent/runtime';
 import { createWorkspaceSession, workspaceHandlers } from '../../src/main/workspace-session';
+import { CONTEXT_KEYS } from '../../src/main/context/handlers';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
 
 const ORIGIN = 'app://orbyte/index.html';
@@ -89,6 +90,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),
+    ...(Object.fromEntries(CONTEXT_KEYS.map((k) => [k, () => { throw new Error('unused'); }])) as unknown as Pick<Handlers, (typeof CONTEXT_KEYS)[number]>),
     ...workspaceHandlers(createWorkspaceSession(), async () => null),
     ...terminalHandlers(createTerminalManager({ sink: { data: () => undefined, exit: () => undefined }, redactor: createRedactor(), cwd: () => null })),
   };
