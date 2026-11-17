@@ -78,6 +78,8 @@ export const CHANNELS = [
   'preview:device',
   'preview:tab',
   'preview:go',
+  'preview:open',
+  'preview:fullscreen',
   'preview:zoom',
   'preview:find',
   'preview:devtools',
@@ -90,6 +92,13 @@ export const CHANNELS = [
   'voice:stop',
   'voice:cancel',
   'browser:read',
+  'chrome:open',
+  'chrome:state',
+  'chrome:tab',
+  'chrome:go',
+  'chrome:nav',
+  'chrome:input',
+  'chrome:stop',
   'approvals:pending',
   'approvals:decide',
 ] as const;
@@ -97,7 +106,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed', 'voice:text', 'voice:progress'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed', 'voice:text', 'voice:progress', 'chrome:frame', 'chrome:state-changed'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>

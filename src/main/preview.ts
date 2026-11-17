@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { BrowserWindow, session as electronSession, WebContentsView } from 'electron';
 import { AppError } from './errors';
 import { cleanEnv, defaultNpm } from './proof';
-import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, nextZoom, parseNetstat, resolveAddress, savedPath, type LocalTarget } from './preview-core';
+import { checkOwnership, createDiagBuffer, extractLocalTarget, isAllowedRequest, MAX_TABS, nextZoom, parseLoopbackOrigin, parseNetstat, resolveAddress, savedPath, type LocalTarget } from './preview-core';
 import { descendants, killTree, processTable, run, TASKKILL } from './process';
 import { hardenSession, hardenWebContents } from './window';
 import type { Workspace } from './workspace';
@@ -29,6 +29,8 @@ const POLL_MS = 500;
 export interface PreviewDeps {
   workspace: () => Workspace | null;
   redact: (s: string) => string;
+  /** Asks the user (native dialog) before attaching to a server Orbyte did not start. */
+  confirmOrigin: (origin: string) => Promise<boolean>;
 }
 
 export function createPreview(deps: PreviewDeps) {
@@ -59,6 +61,8 @@ export function createPreview(deps: PreviewDeps) {
   let netLog: string[] = [];
   /** DevTools docked under the pages, in the same window; only one at a time. */
   let dock: WebContentsView | null = null;
+  let attached = false;
+  const approvedOrigins = new Set<string>();
   let lastFind = '';
   let findResult: { matches: number; active: number } | null = null;
   const activeTab = () => tabs.find((t) => t.id === activeId) ?? null;
@@ -104,6 +108,7 @@ export function createPreview(deps: PreviewDeps) {
     findResult = null;
     netLog = [];
     dock = null;
+    attached = false;
     if (w && !w.isDestroyed()) w.destroy();
     const c = child;
     child = null;
@@ -182,6 +187,13 @@ export function createPreview(deps: PreviewDeps) {
       tab.devtools = false;
       if (dock && tab.id === activeId) undock();
     });
+    wc.on('before-input-event', (e, input) => {
+      if (input.type !== 'keyDown') return;
+      if (input.key === 'F11' || (input.key === 'Escape' && win?.isFullScreen())) {
+        e.preventDefault();
+        if (win && !win.isDestroyed()) win.setFullScreen(input.key === 'F11' ? !win.isFullScreen() : false);
+      }
+    });
     wc.on('page-title-updated', (_e, t) => {
       tab.title = String(t).slice(0, 200);
     });
@@ -243,6 +255,33 @@ export function createPreview(deps: PreviewDeps) {
     }
     const want = created[saved?.active ?? 0];
     if (want) select(want.id);
+  }
+
+  /** Attach the preview window to a loopback server Orbyte did not start. Needs a native yes once per origin. */
+  async function open(input: string): Promise<PreviewStatus> {
+    if (state === 'starting' || state === 'ready') throw new AppError('VALIDATION', 'Stop the preview before opening another server.');
+    const r = parseLoopbackOrigin(input);
+    if (!r.ok) throw new AppError('VALIDATION', r.message);
+    if (!approvedOrigins.has(r.target.origin)) {
+      if (!(await deps.confirmOrigin(r.target.origin))) throw new AppError('PERMISSION_DENIED', `Opening ${r.target.origin} was not approved.`);
+      approvedOrigins.add(r.target.origin);
+    }
+    if ((state as string) === 'starting' || (state as string) === 'ready') throw new AppError('VALIDATION', 'Stop the preview before opening another server.');
+    diag.clear();
+    origin = r.target.origin;
+    message = null;
+    warnings = [`Attached to ${r.target.origin}. Orbyte did not start this server, so its owner was not verified.`];
+    attached = true;
+    state = 'ready';
+    saved = { paths: [new URL(r.url).pathname + new URL(r.url).search + new URL(r.url).hash], active: 0 };
+    openView(r.target);
+    return status();
+  }
+
+  /** Full-screen toggle of the preview window (Esc or F11 inside the page also leaves it). */
+  function fullscreen(on?: boolean): PreviewStatus {
+    if (win && !win.isDestroyed()) win.setFullScreen(on ?? !win.isFullScreen());
+    return status();
   }
 
   async function start(): Promise<PreviewStatus> {
@@ -340,6 +379,8 @@ export function createPreview(deps: PreviewDeps) {
       zoom: activeWc()?.getZoomFactor() ?? 1,
       find: findResult,
       devtools: activeTab()?.devtools ?? false,
+      fullscreen: !!win && !win.isDestroyed() && win.isFullScreen(),
+      attached,
     };
   }
 
@@ -520,6 +561,8 @@ export function createPreview(deps: PreviewDeps) {
 
   return {
     devtools,
+    open,
+    fullscreen,
     shot,
     inspect,
     start,
@@ -541,6 +584,6 @@ export function createPreview(deps: PreviewDeps) {
   };
 }
 
-export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status' | 'preview:nav' | 'preview:device' | 'preview:tab' | 'preview:go' | 'preview:zoom' | 'preview:find' | 'preview:devtools' | 'preview:shot' | 'preview:inspect'> {
-  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status(), 'preview:nav': (a) => p.nav(a.action), 'preview:device': (a) => p.device(a.device), 'preview:tab': (a) => p.tab(a.action, a.id), 'preview:go': (a) => p.go(a.url), 'preview:zoom': (a) => p.zoom(a.action), 'preview:find': (a) => p.find(a.action, a.text), 'preview:devtools': (a) => p.devtools(a.action), 'preview:shot': () => p.shot(), 'preview:inspect': (a) => p.inspect(a.action, a.selector, a.text) };
+export function previewHandlers(p: ReturnType<typeof createPreview>): Pick<Handlers, 'preview:start' | 'preview:stop' | 'preview:status' | 'preview:nav' | 'preview:device' | 'preview:tab' | 'preview:go' | 'preview:zoom' | 'preview:find' | 'preview:devtools' | 'preview:shot' | 'preview:inspect' | 'preview:open' | 'preview:fullscreen'> {
+  return { 'preview:start': () => p.start(), 'preview:stop': () => p.stop(), 'preview:status': () => p.status(), 'preview:nav': (a) => p.nav(a.action), 'preview:device': (a) => p.device(a.device), 'preview:tab': (a) => p.tab(a.action, a.id), 'preview:go': (a) => p.go(a.url), 'preview:zoom': (a) => p.zoom(a.action), 'preview:find': (a) => p.find(a.action, a.text), 'preview:devtools': (a) => p.devtools(a.action), 'preview:shot': () => p.shot(), 'preview:inspect': (a) => p.inspect(a.action, a.selector, a.text), 'preview:open': (a) => p.open(a.url), 'preview:fullscreen': (a) => p.fullscreen(a.on) };
 }

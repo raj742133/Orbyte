@@ -24,6 +24,8 @@ export const PreviewStatus = z.object({
   find: z.object({ matches: z.number().int(), active: z.number().int() }).nullable().optional(),
   activeTab: z.number().int().nullable().optional(),
   devtools: z.boolean().optional(),
+  fullscreen: z.boolean().optional(),
+  attached: z.boolean().optional(),
 });
 
 export const PreviewNav = z.object({ action: z.enum(['back', 'forward', 'reload']) }).strict();
@@ -44,4 +46,6 @@ export const PreviewInspect = z
 export const PreviewInspectResult = z.object({ untrusted: z.literal(true), action: z.string(), content: z.string().max(40_000), truncated: z.boolean() });
 /** Address bar input. Format is validated against the verified origin in the main process. */
 export const PreviewGo = z.object({ url: z.string().min(1).max(2048) }).strict();
+export const PreviewOpen = z.object({ url: z.string().min(1).max(2048) }).strict();
+export const PreviewFullscreen = z.object({ on: z.boolean().optional() }).strict();
 export type PreviewStatus = z.infer<typeof PreviewStatus>;

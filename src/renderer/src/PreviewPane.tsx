@@ -3,6 +3,7 @@
 // scripts, no same-origin, no forms, no navigation. The app CSP also blocks network.
 import type { WorkspaceStore } from './workspace-store';
 import { LivePreviewPanel } from './LivePreviewPanel';
+import { LiveChromeView } from './LiveChromeView';
 import { ProofPanel } from './ProofPanel';
 
 const PREVIEWABLE = /\.(html?|svg)$/i;
@@ -15,6 +16,7 @@ export function PreviewPane({ useWs }: { useWs: WorkspaceStore }) {
   return (
     <div className="preview-pane">
       <LivePreviewPanel />
+      <LiveChromeView />
       <ProofPanel />
       {ok ? (
         <>
