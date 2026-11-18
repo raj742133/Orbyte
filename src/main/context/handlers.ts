@@ -56,7 +56,7 @@ export function contextHandlers(svc: ContextService, workspace: () => Workspace 
     'context:history': async ({ file }) => ({ entries: await svc.history(ws(), file) }),
     'context:preview': ({ providerKind }) => svc.buildInjection(ws(), { budget: providerKind === 'agent-cli' ? DIGEST_BUDGET_ANTIGRAVITY : DIGEST_BUDGET }),
     // scopedHandlers turns an empty request ({}) into undefined, so the request may be missing.
-    'context:init': async (req) => ({ proposals: (await svc.init(ws(), { seedFromExisting: req?.seedFromExisting })).proposals }),
+    'context:init': async (req) => ({ proposals: (await svc.init(ws(), { seedFromExisting: req?.seedFromExisting, refreshFromExisting: req?.refreshFromExisting })).proposals }),
     'context:propose': ({ file, content, baseSha, source }) => svc.propose(ws(), { file, content, baseSha, source }),
     'context:decide': ({ proposalId, decision, editedContent }) => svc.decide(ws(), { proposalId, decision, ...(editedContent !== undefined ? { editedContent } : {}) }),
     'context:restore': ({ file, sha256 }) => svc.restore(ws(), { file, sha256 }),
