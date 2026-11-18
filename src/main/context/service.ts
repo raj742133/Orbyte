@@ -25,7 +25,7 @@ import {
 } from '../../shared/schemas/context';
 import { buildDigest } from './injection';
 import { extractDraft, withInbox } from './draft';
-import { planAgentsBlock, planClaudeImport, removeAgentsBlock } from './projection';
+import { BLOCK_BEGIN, BLOCK_END, CLAUDE_IMPORT_LINE, planAgentsBlock, planClaudeImport, removeAgentsBlock } from './projection';
 
 const MANIFEST = `${CONTEXT_DIR}/context-manifest.json`;
 const rel = (name: string) => `${CONTEXT_DIR}/${name}`;
@@ -68,6 +68,34 @@ export interface OutsideChanges {
   truncated: boolean;
 }
 
+const IMPORT_MARK = /<!-- orbyte:imported (AGENTS\.md|CLAUDE\.md) ([0-9a-f]{16}) -->/;
+const IMPORT_END = '<!-- orbyte:imported-end -->';
+
+/** Source text without Orbyte's own additions (the managed block, the @AGENTS.md line), so only the user's edits count as drift. */
+export function normSource(text: string): string {
+  let t = text.replace(/\r\n/g, '\n');
+  const b = t.indexOf(BLOCK_BEGIN);
+  const e = t.indexOf(BLOCK_END);
+  if (b >= 0 && e > b) t = t.slice(0, b) + t.slice(e + BLOCK_END.length);
+  return t
+    .split('\n')
+    .filter((l) => l.trim() !== CLAUDE_IMPORT_LINE)
+    .join('\n')
+    .trim();
+}
+const srcSha = (text: string) => createHash('sha256').update(normSource(text)).digest('hex').slice(0, 16);
+export const importSection = (src: string, text: string) => `## Imported from ${src} (review before approving)\n<!-- orbyte:imported ${src} ${srcSha(text)} -->\n${normSource(text).slice(0, 3000)}\n${IMPORT_END}\n`;
+
+/** Replaces the imported section of PROJECT.md (marker to end marker) with a fresh one. Null when PROJECT.md has no importable section. */
+export function replaceImported(project: string, src: string, text: string): string | null {
+  const m = IMPORT_MARK.exec(project);
+  const end = project.indexOf(IMPORT_END);
+  if (!m || end < m.index) return null;
+  const start = project.lastIndexOf('## Imported from', m.index);
+  if (start < 0) return null;
+  return project.slice(0, start) + importSection(src, text) + project.slice(end + IMPORT_END.length).replace(/^\n/, '');
+}
+
 export interface ContextService {
   /** Latest derived handoff for CLIs started outside Orbyte. Local, git-ignored, never injected. */
   handoffWrite(ws: Workspace, text: string): Promise<void>;
@@ -87,7 +115,7 @@ export interface ContextService {
   projectionRemove(ws: Workspace): Promise<ProjectionItem>;
   status(ws: Workspace): Promise<ContextStatus>;
   read(ws: Workspace, file: ContextFileName): Promise<ContextReadResult>;
-  init(ws: Workspace, opts?: { seedFromExisting?: boolean }): Promise<{ projectId: string; proposals: ContextProposal[] }>;
+  init(ws: Workspace, opts?: { seedFromExisting?: boolean; refreshFromExisting?: boolean }): Promise<{ projectId: string; proposals: ContextProposal[] }>;
   propose(ws: Workspace, req: { file: ContextFileName; content: string; baseSha: string | null; source: ContextProposalSource; taskId?: string }): Promise<ContextProposal>;
   decide(ws: Workspace, req: { proposalId: string; decision: 'approve' | 'reject'; editedContent?: string }): Promise<ContextProposal>;
   restore(ws: Workspace, req: { file: ContextFileName; sha256: string }): Promise<ContextProposal>;
@@ -495,7 +523,16 @@ export function createContextService(deps: Omit<ContextDeps, 'db'> & { db: Datab
         else files.push({ name, state: isApproved(projectId, name, d.sha) ? 'approved' : 'changed-outside', chars: d.content.length, overBudget: d.content.length > budget });
       }
       const pending = (db.prepare("SELECT COUNT(*) AS n FROM context_proposals WHERE project_id = ? AND state = 'pending'").get(projectId) as { n: number }).n;
-      return { mode: 'on', projectId, message: null, files, pending };
+      const sourceDrift: string[] = [];
+      try {
+        const proj = await readDisk(ws, rel('PROJECT.md'));
+        const mk = proj ? IMPORT_MARK.exec(proj.content) : null;
+        const cur = mk ? await readDisk(ws, mk[1]!) : null;
+        if (mk && cur && srcSha(cur.content) !== mk[2]) sourceDrift.push(mk[1]!);
+      } catch {
+        /* unreadable source: no drift claim */
+      }
+      return { mode: 'on', projectId, message: null, files, pending, sourceDrift };
     },
 
     async read(ws, file) {
@@ -524,6 +561,14 @@ export function createContextService(deps: Omit<ContextDeps, 'db'> & { db: Datab
         db.prepare('UPDATE context_projects SET enabled = 1 WHERE project_id = ?').run(projectId);
         await recover(ws, projectId);
         const out: ContextProposal[] = [];
+        if (opts?.refreshFromExisting) {
+          const proj = await readDisk(ws, rel('PROJECT.md'));
+          const src = proj ? IMPORT_MARK.exec(proj.content)?.[1] : undefined;
+          const cur = src ? await readDisk(ws, src) : null;
+          const next = proj && src && cur ? replaceImported(proj.content, src, cur.content) : null;
+          if (proj && next && next !== proj.content) out.push(await proposeLocked(ws, projectId, { file: 'PROJECT.md', content: next, baseSha: proj.sha, source: 'external' }));
+          return { projectId, proposals: out };
+        }
         for (const name of CONTEXT_FILES) {
           if (await readDisk(ws, rel(name))) continue;
           let text = TEMPLATES[name];
@@ -531,7 +576,7 @@ export function createContextService(deps: Omit<ContextDeps, 'db'> & { db: Datab
             for (const src of ['AGENTS.md', 'CLAUDE.md']) {
               try {
                 const f = await ws.read(src);
-                text += `\n## Imported from ${src} (review before approving)\n${f.content.slice(0, 3000)}\n`;
+                text += `\n${importSection(src, f.content)}`;
                 break;
               } catch {
                 /* not present or unreadable: skip */

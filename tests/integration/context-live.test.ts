@@ -133,3 +133,32 @@ out({ type: 'result', conversation_id: 'c1', status: 'SUCCESS', response: '{"typ
     expect(c.observe).toHaveLength(0);
   }, 30_000);
 });
+
+describe('drift from CLAUDE.md / AGENTS.md (Orbyte memory is the master)', () => {
+  it('detects edits to the imported file, ignores Orbyte\'s own additions, and re-imports only as a proposal', async () => {
+    const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-drift-db-'));
+    const store = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') });
+    const svc = createContextService({ db: store.db, redactor: createRedactor() });
+    const dir = mkdtempSync(join(tmpdir(), 'orbyte-drift-ws-'));
+    writeFileSync(join(dir, 'CLAUDE.md'), '# Rules\n\n## Style\nuse tabs\n');
+    const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)), { trash: async (abs) => rmSync(abs, { recursive: true, force: true }) });
+    const init = await svc.init(ws, { seedFromExisting: true });
+    for (const p of init.proposals) await svc.decide(ws, { proposalId: p.id, decision: 'approve' });
+    expect((await svc.status(ws)).sourceDrift).toEqual([]);
+
+    // Orbyte's own import line is not drift
+    writeFileSync(join(dir, 'CLAUDE.md'), '# Rules\n\n## Style\nuse tabs\n\n@AGENTS.md\n');
+    expect((await svc.status(ws)).sourceDrift).toEqual([]);
+
+    // a real edit is drift; refreshing proposes, never writes
+    writeFileSync(join(dir, 'CLAUDE.md'), '# Rules\n\n## Style\nuse spaces\n');
+    expect((await svc.status(ws)).sourceDrift).toEqual(['CLAUDE.md']);
+    const before = readFileSync(join(dir, '.orbyte/context/PROJECT.md'), 'utf8');
+    const r = await svc.init(ws, { refreshFromExisting: true });
+    expect(r.proposals).toHaveLength(1);
+    expect(readFileSync(join(dir, '.orbyte/context/PROJECT.md'), 'utf8')).toBe(before);
+    await svc.decide(ws, { proposalId: r.proposals[0]!.id, decision: 'approve' });
+    expect(readFileSync(join(dir, '.orbyte/context/PROJECT.md'), 'utf8')).toContain('use spaces');
+    expect((await svc.status(ws)).sourceDrift).toEqual([]);
+  });
+});

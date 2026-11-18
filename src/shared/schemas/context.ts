@@ -41,6 +41,8 @@ export const ContextStatus = z
     message: z.string().nullable(),
     files: z.array(ContextFileStatus),
     pending: z.number().int().min(0),
+    /** Root files (CLAUDE.md / AGENTS.md) that changed since PROJECT.md was imported from them. */
+    sourceDrift: z.array(z.string()).optional(),
   })
   .strict();
 export type ContextStatus = z.infer<typeof ContextStatus>;
@@ -83,7 +85,7 @@ export type ContextReadResult = z.infer<typeof ContextReadResult>;
 export const ContextHistoryEntry = z.object({ sha256: z.string(), approvedAt: z.number(), source: z.string(), current: z.boolean() }).strict();
 
 export const ContextFileRequest = z.object({ file: ContextFileName }).strict();
-export const ContextInitRequest = z.object({ seedFromExisting: z.boolean().optional() }).strict();
+export const ContextInitRequest = z.object({ seedFromExisting: z.boolean().optional(), refreshFromExisting: z.boolean().optional() }).strict();
 export const ContextProposeRequest = z
   .object({
     file: ContextFileName,

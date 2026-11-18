@@ -34,3 +34,6 @@ Each phase runs its own tests plus affected regressions (seed tests, IPC fuzz, p
 
 ## Live memory (added)
 - After every CLI run (non-mission), Orbyte refreshes local/HANDOFF.md and writes one bounded, Orbyte-observed line into the Orbyte-owned block of approved STATE.md (source `observed`, no approval click). Model text still needs approval. Skipped if STATE.md was edited outside Orbyte. Tests: tests/integration/context-live.test.ts. Not verified with a real CLI switch.
+
+## Imported-file drift (added)
+- Orbyte memory is the master; it projects outward to AGENTS.md and the `@AGENTS.md` line in CLAUDE.md (already built). Seeding now records a hash marker for the imported CLAUDE.md/AGENTS.md. If the user later edits that file (Orbyte's own block and import line are ignored), the Memory panel shows a notice and "Review changes" creates a PROJECT.md proposal (source `external`) to approve. Never auto-applied. Seeds made before this change have no marker and never report drift. Test: tests/integration/context-live.test.ts.
