@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AppError } from '../errors';
-import type { TaskRunner } from '../agent/tasks';
+import type { TaskRunner, PinnedContext } from '../agent/tasks';
 import type { Workspace } from '../workspace';
 import { z } from 'zod';
 import { MissionId, type MissionStatus } from '../../shared/schemas/mission';
@@ -29,6 +29,8 @@ export interface MissionServiceDeps {
   confirmAction: (info: { title: string; detail: string }) => Promise<boolean>;
   /** Pilot gate: omitted = 1. Only the pilot test raises it; the app never does until recovery is accepted. */
   maxConcurrency?: number;
+  /** OUC-5: approved project memory for the primary checkout, read once per mission. Null/empty = none. */
+  pinContext?: (ws: Workspace, providerId: string) => Promise<PinnedContext | null>;
   worktrees?: (repoRoot: string, baseDir: string) => WorktreeManager;
 }
 
@@ -55,9 +57,11 @@ export function createMissionService(deps: MissionServiceDeps) {
   let current: ReturnType<typeof createMissionRunner> | null = null;
   /** Running step -> its agent task id, so the panel can say which step an approval belongs to. Never persisted. */
   const liveTasks = new Map<string, string>();
+  const pinned = new Map<string, { ctx: PinnedContext; at: number }>();
   const view = (id: string, r: MissionResult): MissionStatus => ({
     missionId: id,
     running: live.has(id),
+    ...(pinned.has(id) ? { memory: { parts: pinned.get(id)!.ctx.parts.map((p) => p.name), pinnedAt: pinned.get(id)!.at } } : {}),
     nodes: Object.fromEntries(
       Object.entries(r.nodes).map(([k, n]) => [
         k,
@@ -188,6 +192,10 @@ export function createMissionService(deps: MissionServiceDeps) {
         throw new AppError('VALIDATION', 'Mission not started: you did not confirm.');
       }
       const missionId = `m${randomBytes(4).toString('hex')}`;
+      if (c.plan.context && deps.pinContext) {
+        const ctx = await deps.pinContext(ws, providerId);
+        if (ctx) pinned.set(missionId, { ctx: { ...ctx, missionId }, at: Date.now() });
+      }
       const runner = createMissionRunner({
         worktrees: wt,
         maxConcurrency: deps.maxConcurrency ?? 1, // pilot gate: the app never sets this until two-worker recovery is accepted
@@ -203,7 +211,7 @@ export function createMissionService(deps: MissionServiceDeps) {
           };
           signal.addEventListener('abort', onAbort, { once: true });
           try {
-            taskId = (await tr.start({ providerId, prompt })).id;
+            taskId = (await tr.start({ providerId, prompt, ...(pinned.has(missionId) ? { pinnedContext: pinned.get(missionId)!.ctx } : {}) })).id;
             liveTasks.set(`${missionId}/${nodeId}`, taskId);
             if (signal.aborted) onAbort();
             await tr.settled(taskId);

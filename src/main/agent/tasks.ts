@@ -17,6 +17,8 @@ import { changedPaths, snapshotTree } from './snapshot';
 import { buildHandoff } from '../context/injection';
 import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY, type ContextInjection } from '../../shared/schemas/context';
 
+export type PinnedContext = Pick<ContextInjection, 'text' | 'parts' | 'dropped' | 'flags'> & { missionId: string };
+
 export interface TaskRunnerDeps {
   recorder: Recorder;
   broker: ApprovalBroker;
@@ -49,7 +51,8 @@ export interface TaskRunnerDeps {
 }
 
 export interface TaskRunner {
-  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string; autonomous?: boolean }): Promise<TaskRun>;
+  /** `pinnedContext` (OUC-5): memory approved once for a whole mission; used as is, nothing is read from this workspace. */
+  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string; autonomous?: boolean; pinnedContext?: PinnedContext }): Promise<TaskRun>;
   /** Reverts the chat's applied patches, newest first. Files edited since are left alone and counted as skipped. */
   undo(taskId: string): Promise<{ undone: number; skipped: number }>;
   cancel(taskId: string): { cancelled: boolean };
@@ -168,7 +171,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   };
 
   return {
-    async start({ providerId, prompt, taskId, model: modelOverride, effort, autonomous }) {
+    async start({ providerId, prompt, taskId, model: modelOverride, effort, autonomous, pinnedContext }) {
       const ws = deps.workspace();
       if (!ws) throw new AppError('NO_WORKSPACE', 'Open a folder before running a task');
       // One run at a time: approvals and the CLI's own conversation state are per run, and the machine is small.
@@ -206,7 +209,14 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           /* skills are optional context; a failure must not stop the run */
         }
         // Project memory (OUC-1): approved context for CLI providers. Never stops a run, except when the user's constraints cannot fit.
-        if (deps.context && (provider.kind === 'claude-code' || provider.kind === 'agent-cli')) {
+        if (pinnedContext) {
+          if (pinnedContext.text) seed = [pinnedContext.text, ...(seed ?? [])];
+          recorder.append(task.id, {
+            type: 'context.supplied',
+            summary: `Project memory sent (pinned for mission ${pinnedContext.missionId}): ${pinnedContext.parts.map((p) => p.name).join(', ') || 'nothing'}`,
+            payload: { providerKind: provider.kind, parts: pinnedContext.parts, dropped: pinnedContext.dropped, flags: pinnedContext.flags, chars: pinnedContext.text.length, pinned: true, missionId: pinnedContext.missionId },
+          });
+        } else if (deps.context && (provider.kind === 'claude-code' || provider.kind === 'agent-cli')) {
           try {
             let handoff: { text: string; from: string } | null = null;
             const me = workspaceKey(ws.root);

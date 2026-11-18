@@ -16,7 +16,7 @@
 ## Dependencies
 - OUC-1 depends only on code that exists: seed injection seam, recorder, atomic write, path policy, redactor, approval card, IPC router.
 - OUC-2 depends on resolving U1 and U2 per target. Codex stays disabled until Codex is installed and probed (Q6).
-- OUC-5 depends on Mission Control, which has no code.
+- OUC-5 depends on Mission Control (pilot code exists as of 2026-11-18; design in `08_OUC5_DESIGN.md`).
 - A Codex adapter is blueprint Phase 7 work and is not part of this roadmap.
 
 ## Risks by phase
