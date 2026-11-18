@@ -1,7 +1,8 @@
 import { Icon } from './icons';
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { ACCENTS, THEMES } from '../../shared/schemas/app';
+import type { GithubState } from '../../shared/schemas/github';
 import type { AppStore } from './store';
 
 export const SETTINGS_PANEL_ID = 'settings-panel';
@@ -11,6 +12,50 @@ interface Props {
   onClose: () => void;
   /** The button that opened the panel; focus returns there on close. */
   triggerRef: RefObject<HTMLButtonElement | null>;
+}
+
+function GithubAccount() {
+  const [gh, setGh] = useState<GithubState | null>(null);
+  const [err, setErr] = useState('');
+  const call = async (fn: 'status' | 'signIn' | 'cancelSignIn' | 'signOut') => {
+    const r = await window.orbyte.github[fn]();
+    if (r.ok) (setGh(r.data), setErr(''));
+    else setErr(r.message);
+  };
+  useEffect(() => {
+    void call('status');
+  }, []);
+  useEffect(() => {
+    if (gh?.phase !== 'pending') return;
+    const t = setInterval(() => void call('status'), 2000);
+    return () => clearInterval(t);
+  }, [gh?.phase]);
+  return (
+    <fieldset>
+      <legend>GitHub</legend>
+      {gh?.phase === 'signedIn' ? (
+        <p>
+          Signed in as <strong>{gh.login ?? 'GitHub user'}</strong>{' '}
+          <Button variant="ghost" label="Sign out" onClick={() => void call('signOut')} />
+        </p>
+      ) : gh?.phase === 'pending' ? (
+        <p role="status">
+          Enter code <strong className="mono">{gh.userCode}</strong> on github.com/login/device (opened in your browser). Waiting for approval…{' '}
+          <Button variant="ghost" label="Cancel" onClick={() => void call('cancelSignIn')} />
+        </p>
+      ) : (
+        <p>
+          <Button label="Sign in with GitHub" isDisabled={gh !== null && !gh.configured} onClick={() => void call('signIn')} />
+          {gh && !gh.configured && <span className="small"> Set ORBYTE_GITHUB_CLIENT_ID to enable sign-in.</span>}
+        </p>
+      )}
+      {(gh?.error || err) && (
+        <p className="error" role="alert">
+          {gh?.error || err}
+        </p>
+      )}
+    </fieldset>
+  );
 }
 
 export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
@@ -89,6 +134,16 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
               ))}
             </div>
           </fieldset>
+          <h3 className="settings-section">Project memory</h3>
+          <fieldset>
+            <legend>Automatic memory drafts</legend>
+            <label className="option">
+              <input type="checkbox" checked={settings.autoDraft} onChange={(e) => void update({ autoDraft: e.target.checked })} />
+              <span>After a run that changed files, ask the model to draft a STATE.md update (uses one turn of your CLI quota, at most every 30 minutes). You still review it before anything is saved.</span>
+            </label>
+          </fieldset>
+          <h3 className="settings-section">Accounts</h3>
+          <GithubAccount />
           {error && (
             <p className="error" role="alert">
               {error}

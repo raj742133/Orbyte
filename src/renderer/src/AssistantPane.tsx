@@ -233,6 +233,45 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/** Live microphone bars for the composer; one canvas redrawn each frame from a ref, so React never re-renders for audio. */
+function VoiceWave({ level }: { level: { current: number } }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    const g = c?.getContext('2d');
+    if (!c || !g) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const N = 28;
+    const hist = new Array<number>(N).fill(0);
+    let raf = 0;
+    let last = 0;
+    const draw = (t: number) => {
+      raf = requestAnimationFrame(draw);
+      if (t - last < 45) return; // ~22 fps is plenty for a level meter
+      last = t;
+      const w = c.clientWidth;
+      const h = c.clientHeight;
+      if (c.width !== w * 2) { c.width = w * 2; c.height = h * 2; }
+      hist.push(level.current);
+      hist.shift();
+      g.clearRect(0, 0, c.width, c.height);
+      g.fillStyle = getComputedStyle(c).color;
+      const step = c.width / N;
+      for (let i = 0; i < N; i++) {
+        const v = still ? 0.15 : hist[i]!;
+        const bh = Math.max(8, v * c.height);
+        g.globalAlpha = 0.35 + 0.65 * (i / N);
+        g.beginPath();
+        g.roundRect(i * step + step * 0.15, (c.height - bh) / 2, step * 0.7, bh, step * 0.35);
+        g.fill();
+      }
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [level]);
+  return <canvas ref={ref} className="voice-wave" aria-hidden="true" />;
+}
+
 function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject') => void }) {
   const lines = patch.diff.split(String.fromCharCode(10));
   const adds = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
@@ -318,6 +357,8 @@ function isLoginCli(p: Provider | null): boolean {
 export function AssistantPane({ api, context = {} }: { api: Api; context?: AssistantContext }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [steps, setSteps] = useState<Record<string, string[]>>({});
+  /** The latest code or command a running task is writing, shown live in place of the placeholder lines. */
+  const [live, setLive] = useState<Record<string, { title: string; code: string }>>({});
   const [usage, setUsage] = useState<Partial<Record<'claude' | 'agy', UsageEvent>>>(() => {
     try {
       const raw = JSON.parse(localStorage.getItem('orbyte:usage') ?? '{}') as unknown;
@@ -355,6 +396,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     dictShown.current = next.slice(0, 8000);
     setPrompt(dictShown.current);
   });
+  const [optsOpen, setOptsOpen] = useState(false);
   const [runModel, setRunModel] = useState('');
   const [runEffort, setRunEffort] = useState('');
   const [autonomous, setAutonomous] = useState(false);
@@ -425,12 +467,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   // Live steps pushed by the main process while the CLI works. Plain text only; the last few are kept per task.
   useEffect(
     () =>
-      api.events?.on('tasks:progress', (e) =>
+      api.events?.on('tasks:progress', (e) => {
+        if (e.code) setLive((m) => ({ ...m, [e.taskId]: { title: e.text, code: e.code ?? '' } }));
+        if (e.partial) return;
         setSteps((m) => {
           const cur = m[e.taskId] ?? [];
           return cur[cur.length - 1] === e.text ? m : { ...m, [e.taskId]: [...cur, e.text].slice(-8) };
-        }),
-      ),
+        });
+      }),
     [api],
   );
 
@@ -799,7 +843,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                       {took(e.summary)}
                     </p>
                   ))}
-                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p>Working with {selected?.label ?? "the assistant"}… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{visibleSteps(steps[openTask.id]).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{visibleSteps(steps[openTask.id]).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
+                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p><span className="think-dots" aria-hidden="true"><i /><i /><i /></span> Working with {selected?.label ?? "the assistant"}… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{live[openTask.id] ? <div className="live-code" aria-label="Code being written"><div className="live-code-head">{live[openTask.id]?.title}</div><pre ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }}>{live[openTask.id]?.code}</pre></div> : <div className="skeleton" aria-hidden="true"><i /><i /><i /></div>}{visibleSteps(steps[openTask.id]).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{visibleSteps(steps[openTask.id]).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
                   {openTask.status === 'completed' && replies.length === 0 && chat.artifacts.length === 0 && failures.length === 0 && <p className="muted">The assistant finished without a reply or a change.</p>}
                   {runs.map((e) => (
                     <p key={e.id} className="muted small">
@@ -846,8 +890,15 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           <label className="visually-hidden" htmlFor="asst-prompt">
             Task
           </label>
+          {dictation.listening && (
+            <div className="voice-strip" role="status" aria-label="Listening">
+              <VoiceWave level={dictation.level} />
+              <span className="muted small">Listening… tap the mic to stop</span>
+            </div>
+          )}
           <textarea
             id="asst-prompt"
+            ref={(el) => { if (el && dictation.listening) el.scrollTop = el.scrollHeight; }}
             value={prompt}
             maxLength={8000}
             rows={2}
@@ -874,7 +925,19 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 </select>
                 <Icon name="chevronDown" />
                 </label>
-                {!effortFixed && (
+              </>
+            )}
+            {showSignIn && (
+              <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={() => requestSignIn(selected?.kind === 'claude-code' ? 'claude auth login' : 'agy')} tooltip={selected?.kind === 'claude-code' ? 'Opens the Terminal and runs claude auth login, which signs you in through your browser' : 'Opens the Terminal and runs agy, which signs you in through your browser'} />
+            )}
+            <span className="opts-anchor">
+              <button type="button" className="pill-select skills-chip" aria-haspopup="dialog" aria-expanded={optsOpen} title="Effort, approval mode and skills" onClick={() => setOptsOpen((o) => !o)}>
+                <Icon name="settings" />
+                <span>Options{autonomous ? ' · Auto' : ''}</span>
+              </button>
+              {optsOpen && (
+                <div className="opts-pop" role="dialog" aria-label="Options" onKeyDown={(e) => { if (e.key === 'Escape') setOptsOpen(false); }}>
+                {isLoginCli(selected) && !effortFixed && (
                 <label className="pill-select" title="Reasoning effort for this run">
                 <select aria-label="Effort" value={runEffort} onChange={(e) => setRunEffort(e.target.value)}>
                   <option value="">Default effort</option>
@@ -885,8 +948,6 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <Icon name="chevronDown" />
                 </label>
                 )}
-              </>
-            )}
             <label className="pill-select" title="Approval-first asks before every change. Autonomous applies safe file changes by itself within limits; sensitive files, commands and network always ask.">
               <select aria-label="Mode" value={autonomous ? 'auto' : 'ask'} onChange={(e) => setAutonomous(e.target.value === 'auto')}>
                 <option value="ask">Ask first</option>
@@ -894,9 +955,6 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </select>
               <Icon name="chevronDown" />
             </label>
-            {showSignIn && (
-              <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={() => requestSignIn(selected?.kind === 'claude-code' ? 'claude auth login' : 'agy')} tooltip={selected?.kind === 'claude-code' ? 'Opens the Terminal and runs claude auth login, which signs you in through your browser' : 'Opens the Terminal and runs agy, which signs you in through your browser'} />
-            )}
             <span className="skills-anchor">
               <button type="button" className="pill-select skills-chip" aria-haspopup="dialog" aria-expanded={skillsOpen} title="Skills the assistant can use" onClick={() => { setSkillsOpen((o) => !o); loadSkills(); }}>
                 <Icon name="puzzle" />
@@ -921,6 +979,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                   ) : (
                     <p className="small muted skills-pop-note">No skills yet. Add some from the Skills panel in the left rail.</p>
                   )}
+                </div>
+              )}
+            </span>
                 </div>
               )}
             </span>

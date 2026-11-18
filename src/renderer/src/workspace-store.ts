@@ -2,7 +2,8 @@
 // All disk and Git access goes through window.orbyte; this store only holds what main returned.
 import { create } from 'zustand';
 import type { OrbyteApi } from '../../shared/ipc/api';
-import type { DirEntry, FileContent, GitDiff, GitStatus, WorkspaceInfo } from '../../shared/schemas/workspace';
+import type { GithubPublishCheck } from '../../shared/schemas/github';
+import type { DirEntry, FileContent, GitBranch, GitDiff, GitInfo, GitStatus, WorkspaceInfo } from '../../shared/schemas/workspace';
 
 export interface OpenFile extends FileContent {
   /** Text currently in the editor; differs from `content` while unsaved. */
@@ -25,6 +26,13 @@ interface WorkspaceState {
   /** Opens a file and, when a line is given, puts the caret there. */
   openAt(path: string, line?: number): Promise<void>;
   git: GitStatus | null;
+  /** Branch, upstream, ahead/behind and remotes (G1). Refreshed with git status; no polling. */
+  gitInfo: GitInfo | null;
+  branches: GitBranch[];
+  /** Name of the running sync-type operation, or null. */
+  gitBusy: 'sync' | 'fetch' | 'pull' | 'push' | 'branch' | null;
+  /** Last result line from a sync-type operation (success summary or error text). */
+  gitNote: string;
   diff: GitDiff | null;
   busy: boolean;
   error: string | null;
@@ -57,6 +65,23 @@ interface WorkspaceState {
   unstage(paths: string[]): Promise<void>;
   /** Commits what is staged. Resolves to null on success or the error text. */
   commit(message: string): Promise<string | null>;
+  /** Switch to / create a branch. Resolve to null or the error text. */
+  checkoutBranch(name: string): Promise<string | null>;
+  createBranch(name: string): Promise<string | null>;
+  loadBranches(): Promise<void>;
+  /** Fetch, then fast-forward pull when behind, then push when ahead. Stops on divergence. */
+  sync(): Promise<void>;
+  fetchRemote(): Promise<void>;
+  /** Push the current branch (sets the upstream on first push). */
+  pushBranch(): Promise<void>;
+  /** G3: preflight data for the publish dialog (null on error, with gitNote set). */
+  publishCheck(): Promise<GithubPublishCheck | null>;
+  /** G3: create the repo on GitHub and push. Resolves to an error message, or null on success or cancel. */
+  publishToGithub(a: { name: string; private: boolean; description?: string }): Promise<string | null>;
+  /** Asks main to confirm natively, then discards. Resolves to the number discarded (0 if cancelled). */
+  discard(paths: string[]): Promise<number>;
+  amend(message?: string): Promise<string | null>;
+  undoCommit(): Promise<string | null>;
   closeDiff(): void;
 }
 
@@ -96,6 +121,10 @@ export function createWorkspaceStore(api: OrbyteApi) {
       cursor: null,
       reveal: null,
       git: null,
+      gitInfo: null,
+      branches: [],
+      gitBusy: null,
+      gitNote: '',
       diff: null,
       busy: false,
       error: null,
@@ -304,8 +333,108 @@ export function createWorkspaceStore(api: OrbyteApi) {
       },
 
       async refreshGit() {
-        const r = await api.git.status();
-        set({ git: r.ok ? r.data : null });
+        const [r, i] = await Promise.all([api.git.status(), api.git.info()]);
+        set({ git: r.ok ? r.data : null, gitInfo: i.ok ? i.data : null });
+      },
+
+      async loadBranches() {
+        const r = await api.git.branches();
+        set({ branches: r.ok ? r.data.branches : [] });
+      },
+
+      async checkoutBranch(name) {
+        set({ gitBusy: 'branch' });
+        const r = await api.git.checkout({ name });
+        set({ gitBusy: null });
+        await get().refreshGit();
+        await get().syncFromDisk();
+        return r.ok ? null : msg(r, 'Could not switch branch.');
+      },
+
+      async createBranch(name) {
+        set({ gitBusy: 'branch' });
+        const r = await api.git.createBranch({ name });
+        set({ gitBusy: null });
+        await get().refreshGit();
+        return r.ok ? null : msg(r, 'Could not create the branch.');
+      },
+
+      async fetchRemote() {
+        set({ gitBusy: 'fetch', gitNote: '' });
+        const r = await api.git.fetch();
+        set({ gitBusy: null, gitNote: r.ok ? 'Fetched.' : msg(r, 'Fetch failed.') });
+        await get().refreshGit();
+      },
+
+      async publishCheck() {
+        const r = await api.github.publishCheck();
+        if (!r.ok) {
+          set({ gitNote: msg(r, 'Could not check this folder for publishing.') });
+          return null;
+        }
+        return r.data;
+      },
+
+      async publishToGithub(a) {
+        set({ gitBusy: 'push', gitNote: '' });
+        const r = await api.github.publish(a);
+        set({ gitBusy: null, gitNote: r.ok ? (r.data.cancelled ? 'Publish cancelled.' : `Published: ${r.data.url}`) : msg(r, 'Publish failed.') });
+        await get().refreshGit();
+        return r.ok ? null : msg(r, 'Publish failed.');
+      },
+
+      async pushBranch() {
+        set({ gitBusy: 'push', gitNote: '' });
+        const r = await api.git.push();
+        set({ gitBusy: null, gitNote: r.ok ? 'Pushed.' : msg(r, 'Push failed.') });
+        await get().refreshGit();
+      },
+
+      async sync() {
+        set({ gitBusy: 'sync', gitNote: '' });
+        const fail = async (r: { ok: false } & Parameters<typeof msg>[0], fallback: string) => {
+          set({ gitBusy: null, gitNote: msg(r, fallback) });
+          await get().refreshGit();
+        };
+        const f = await api.git.fetch();
+        if (!f.ok) return fail(f, 'Fetch failed.');
+        await get().refreshGit();
+        const info = get().gitInfo;
+        if (info && info.behind > 0) {
+          const p = await api.git.pull();
+          if (!p.ok) return fail(p, 'Pull failed. The branch has diverged; merge or rebase outside Orbyte for now.');
+          await get().syncFromDisk();
+        }
+        const after = get().gitInfo;
+        if (after && (after.ahead > 0 || !after.upstream)) {
+          const p = await api.git.push();
+          if (!p.ok) return fail(p, 'Push failed.');
+        }
+        set({ gitBusy: null, gitNote: 'Up to date.' });
+        await get().refreshGit();
+      },
+
+      async discard(paths) {
+        const r = await api.git.discard({ paths });
+        await get().refreshGit();
+        await get().syncFromDisk();
+        if (!r.ok) {
+          set({ error: msg(r, 'Discard failed.') });
+          return 0;
+        }
+        return r.data.discarded;
+      },
+
+      async amend(message) {
+        const r = await api.git.amend(message ? { message } : {});
+        await get().refreshGit();
+        return r.ok ? null : msg(r, 'Amend failed.');
+      },
+
+      async undoCommit() {
+        const r = await api.git.undoCommit();
+        await get().refreshGit();
+        return r.ok ? null : msg(r, 'Nothing to undo.');
       },
 
       async stage(paths) {

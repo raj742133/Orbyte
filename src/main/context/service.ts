@@ -187,6 +187,22 @@ const OBSERVED_CLOSE = '<!-- /orbyte:observed -->';
 const OBSERVED_LINE_MAX = 200;
 const OBSERVED_KEEP = 6;
 
+/** A model draft replaces STATE.md whole, so keep Orbyte's own block: drop any block the draft carries (it could be forged or stale) and re-append the one on disk. */
+export function carryObserved(draft: string, current: string): string {
+  const cut = (x: string): string => {
+    const a = x.indexOf(OBSERVED_OPEN);
+    const b = a >= 0 ? x.indexOf(OBSERVED_CLOSE, a) : -1;
+    if (!(a >= 0 && b > a)) return x;
+    return `${x.slice(0, a)}${x.slice(b + OBSERVED_CLOSE.length)}`.replace(/\s+$/, '') + NL;
+  };
+  const NL = String.fromCharCode(10);
+  const a = current.indexOf(OBSERVED_OPEN);
+  const b = a >= 0 ? current.indexOf(OBSERVED_CLOSE, a) : -1;
+  const base = cut(draft);
+  if (!(a >= 0 && b > a)) return base;
+  return base.replace(/\s+$/, '') + NL + NL + current.slice(a, b + OBSERVED_CLOSE.length) + NL;
+}
+
 /** Puts new observed lines at the top of the Orbyte-owned block in STATE.md (newest first, bounded). Text outside the block is never touched. */
 export function withObserved(state: string, lines: string[]): string {
   const a = state.indexOf(OBSERVED_OPEN);
@@ -673,7 +689,7 @@ export function createContextService(deps: Omit<ContextDeps, 'db'> & { db: Datab
         const draft = extractDraft(reply);
         if (!draft) throw new AppError('VALIDATION', 'The reply had no fenced markdown block to use as a draft');
         const state = await readDisk(ws, rel('STATE.md'));
-        return proposeLocked(ws, manifest.projectId, { file: 'STATE.md', content: draft, baseSha: state?.sha ?? null, source: 'model' });
+        return proposeLocked(ws, manifest.projectId, { file: 'STATE.md', content: carryObserved(draft, lf(state?.content ?? '')), baseSha: state?.sha ?? null, source: 'model' });
       });
     },
 

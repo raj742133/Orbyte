@@ -18,6 +18,7 @@ import { createApprovalBroker } from '../../src/main/agent/runtime';
 import { createWorkspaceSession, workspaceHandlers } from '../../src/main/workspace-session';
 import { CONTEXT_KEYS } from '../../src/main/context/handlers';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
+const GH = () => ({ configured: false, phase: 'idle' as const, login: null, userCode: null, verificationUri: null, error: null });
 
 const ORIGIN = 'app://orbyte/index.html';
 const PLAINTEXT = 'sk-test-PLAINTEXT-must-never-hit-disk-0123456789';
@@ -63,6 +64,11 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'secrets:list': () => secrets.list(),
     'secrets:store': (r) => secrets.store(r),
     'secrets:delete': ({ id }) => secrets.remove(id),
+    'github:status': GH,
+    'github:signIn': GH,
+    'github:cancelSignIn': GH,
+    'github:signOut': GH,
+    'github:clone': () => ({ ok: true as const, cancelled: true, path: null }),
     ...providerHandlers(createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id))),
     ...agentHandlers(createRecorder(store.db, { redactor }), createApprovalBroker()),
     'tasks:run': () => {
@@ -112,12 +118,12 @@ describe('settings persistence', () => {
   it('defaults, round-trips, and survives a restart', async () => {
     const a = boot();
     expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
-    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal' } });
+    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true } });
     a.store.db!.close();
     stores.length = 0;
 
     const b = boot(a.dir);
-    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal' } });
+    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true } });
   });
 
   it('rejects invalid values and leaves stored settings unchanged', async () => {
@@ -126,7 +132,7 @@ describe('settings persistence', () => {
     for (const bad of [{ theme: 'neon' }, { accent: 'chartreuse' }, { theme: 'dark', fontSize: 99 }, 'dark', null, []]) {
       expect(await a.call('settings:update', bad)).toMatchObject({ ok: false, code: 'VALIDATION' });
     }
-    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue' } });
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true } });
   });
 
   it('falls back to defaults when a stored row is tampered with', async () => {

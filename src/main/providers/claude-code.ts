@@ -28,7 +28,7 @@ export interface ClaudeCodeDeps {
   mcpConfig?: () => Promise<string | null>;
   now?: () => number;
   onRun?: (r: RunReport) => void;
-  onStep?: (s: { taskId: string | undefined; text: string }) => void;
+  onStep?: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void;
 }
 
 const MAX_PROMPT_CHARS = 60_000;
@@ -82,6 +82,14 @@ export function toolText(block: Record<string, unknown>): string {
   return typeof arg === 'string' ? `${name}: ${arg}` : name;
 }
 
+/** The code a tool call writes or the command it runs, for the live preview. Capped; the caller scrubs it. */
+export function toolCode(block: Record<string, unknown>): string | undefined {
+  const input = block['input'] && typeof block['input'] === 'object' ? (block['input'] as Record<string, unknown>) : {};
+  const v = ['content', 'new_string', 'command'].map((k) => input[k]).find((x) => typeof x === 'string' && x.trim());
+  return typeof v === 'string' ? (v.length > 2000 ? `${v.slice(0, 2000)}
+…` : v) : undefined;
+}
+
 export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
   const { target } = deps;
   const now = deps.now ?? Date.now;
@@ -115,6 +123,7 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         '--output-format',
         'stream-json',
         '--verbose',
+        '--include-partial-messages',
         '--permission-mode',
         act ? 'default' : 'plan',
         '--allowedTools',
@@ -130,6 +139,8 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       let response: string | null = null;
       let failure: string | null = null;
       let events = 0;
+      let draft = '';
+      let lastDraft = 0;
       const usage: UsageEvent = { cli: 'claude', at: now() };
       let gotUsage = false;
       const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
@@ -161,6 +172,19 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
           if (seven) usage.sevenDay = seven;
           gotUsage ||= !!(five || seven);
         }
+        if (o['type'] === 'stream_event') {
+          // Live draft: the reply (which carries any file content) as it is typed. Throttled; never stored.
+          const d = (o['event'] as { type?: string; delta?: { type?: string; text?: string } } | undefined);
+          if (d?.type === 'content_block_delta' && d.delta?.type === 'text_delta' && typeof d.delta.text === 'string') {
+            draft = (draft + d.delta.text).slice(-4000);
+            const t = Date.now();
+            if (t - lastDraft > 250) {
+              lastDraft = t;
+              deps.onStep?.({ taskId, text: 'Writing…', code: draft.slice(-2000).replace(/sk-ant-[A-Za-z0-9_-]+/g, '[redacted]'), partial: true });
+            }
+          }
+          return;
+        }
         if (o['type'] === 'assistant') {
           // The last call's prompt size is the best estimate of how full the context is.
           const u = (o['message'] as { usage?: Record<string, unknown> } | undefined)?.usage;
@@ -175,7 +199,8 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
           if (Array.isArray(content)) {
             for (const b of content) {
               if (b && typeof b === 'object' && (b as Record<string, unknown>)['type'] === 'tool_use') {
-                deps.onStep?.({ taskId, text: scrub(toolText(b as Record<string, unknown>)) });
+                const code = toolCode(b as Record<string, unknown>);
+                deps.onStep?.({ taskId, text: scrub(toolText(b as Record<string, unknown>)), ...(code ? { code: code.replace(/sk-ant-[A-Za-z0-9_-]+/g, '[redacted]') } : {}) });
               }
             }
           }

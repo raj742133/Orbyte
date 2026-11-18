@@ -47,11 +47,13 @@ export function WorkspaceTitle({ useWs }: { useWs: WorkspaceStore }) {
 
 export function BranchChip({ useWs }: { useWs: WorkspaceStore }) {
   const git = useWs((s) => s.git);
+  const info = useWs((s) => s.gitInfo);
   if (!git?.isRepo || !git.branch) return null;
   return (
     <span className="branch-chip" title={`Git branch ${git.branch}`}>
       <Icon name="gitBranch" />
       {git.branch}
+      {info && (info.ahead > 0 || info.behind > 0) && <span className="branch-sync" title="Commits to push / to pull">{` ↓${info.behind} ↑${info.ahead}`}</span>}
     </span>
   );
 }

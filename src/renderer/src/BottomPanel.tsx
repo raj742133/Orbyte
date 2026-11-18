@@ -15,7 +15,7 @@ function OutputLog({ api }: { api: OrbyteBridge }) {
   useEffect(
     () =>
       api.events.on('tasks:progress', (e) =>
-        setLines((l) => [...l, `${new Date(e.at).toLocaleTimeString()}  ${e.text}`].slice(-MAX_LINES)),
+        e.partial ? undefined : setLines((l) => [...l, `${new Date(e.at).toLocaleTimeString()}  ${e.text}`].slice(-MAX_LINES)),
       ),
     [api],
   );

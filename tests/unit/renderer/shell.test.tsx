@@ -33,6 +33,8 @@ function fakeApi(initial: Settings = DEFAULT_SETTINGS, failUpdate = false): Orby
 let prefersDark = true;
 beforeEach(() => {
   prefersDark = true;
+  const gh = () => Promise.resolve({ ok: true as const, data: { configured: false, phase: 'signedOut', login: null, userCode: null, error: null } });
+  (window as unknown as { orbyte: unknown }).orbyte = { github: { status: gh, signIn: gh, cancelSignIn: gh, signOut: gh } };
   window.matchMedia = vi.fn().mockImplementation(() => ({
     get matches() {
       return prefersDark;
@@ -59,7 +61,7 @@ describe('resolveTheme / applyAppearance', () => {
 
   it('writes data-theme and data-accent on the root', () => {
     const root = document.createElement('html');
-    applyAppearance({ theme: 'light', accent: 'teal' }, root);
+    applyAppearance({ theme: 'light', accent: 'teal', autoDraft: true }, root);
     expect(root.dataset['theme']).toBe('light');
     expect(root.dataset['accent']).toBe('teal');
   });

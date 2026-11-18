@@ -7,9 +7,9 @@ export const ACCENTS = ['blue', 'red', 'green', 'purple', 'amber', 'pink', 'teal
 export const Theme = z.enum(THEMES);
 export const Accent = z.enum(ACCENTS);
 
-export const Settings = z.object({ theme: Theme, accent: Accent }).strict();
+export const Settings = z.object({ theme: Theme, accent: Accent, autoDraft: z.boolean() }).strict();
 export const SettingsPatch = Settings.partial().strict();
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue' };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true };
 
 export const SecretRef = z
   .object({
