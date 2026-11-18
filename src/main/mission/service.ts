@@ -53,13 +53,15 @@ export function createMissionService(deps: MissionServiceDeps) {
   const results = new Map<string, MissionResult>();
   const live = new Map<string, Promise<void>>();
   let current: ReturnType<typeof createMissionRunner> | null = null;
+  /** Running step -> its agent task id, so the panel can say which step an approval belongs to. Never persisted. */
+  const liveTasks = new Map<string, string>();
   const view = (id: string, r: MissionResult): MissionStatus => ({
     missionId: id,
     running: live.has(id),
     nodes: Object.fromEntries(
       Object.entries(r.nodes).map(([k, n]) => [
         k,
-        { state: n.state, attempts: n.attempts, ...(n.error ? { error: n.error } : {}), changed: n.changed, ...(n.tree ? { branch: n.tree.branch } : {}), ...(n.merged ? { merged: true } : {}) },
+        { state: n.state, attempts: n.attempts, ...(n.error ? { error: n.error } : {}), changed: n.changed, ...(n.tree ? { branch: n.tree.branch } : {}), ...(n.merged ? { merged: true } : {}), ...(liveTasks.has(`${id}/${k}`) ? { taskId: liveTasks.get(`${id}/${k}`) } : {}) },
       ]),
     ),
   });
@@ -193,7 +195,7 @@ export function createMissionService(deps: MissionServiceDeps) {
           results.set(missionId, r);
           void persist(r);
         },
-        runWorker: async ({ prompt, tree, signal }) => {
+        runWorker: async ({ nodeId, prompt, tree, signal }) => {
           const tr = deps.runnerFor(await deps.openWorktree(tree.path));
           let taskId: string | undefined;
           const onAbort = () => {
@@ -202,11 +204,13 @@ export function createMissionService(deps: MissionServiceDeps) {
           signal.addEventListener('abort', onAbort, { once: true });
           try {
             taskId = (await tr.start({ providerId, prompt })).id;
+            liveTasks.set(`${missionId}/${nodeId}`, taskId);
             if (signal.aborted) onAbort();
             await tr.settled(taskId);
             const s = deps.taskStatus(taskId);
             return s === 'completed' ? { ok: true } : { ok: false, error: `Agent run ${s}` };
           } finally {
+            liveTasks.delete(`${missionId}/${nodeId}`);
             signal.removeEventListener('abort', onAbort);
           }
         },

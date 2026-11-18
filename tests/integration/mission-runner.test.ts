@@ -142,7 +142,9 @@ describe('Phase 9 worktrees and mission runner', () => {
         runWorker: async () => {
           now++;
           peak = Math.max(peak, now);
-          await new Promise((r) => setTimeout(r, 150));
+          // hold until a sibling overlaps (cap 2) or 2.5s pass; with cap 1 just a short pause. A fixed 150ms was timing-sensitive under load.
+          const until = Date.now() + (cap === 2 ? 2500 : 150);
+          while (Date.now() < until && !(cap === 2 && peak >= 2)) await new Promise((r) => setTimeout(r, 20));
           now--;
           return { ok: true };
         },

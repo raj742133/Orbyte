@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './project-api';
 import { Icon } from './icons';
 import type { MissionStatus } from '../../shared/schemas/mission';
+import type { PatchArtifact } from '../../shared/schemas/agent';
 
 const SAMPLE = JSON.stringify({ title: 'Example mission', nodes: [{ id: 'docs', title: 'Update the docs', prompt: 'Improve README.md wording.', ownedPaths: ['README.md'] }] }, null, 2);
 
@@ -18,11 +19,24 @@ export function MissionPanel() {
   const [note, setNote] = useState<string | null>(null);
   const [diff, setDiff] = useState<{ key: string; patch: string; truncated: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ taskId: string; patch: PatchArtifact }[]>([]);
 
   const refresh = useCallback(async () => {
     const r = await api.missions.list();
     if (r.ok) setMissions(r.data);
+    const p = await api.approvals.pending();
+    if (p.ok) setPending(p.data);
   }, [api]);
+
+  const owner = (taskId: string) => {
+    for (const m of missions) for (const [id, n] of Object.entries(m.nodes)) if (n.taskId === taskId) return `${m.missionId} / ${id}`;
+    return null;
+  };
+  const decide = async (item: { taskId: string; patch: PatchArtifact }, decision: 'approve' | 'reject') => {
+    const r = await api.approvals.decide({ taskId: item.taskId, patchId: item.patch.id, decision });
+    if (!r.ok) setNote(r.message);
+    void refresh();
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -87,10 +101,26 @@ export function MissionPanel() {
             <Button variant="ghost" label={busy ? 'Starting…' : 'Start mission'} onClick={() => void start()} isDisabled={busy} />
           </div>
           {note ? <p className="small" role="status" data-testid="mission-note">{note}</p> : null}
+          {pending.length > 0 ? (
+            <div className="mission-card" data-testid="mission-approvals">
+              <p className="small"><strong>Waiting for your approval</strong> (writes this file only; runs nothing)</p>
+              {pending.map((it) => (
+                <div key={it.patch.id} className="proof-item">
+                  <span className="small"><strong>{it.patch.path}</strong>{owner(it.taskId) ? ` · ${owner(it.taskId)}` : ''}</span>
+                  <pre className="proof-evidence">{it.patch.diff}</pre>
+                  <span className="mission-actions">
+                    <Button variant="ghost" label="Approve and write" onClick={() => void decide(it, 'approve')} />
+                    <Button variant="ghost" label="Reject" onClick={() => void decide(it, 'reject')} />
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {missions.map((m) => (
             <div key={m.missionId} className="mission-card">
               <p className="small">
                 <strong>{m.missionId}</strong> {m.running ? '· running' : ''}
+                {m.running ? <span className="muted"> Workers ask before writing files; approve below. </span> : null}
                 {m.running ? <Button variant="ghost" label="Cancel" onClick={() => void api.missions.cancel({ missionId: m.missionId }).then(refresh)} /> : null}
                 {!m.running && Object.values(m.nodes).some((n) => n.branch) ? (
                   <Button variant="ghost" label="Delete worktrees" onClick={() => void api.missions.discard({ missionId: m.missionId }).then(refresh)} />
@@ -103,7 +133,7 @@ export function MissionPanel() {
                       <strong>{id}</strong> {n.state}
                       {n.merged ? ' · merged' : ''}
                       {n.error ? ` · ${n.error}` : ''}
-                      {n.changed.length ? ` · ${n.changed.length} file(s)` : ''}
+                      {n.changed.length ? ` · ${n.changed.length} file(s)` : n.state === 'done' ? ' · no changes (nothing to merge)' : ''}
                     </span>
                     {n.state === 'done' && n.branch && !m.running ? (
                       <span className="mission-actions">

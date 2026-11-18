@@ -54,7 +54,7 @@ export const MissionStatus = z
     running: z.boolean(),
     nodes: z.record(
       z.string(),
-      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional() }).strict(),
+      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional(), taskId: z.string().optional() }).strict(),
     ),
   })
   .strict();

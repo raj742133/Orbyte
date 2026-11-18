@@ -7,5 +7,6 @@ export default defineConfig({
     include: ['tests/{unit,integration,security}/**/*.test.{ts,tsx}'],
     environment: 'node',
     passWithNoTests: true,
+    testTimeout: 30_000, // spawn-heavy tests (proof, terminal) starve under 50+ parallel workers on small machines
   },
 });
