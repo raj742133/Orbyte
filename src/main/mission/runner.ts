@@ -19,6 +19,8 @@ export interface NodeResult {
   error?: string;
   changed: string[];
   tree?: WorkerTree;
+  /** Set once the user merged this node's branch into the primary checkout (uncommitted there). */
+  merged?: boolean;
 }
 export interface MissionResult {
   missionId: string;

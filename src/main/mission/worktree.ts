@@ -35,7 +35,18 @@ export interface WorktreeManager {
   remove(t: WorkerTree): Promise<void>;
   /** Worktrees of this manager still on disk (after a crash). */
   leftovers(): Promise<WorkerTree[]>;
+  /** Unified diff of everything the worker changed against its base (capped). Stages files in the WORKTREE only. */
+  diff(t: WorkerTree): Promise<{ patch: string; truncated: boolean }>;
+  /** Commits the worker's changes on its own branch. Returns false when there was nothing to commit. */
+  commitAll(t: WorkerTree, message: string): Promise<boolean>;
+  /**
+   * Merges the worker branch into the primary checkout WITHOUT committing, so the user reviews and commits it.
+   * Refuses when the primary has local changes to the same files. On conflict the merge is aborted and nothing changes.
+   */
+  mergeIntoPrimary(t: WorkerTree, changed: readonly string[]): Promise<{ merged: true } | { merged: false; reason: 'dirty' | 'conflict'; files: string[] }>;
 }
+
+const DIFF_CAP = 400_000;
 
 export function createWorktreeManager(deps: { repoRoot: string; baseDir: string; gitPath?: string | null }): WorktreeManager {
   const gitPath = deps.gitPath === undefined ? which('git') : deps.gitPath;
@@ -106,6 +117,36 @@ export function createWorktreeManager(deps: { repoRoot: string; baseDir: string;
       await git(deps.repoRoot, ['worktree', 'remove', '--force', t.path]);
       await git(deps.repoRoot, ['worktree', 'prune']);
       await git(deps.repoRoot, ['branch', '-D', t.branch]);
+    },
+
+    async diff(t) {
+      if (!underBase(t.path)) throw new AppError('PATH_REJECTED', 'Not a mission worktree');
+      await must(t.path, ['add', '-A'], 'stage');
+      const out = await must(t.path, ['diff', '--cached', '--no-ext-diff', '--no-textconv', t.baseSha], 'diff');
+      return out.length > DIFF_CAP ? { patch: out.slice(0, DIFF_CAP), truncated: true } : { patch: out, truncated: false };
+    },
+
+    async commitAll(t, message) {
+      if (!underBase(t.path)) throw new AppError('PATH_REJECTED', 'Not a mission worktree');
+      await must(t.path, ['add', '-A'], 'stage');
+      const dirty = (await must(t.path, ['status', '--porcelain=v1'], 'status')).trim();
+      if (!dirty) return false;
+      await must(t.path, ['-c', 'user.name=Orbyte mission', '-c', 'user.email=mission@orbyte.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', message], 'commit');
+      return true;
+    },
+
+    async mergeIntoPrimary(t, changed) {
+      if (!underBase(t.path)) throw new AppError('PATH_REJECTED', 'Not a mission worktree');
+      const pf = await this.preflight();
+      const touched = new Set(changed);
+      const dirty = pf.primaryDirty.filter((f) => touched.has(f));
+      if (dirty.length) return { merged: false, reason: 'dirty', files: dirty };
+      const r = await git(deps.repoRoot, ['merge', '--no-ff', '--no-commit', '--no-verify', t.branch]);
+      if (r.code === 0) return { merged: true };
+      const u = await git(deps.repoRoot, ['diff', '--name-only', '--diff-filter=U']);
+      const files = u.stdout.split(String.fromCharCode(10)).map((x) => x.trim()).filter(Boolean);
+      await git(deps.repoRoot, ['merge', '--abort']);
+      return { merged: false, reason: 'conflict', files };
     },
 
     async leftovers() {

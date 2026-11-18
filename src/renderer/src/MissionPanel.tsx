@@ -1,0 +1,129 @@
+// Mission Control (Phase 9 pilot): one agent at a time, each step in its own git worktree. The user writes a plan,
+// checks it, starts it, then reviews each finished step's diff and chooses to merge it (uncommitted) or discard it.
+// All privileged work and every confirmation happen in the main process; this panel only shows state.
+import { Button } from '@astryxdesign/core/Button';
+import { useCallback, useEffect, useState } from 'react';
+import { useApi } from './project-api';
+import { Icon } from './icons';
+import type { MissionStatus } from '../../shared/schemas/mission';
+
+const SAMPLE = JSON.stringify({ title: 'Example mission', nodes: [{ id: 'docs', title: 'Update the docs', prompt: 'Improve README.md wording.', ownedPaths: ['README.md'] }] }, null, 2);
+
+export function MissionPanel() {
+  const api = useApi();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(SAMPLE);
+  const [providerId, setProviderId] = useState<string | null>(null);
+  const [missions, setMissions] = useState<MissionStatus[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  const [diff, setDiff] = useState<{ key: string; patch: string; truncated: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    const r = await api.missions.list();
+    if (r.ok) setMissions(r.data);
+  }, [api]);
+
+  useEffect(() => {
+    if (!open) return;
+    void refresh();
+    void api.providers.list().then((r) => {
+      if (r.ok) setProviderId(r.data.find((p) => (p.kind === 'agent-cli' || p.kind === 'claude-code') && p.enabled)?.id ?? null);
+    });
+    const t = setInterval(() => void refresh(), 2000);
+    return () => clearInterval(t);
+  }, [open, api, refresh]);
+
+  const parse = (): unknown | null => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      setNote('The plan is not valid JSON.');
+      return null;
+    }
+  };
+  const check = async () => {
+    const plan = parse();
+    if (!plan) return;
+    const r = await api.missions.check({ plan: plan as never });
+    setNote(!r.ok ? r.message : r.data.ok ? `Plan is valid. Order: ${r.data.order.join(' → ')}` : r.data.errors.join(' '));
+  };
+  const start = async () => {
+    const plan = parse();
+    if (!plan || !providerId) return setNote(providerId ? null : 'Connect an agent in the Assistant first.');
+    setBusy(true);
+    const r = await api.missions.start({ providerId, plan: plan as never });
+    setBusy(false);
+    setNote(r.ok ? `Started ${r.data.missionId}` : r.message);
+    void refresh();
+  };
+  const review = async (missionId: string, nodeId: string) => {
+    const r = await api.missions.review({ missionId, nodeId });
+    if (r.ok) setDiff({ key: `${missionId}/${nodeId}`, patch: r.data.patch, truncated: r.data.truncated });
+    else setNote(r.message);
+  };
+  const merge = async (missionId: string, nodeId: string) => {
+    const r = await api.missions.apply({ missionId, nodeId });
+    if (!r.ok) setNote(r.message);
+    else if (r.data.merged) setNote(`Merged ${nodeId} into your working tree, uncommitted. Run checks in Proof Mode: it reports the result as dirty (uncommitted merge) on the current revision.`);
+    else setNote(r.data.reason === 'declined' ? 'Not merged.' : `Not merged (${r.data.reason}): ${r.data.files.join(', ') || 'no files'}. Your files are unchanged.`);
+    void refresh();
+  };
+
+  return (
+    <section className="proof-panel" aria-label="Mission Control">
+      <div className="proof-head">
+        <button type="button" className="fold-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} />
+          <strong>Missions</strong>
+        </button>
+      </div>
+      {open ? (
+        <>
+          <p className="small muted">One agent at a time, each in its own git worktree outside your project. A worktree isolates changes for review; it is not a sandbox. Nothing is merged without your yes.</p>
+          <textarea className="mission-plan" aria-label="Mission plan (JSON)" value={text} spellCheck={false} rows={8} onChange={(e) => setText(e.target.value)} />
+          <div className="mission-actions">
+            <Button variant="ghost" label="Check plan" onClick={() => void check()} />
+            <Button variant="ghost" label={busy ? 'Starting…' : 'Start mission'} onClick={() => void start()} isDisabled={busy} />
+          </div>
+          {note ? <p className="small" role="status" data-testid="mission-note">{note}</p> : null}
+          {missions.map((m) => (
+            <div key={m.missionId} className="mission-card">
+              <p className="small">
+                <strong>{m.missionId}</strong> {m.running ? '· running' : ''}
+                {m.running ? <Button variant="ghost" label="Cancel" onClick={() => void api.missions.cancel({ missionId: m.missionId }).then(refresh)} /> : null}
+                {!m.running && Object.values(m.nodes).some((n) => n.branch) ? (
+                  <Button variant="ghost" label="Delete worktrees" onClick={() => void api.missions.discard({ missionId: m.missionId }).then(refresh)} />
+                ) : null}
+              </p>
+              <ul className="proof-list">
+                {Object.entries(m.nodes).map(([id, n]) => (
+                  <li key={id} className="proof-item">
+                    <span className="small">
+                      <strong>{id}</strong> {n.state}
+                      {n.merged ? ' · merged' : ''}
+                      {n.error ? ` · ${n.error}` : ''}
+                      {n.changed.length ? ` · ${n.changed.length} file(s)` : ''}
+                    </span>
+                    {n.state === 'done' && n.branch && !m.running ? (
+                      <span className="mission-actions">
+                        <Button variant="ghost" label="Review diff" onClick={() => void review(m.missionId, id)} />
+                        {!n.merged ? <Button variant="ghost" label="Merge" onClick={() => void merge(m.missionId, id)} /> : null}
+                      </span>
+                    ) : null}
+                    {diff?.key === `${m.missionId}/${id}` ? (
+                      <pre className="proof-evidence">
+                        {diff.patch}
+                        {diff.truncated ? '\n… diff truncated' : ''}
+                      </pre>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </>
+      ) : null}
+    </section>
+  );
+}

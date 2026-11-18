@@ -2112,3 +2112,7 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .dl-progress progress { flex: 1 1 140px; height: 6px; accent-color: var(--accent, currentColor); }
 .ctx-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .ctx-editor { width: 100%; resize: vertical; font-family: var(--font-mono, monospace); font-size: var(--text-xs); background: var(--hover-bg); color: inherit; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 6px; }
+
+.mission-plan { width: 100%; font-family: var(--font-mono, monospace); font-size: 12px; background: transparent; color: inherit; border: 1px solid var(--border, rgba(255,255,255,.15)); border-radius: 8px; padding: 8px; resize: vertical; }
+.mission-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.mission-card { margin-top: 8px; }

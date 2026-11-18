@@ -5,6 +5,7 @@ import type { WorkspaceStore } from './workspace-store';
 import { LivePreviewPanel } from './LivePreviewPanel';
 import { LiveChromeView } from './LiveChromeView';
 import { ProofPanel } from './ProofPanel';
+import { MissionPanel } from './MissionPanel';
 
 const PREVIEWABLE = /\.(html?|svg)$/i;
 
@@ -18,6 +19,7 @@ export function PreviewPane({ useWs }: { useWs: WorkspaceStore }) {
       <LivePreviewPanel />
       <LiveChromeView />
       <ProofPanel />
+      <MissionPanel />
       {ok ? (
         <>
           <p className="small muted preview-note">Static preview of {file.path}. Scripts and network are disabled.</p>

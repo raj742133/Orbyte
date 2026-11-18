@@ -54,8 +54,17 @@ export const MissionStatus = z
     running: z.boolean(),
     nodes: z.record(
       z.string(),
-      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional() }).strict(),
+      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional() }).strict(),
     ),
   })
   .strict();
 export type MissionStatus = z.infer<typeof MissionStatus>;
+
+export const MissionNodeRef = z.object({ missionId: MissionId, nodeId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/) }).strict();
+export const MissionList = z.array(MissionStatus);
+export const MissionReview = z.object({ patch: z.string(), truncated: z.boolean(), changed: z.array(z.string()) }).strict();
+export const MissionApplyResult = z.union([
+  z.object({ merged: z.literal(true) }).strict(),
+  z.object({ merged: z.literal(false), reason: z.enum(['dirty', 'conflict', 'declined']), files: z.array(z.string()) }).strict(),
+]);
+export const MissionDiscardResult = z.object({ removed: z.number().int() }).strict();

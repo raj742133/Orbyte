@@ -53,6 +53,7 @@ function make(root: string, baseDir: string, over: Partial<MissionServiceDeps> &
     openWorktree: async (path) => ({ root: path }) as never,
     taskStatus: (id) => (cancelled.includes(id) ? 'cancelled' : (over.status ?? 'completed')),
     confirm: async () => true,
+    confirmAction: async () => true,
     ...over,
   };
   return { svc: createMissionService(deps), started, cancelled };
