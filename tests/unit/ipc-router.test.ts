@@ -102,6 +102,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'chrome:nav': () => ({ running: false, tabs: [], active: null, message: null }),
     'chrome:input': () => ({}),
     'chrome:stop': () => ({ running: false, tabs: [], active: null, message: null }),
+    'missions:worktrees': () => [], 'missions:worktree-create': () => ({ missionId: 'manual', nodeId: 'x', branch: '', head: '', dirty: 0, ahead: 0, state: 'manual', locked: false, prunable: false }), 'missions:worktree-remove': () => ({ removed: false, branchDeleted: false }),
     'missions:check': () => ({ ok: true, order: [], layers: [] }), 'missions:list': () => [], 'missions:review': () => ({ patch: '', truncated: false, changed: [] }), 'missions:apply': () => ({ merged: true as const }), 'missions:discard': () => ({ removed: 0 }), 'missions:start': () => ({ missionId: 'm1' }), 'missions:status': () => ({ missionId: 'm1', running: false, nodes: {} }), 'missions:cancel': () => ({ cancelled: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),

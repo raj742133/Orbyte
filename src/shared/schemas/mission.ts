@@ -72,3 +72,29 @@ export const MissionApplyResult = z.union([
   z.object({ merged: z.literal(false), reason: z.enum(['dirty', 'conflict', 'declined', 'empty']), files: z.array(z.string()) }).strict(),
 ]);
 export const MissionDiscardResult = z.object({ removed: z.number().int() }).strict();
+
+// Worktree manager (Phase 9). The renderer never sends or receives a filesystem path: a worktree is named by
+// (missionId, nodeId) and main resolves it from git's own list, so a compromised renderer cannot point removal elsewhere.
+export const WorktreeInfo = z
+  .object({
+    missionId: MissionId,
+    nodeId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    branch: z.string().max(200),
+    head: z.string().max(64),
+    /** Files with uncommitted changes inside the worktree. They are lost if the worktree is removed. */
+    dirty: z.number().int(),
+    /** Commits on the worktree branch that are not in the primary checkout's HEAD. */
+    ahead: z.number().int(),
+    /** Mission step state when the step is known, otherwise 'orphan' (not tracked by any mission) or 'manual'. */
+    state: z.string().max(40),
+    locked: z.boolean(),
+    prunable: z.boolean(),
+  })
+  .strict();
+export type WorktreeInfo = z.infer<typeof WorktreeInfo>;
+export const WorktreeList = z.array(WorktreeInfo);
+export const WorktreeCreateRequest = z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'use lowercase letters, digits and dashes') }).strict();
+export const WorktreeRemoveRequest = z
+  .object({ missionId: MissionId, nodeId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/), deleteBranch: z.boolean() })
+  .strict();
+export const WorktreeRemoveResult = z.object({ removed: z.boolean(), branchDeleted: z.boolean() }).strict();

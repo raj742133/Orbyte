@@ -49,3 +49,25 @@ test('Missions panel: opens, validates a plan over IPC, rejects bad JSON, refuse
   await panel.getByRole('button', { name: 'Start mission' }).click();
   await expect(panel.getByTestId('mission-note')).toBeVisible();
 });
+
+test('Worktree manager: create, list and remove a manual worktree', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
+  const panel = page.getByRole('region', { name: 'Mission Control' });
+  await panel.getByRole('button', { name: 'Missions' }).click();
+  const mgr = panel.getByTestId('worktree-manager');
+  await expect(mgr).toContainText('No worktrees');
+  await mgr.getByLabel('New worktree name').fill('Bad Name');
+  await mgr.getByRole('button', { name: 'Create worktree' }).click();
+  await expect(panel.getByTestId('mission-note')).not.toContainText('Created');
+  await mgr.getByLabel('New worktree name').fill('try-one');
+  await mgr.getByRole('button', { name: 'Create worktree' }).click();
+  await expect(mgr.getByTestId('worktree-row')).toContainText('manual/try-one');
+  await expect(mgr.getByTestId('worktree-row')).toContainText('orbyte/manual/try-one');
+  // The E2E build auto-approves the native confirmation dialogs.
+  await mgr.getByRole('button', { name: 'Remove try-one and branch' }).click();
+  await expect(mgr).toContainText('No worktrees');
+  await expect(panel.getByTestId('mission-note')).toContainText('Removed worktree try-one and its branch');
+});

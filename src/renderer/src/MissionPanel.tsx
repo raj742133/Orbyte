@@ -5,7 +5,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './project-api';
 import { Icon } from './icons';
-import type { MissionStatus } from '../../shared/schemas/mission';
+import type { MissionStatus, WorktreeInfo } from '../../shared/schemas/mission';
+import type { TaskRun } from '../../shared/schemas/domain';
 import type { PatchArtifact } from '../../shared/schemas/agent';
 
 const SAMPLE = JSON.stringify({ title: 'Example mission', nodes: [{ id: 'docs', title: 'Update the docs', prompt: 'Improve README.md wording.', ownedPaths: ['README.md'] }] }, null, 2);
@@ -20,12 +21,19 @@ export function MissionPanel() {
   const [diff, setDiff] = useState<{ key: string; patch: string; truncated: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ taskId: string; patch: PatchArtifact }[]>([]);
+  const [trees, setTrees] = useState<WorktreeInfo[]>([]);
+  const [tasks, setTasks] = useState<TaskRun[]>([]);
+  const [treeName, setTreeName] = useState('');
 
   const refresh = useCallback(async () => {
     const r = await api.missions.list();
     if (r.ok) setMissions(r.data);
     const p = await api.approvals.pending();
     if (p.ok) setPending(p.data);
+    const w = await api.missions.worktrees();
+    if (w.ok) setTrees(w.data);
+    const t = await api.tasks.list();
+    if (t.ok) setTasks(t.data.slice(0, 10));
   }, [api]);
 
   const owner = (taskId: string) => {
@@ -69,6 +77,18 @@ export function MissionPanel() {
     const r = await api.missions.start({ providerId, plan: plan as never });
     setBusy(false);
     setNote(r.ok ? `Started ${r.data.missionId}` : r.message);
+    void refresh();
+  };
+  const createTree = async () => {
+    const r = await api.missions['worktree-create']({ name: treeName });
+    setNote(r.ok ? `Created worktree ${r.data.nodeId}.` : r.message);
+    if (r.ok) setTreeName('');
+    void refresh();
+  };
+  // The main process asks for each confirmation (worktree, then branch); declining either keeps that thing.
+  const removeTree = async (t: WorktreeInfo, deleteBranch: boolean) => {
+    const r = await api.missions['worktree-remove']({ missionId: t.missionId, nodeId: t.nodeId, deleteBranch });
+    setNote(!r.ok ? r.message : r.data.removed ? `Removed worktree ${t.nodeId}${r.data.branchDeleted ? ' and its branch' : '; its branch is kept'}.` : 'Not removed.');
     void refresh();
   };
   const review = async (missionId: string, nodeId: string) => {
@@ -116,6 +136,45 @@ export function MissionPanel() {
               ))}
             </div>
           ) : null}
+          <div className="mission-card" data-testid="worktree-manager">
+            <p className="small"><strong>Worktrees</strong> <span className="muted">Folders outside your project, one branch each. Removing one asks first; your project is never touched.</span></p>
+            <div className="mission-actions">
+              <input aria-label="New worktree name" className="mission-plan" style={{ minHeight: 0 }} value={treeName} placeholder="name (a-z, 0-9, -)" onChange={(e) => setTreeName(e.target.value)} />
+              <Button variant="ghost" label="Create worktree" onClick={() => void createTree()} isDisabled={!treeName} />
+            </div>
+            <ul className="proof-list">
+              {trees.map((t) => (
+                <li key={`${t.missionId}/${t.nodeId}`} className="proof-item" data-testid="worktree-row">
+                  <span className="small">
+                    <strong>{t.missionId}/{t.nodeId}</strong> · {t.state} · {t.branch || 'detached'}
+                    {t.dirty ? ` · ${t.dirty} uncommitted` : ''}
+                    {t.ahead ? ` · ${t.ahead} commit(s) ahead` : ''}
+                    {t.locked ? ' · locked' : ''}
+                    {t.prunable ? ' · missing on disk' : ''}
+                  </span>
+                  {t.state === 'running' || t.locked ? null : (
+                    <span className="mission-actions">
+                      <Button variant="ghost" label={`Remove ${t.nodeId}`} onClick={() => void removeTree(t, false)} />
+                      <Button variant="ghost" label={`Remove ${t.nodeId} and branch`} onClick={() => void removeTree(t, true)} />
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {trees.length === 0 ? <p className="small muted">No worktrees.</p> : null}
+          </div>
+          <div className="mission-card" data-testid="agent-tasks">
+            <p className="small"><strong>Agent tasks</strong></p>
+            <ul className="proof-list">
+              {tasks.map((t) => (
+                <li key={t.id} className="proof-item small">
+                  {t.title ?? t.id} · {t.status}
+                  {owner(t.id) ? ` · ${owner(t.id)}` : ''}
+                </li>
+              ))}
+            </ul>
+            {tasks.length === 0 ? <p className="small muted">No tasks yet.</p> : null}
+          </div>
           {missions.map((m) => (
             <div key={m.missionId} className="mission-card">
               <p className="small">

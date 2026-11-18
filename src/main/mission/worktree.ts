@@ -27,7 +27,28 @@ export interface WorkerTree {
   baseSha: string;
 }
 
+/** A worktree under the managed folder, as git reports it plus a few counts. Never includes the primary checkout. */
+export interface ManagedTree {
+  tree: WorkerTree;
+  head: string;
+  dirty: number;
+  ahead: number;
+  locked: boolean;
+  prunable: boolean;
+}
+
+export const MANUAL_MISSION = 'manual';
+
 export interface WorktreeManager {
+  /** Every worktree under the managed folder (not the primary checkout), with dirty and ahead counts. */
+  listAll(): Promise<ManagedTree[]>;
+  /** A worktree for a hand-started agent run, on branch orbyte/manual/<name>, from the primary HEAD. */
+  createManual(name: string): Promise<WorkerTree>;
+  /**
+   * Removes one managed worktree after the caller has the user's yes. Never removes the primary checkout or any folder
+   * git does not list under the managed base. The branch is deleted only when asked, and only if it is orbyte/<mission>/<node>.
+   */
+  removeOne(t: { missionId: string; nodeId: string }, opts: { deleteBranch: boolean }): Promise<{ removed: boolean; branchDeleted: boolean }>;
   preflight(): Promise<Preflight>;
   create(missionId: string, nodeId: string): Promise<WorkerTree>;
   /** Paths changed in the worktree relative to its base (committed, staged, unstaged and untracked). */
@@ -155,6 +176,57 @@ export function createWorktreeManager(deps: { repoRoot: string; baseDir: string;
       const files = u.stdout.split(String.fromCharCode(10)).map((x) => x.trim()).filter(Boolean);
       await git(deps.repoRoot, ['merge', '--abort']);
       return { merged: false, reason: 'conflict', files };
+    },
+
+    async listAll() {
+      const r = await git(deps.repoRoot, ['worktree', 'list', '--porcelain', '-z']);
+      if (r.code !== 0) return [];
+      const primary = (await git(deps.repoRoot, ['rev-parse', 'HEAD'])).stdout.trim();
+      const out: ManagedTree[] = [];
+      // -z: records are NUL-terminated, blocks are separated by an empty record.
+      for (const block of r.stdout.split('  ')) {
+        const f = block.split(' ').filter(Boolean);
+        const p = f.find((x) => x.startsWith('worktree '))?.slice(9);
+        if (!p || !underBase(p)) continue;
+        const parts = relative(resolve(deps.baseDir), resolve(p)).split(sep);
+        if (parts.length !== 2 || !ID.test(parts[0]!) || !ID.test(parts[1]!)) continue;
+        const head = f.find((x) => x.startsWith('HEAD '))?.slice(5) ?? '';
+        const branch = f.find((x) => x.startsWith('branch '))?.slice(7).replace(/^refs\/heads\//, '') ?? branchOf(parts[0]!, parts[1]!);
+        const prunable = f.some((x) => x === 'prunable' || x.startsWith('prunable '));
+        const locked = f.some((x) => x === 'locked' || x.startsWith('locked '));
+        let dirty = 0;
+        let ahead = 0;
+        if (!prunable) {
+          const st = await git(resolve(p), ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+          dirty = st.code === 0 ? st.stdout.split(' ').filter(Boolean).length : 0;
+          const a = primary ? await git(resolve(p), ['rev-list', '--count', 'HEAD', `^${primary}`]) : null;
+          ahead = a && a.code === 0 ? Number(a.stdout.trim()) || 0 : 0;
+        }
+        out.push({ tree: { missionId: parts[0]!, nodeId: parts[1]!, path: resolve(p), branch, baseSha: head }, head, dirty, ahead, locked, prunable });
+      }
+      return out.sort((a, b) => a.tree.path.localeCompare(b.tree.path));
+    },
+
+    async createManual(name) {
+      return this.create(MANUAL_MISSION, name);
+    },
+
+    async removeOne(t, opts) {
+      if (!ID.test(t.missionId) || !ID.test(t.nodeId)) throw new AppError('VALIDATION', 'Invalid worktree name');
+      // Resolve from git's own list: the caller names a worktree, it never supplies a path.
+      const hit = (await this.listAll()).find((x) => x.tree.missionId === t.missionId && x.tree.nodeId === t.nodeId);
+      if (!hit) throw new AppError('NOT_FOUND', 'No such managed worktree');
+      if (hit.locked) throw new AppError('VALIDATION', 'This worktree is locked in git. Unlock it yourself first.');
+      const repoReal = await realpath(deps.repoRoot);
+      if (resolve(hit.tree.path).toLowerCase() === resolve(repoReal).toLowerCase() || !underBase(hit.tree.path)) throw new AppError('PATH_REJECTED', 'Refusing to remove a folder outside the mission area');
+      const rm = await git(deps.repoRoot, ['worktree', 'remove', '--force', hit.tree.path]);
+      if (rm.code !== 0) throw new AppError('INTERNAL', `worktree remove: ${(rm.stderr || rm.stdout).trim().split(String.fromCharCode(10))[0]?.slice(0, 300) ?? 'failed'}`);
+      await git(deps.repoRoot, ['worktree', 'prune']);
+      let branchDeleted = false;
+      if (opts.deleteBranch && hit.tree.branch === branchOf(t.missionId, t.nodeId)) {
+        branchDeleted = (await git(deps.repoRoot, ['branch', '-D', hit.tree.branch])).code === 0;
+      }
+      return { removed: true, branchDeleted };
     },
 
     async leftovers() {

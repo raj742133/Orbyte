@@ -446,7 +446,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       },
     }, hookManager)),
     ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect', 'preview:open', 'preview:fullscreen'], (c) => previewHandlers(c.preview)),
-    ...scopedHandlers(projects, ['missions:check', 'missions:start', 'missions:status', 'missions:cancel', 'missions:list', 'missions:review', 'missions:apply', 'missions:discard'], (c) => ({
+    ...scopedHandlers(projects, ['missions:check', 'missions:start', 'missions:status', 'missions:cancel', 'missions:list', 'missions:review', 'missions:apply', 'missions:discard', 'missions:worktrees', 'missions:worktree-create', 'missions:worktree-remove'], (c) => ({
       'missions:check': ({ plan }) => missionFor(c).check(plan),
       'missions:start': ({ providerId, plan }) => missionFor(c).start(providerId, plan),
       'missions:status': ({ missionId }) => missionFor(c).status(missionId),
@@ -455,6 +455,9 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       'missions:review': ({ missionId, nodeId }) => missionFor(c).review(missionId, nodeId),
       'missions:apply': ({ missionId, nodeId }) => missionFor(c).apply(missionId, nodeId),
       'missions:discard': ({ missionId }) => missionFor(c).discard(missionId),
+      'missions:worktrees': () => missionFor(c).worktrees(),
+      'missions:worktree-create': ({ name }) => missionFor(c).createWorktree(name),
+      'missions:worktree-remove': ({ missionId, nodeId, deleteBranch }) => missionFor(c).removeWorktree(missionId, nodeId, deleteBranch),
     })),
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),

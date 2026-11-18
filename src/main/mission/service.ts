@@ -8,10 +8,10 @@ import { AppError } from '../errors';
 import type { TaskRunner, PinnedContext } from '../agent/tasks';
 import type { Workspace } from '../workspace';
 import { z } from 'zod';
-import { MissionId, type MissionStatus } from '../../shared/schemas/mission';
+import { MissionId, type MissionStatus, type WorktreeInfo } from '../../shared/schemas/mission';
 import { checkPlan } from './dag';
 import { createMissionRunner, type MissionResult } from './runner';
-import { createWorktreeManager, type WorktreeManager } from './worktree';
+import { createWorktreeManager, MANUAL_MISSION, type ManagedTree, type WorktreeManager } from './worktree';
 
 export interface MissionServiceDeps {
   workspace: () => Workspace | null;
@@ -68,6 +68,17 @@ export function createMissionService(deps: MissionServiceDeps) {
         { state: n.state, attempts: n.attempts, ...(n.error ? { error: n.error } : {}), changed: n.changed, ...(n.tree ? { branch: n.tree.branch } : {}), ...(n.merged ? { merged: true } : {}), ...(liveTasks.has(`${id}/${k}`) ? { taskId: liveTasks.get(`${id}/${k}`) } : {}) },
       ]),
     ),
+  });
+  const info = (m: ManagedTree): WorktreeInfo => ({
+    missionId: m.tree.missionId,
+    nodeId: m.tree.nodeId,
+    branch: m.tree.branch,
+    head: m.head.slice(0, 12),
+    dirty: m.dirty,
+    ahead: m.ahead,
+    state: m.tree.missionId === MANUAL_MISSION ? 'manual' : (results.get(m.tree.missionId)?.nodes[m.tree.nodeId]?.state ?? 'orphan'),
+    locked: m.locked,
+    prunable: m.prunable,
   });
   const persist = async (r: MissionResult) => {
     if (!deps.stateDir) return;
@@ -171,6 +182,54 @@ export function createMissionService(deps: MissionServiceDeps) {
       for (const n of Object.values(r.nodes)) delete n.tree;
       await persist(r);
       return { removed };
+    },
+
+    /** Every managed worktree of this project (mission steps, leftovers after a crash, hand-made ones). Read only. */
+    async worktrees(): Promise<WorktreeInfo[]> {
+      await recover();
+      const ws = deps.workspace();
+      if (!ws) return [];
+      const all = await manager().listAll();
+      return all.map((m) => info(m));
+    },
+
+    /** A worktree for a hand-started agent run. Not a sandbox: it only keeps that run's edits out of your checkout. */
+    async createWorktree(name: string): Promise<WorktreeInfo> {
+      const wt = manager();
+      const t = await wt.createManual(name);
+      const m = (await wt.listAll()).find((x) => x.tree.path === t.path);
+      if (!m) throw new AppError('INTERNAL', 'The worktree was created but git does not list it');
+      return info(m);
+    },
+
+    /**
+     * Removes one worktree, and its branch only if asked. Two separate native yeses: the folder (uncommitted work is lost),
+     * then the branch (unmerged commits are lost). Declining either leaves that part alone. Never touches the checkout.
+     */
+    async removeWorktree(missionId: string, nodeId: string, deleteBranch: boolean): Promise<{ removed: boolean; branchDeleted: boolean }> {
+      if (live.has(missionId)) throw new AppError('BUSY', 'Cancel the mission first.');
+      const wt = manager();
+      const hit = (await wt.listAll()).find((x) => x.tree.missionId === missionId && x.tree.nodeId === nodeId);
+      if (!hit) throw new AppError('NOT_FOUND', 'No such managed worktree');
+      const ok = await deps.confirmAction({
+        title: 'Remove this worktree?',
+        detail: `Folder for "${missionId}/${nodeId}" is deleted. ${hit.dirty} uncommitted file(s) in it are lost. Your project folder is not touched. The branch ${hit.tree.branch} is kept unless you also agree to delete it next.`,
+      });
+      if (!ok) return { removed: false, branchDeleted: false };
+      let del = false;
+      if (deleteBranch) {
+        del = await deps.confirmAction({
+          title: 'Also delete the branch?',
+          detail: `Deletes branch ${hit.tree.branch}. ${hit.ahead} commit(s) on it are not in your current branch and cannot be recovered easily afterwards.`,
+        });
+      }
+      const res = await wt.removeOne({ missionId, nodeId }, { deleteBranch: del });
+      const r = results.get(missionId);
+      if (r?.nodes[nodeId]) {
+        delete r.nodes[nodeId]!.tree;
+        await persist(r);
+      }
+      return res;
     },
 
     check: (plan: unknown) => {

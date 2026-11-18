@@ -36,7 +36,7 @@ import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState,
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
-import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
+import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionStarted, MissionStartRequest, MissionStatus, WorktreeCreateRequest, WorktreeInfo, WorktreeList, WorktreeRemoveRequest, WorktreeRemoveResult } from '../schemas/mission';
 import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
 import type { Channel } from './channels';
@@ -132,6 +132,9 @@ export const CONTRACT = {
   'missions:review': { request: scoped(MissionNodeRef), response: MissionReview, permission: 'read' },
   'missions:apply': { request: scoped(MissionNodeRef), response: MissionApplyResult, permission: 'write' },
   'missions:discard': { request: scoped(MissionIdRequest), response: MissionDiscardResult, permission: 'write' },
+  'missions:worktrees': { request: scopedNone, response: WorktreeList, permission: 'read' },
+  'missions:worktree-create': { request: scoped(WorktreeCreateRequest), response: WorktreeInfo, permission: 'write' },
+  'missions:worktree-remove': { request: scoped(WorktreeRemoveRequest), response: WorktreeRemoveResult, permission: 'write' },
   'context:disable': { request: scopedNone, response: OkResult, permission: 'write' },
   'context:projectionPlan': { request: scopedNone, response: ProjectionPlan, permission: 'read' },
   'context:projectionApply': { request: scoped(ProjectionApplyRequest), response: ProjectionItem, permission: 'write' },
