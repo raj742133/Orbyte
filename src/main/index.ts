@@ -31,6 +31,9 @@ import { createWorkspace } from './workspace';
 import { createWorkspacePolicy, openWorkspaceRoot } from './fs-policy';
 import { createContextService } from './context/service';
 import { contextHandlers, CONTEXT_KEYS } from './context/handlers';
+import { createAutoDraftGate, DRAFT_PROMPT } from './context/draft';
+
+const autoDraftGate = createAutoDraftGate();
 import { createHookManager } from './context/hooks';
 import { modelClientFor } from './providers/clients';
 import { createSettingsService } from './settings';
@@ -208,7 +211,32 @@ The agent may read files here and propose changes. Each change still needs your 
       skillContext: async (prompt) => (skillContext ? skillContext(prompt) : { lines: [], names: [] }),
       context: (w, o) => contextService.buildInjection(w, o),
       writeHandoff: (w, t) => contextService.handoffWrite(w, t),
+      // First run in a folder without project memory: create PROJECT.md and STATE.md (Orbyte's own setup templates) so every provider shares them.
+      ensureMemory: async (w) => {
+        if ((await contextService.status(w)).mode !== 'none') return;
+        const { proposals } = await contextService.init(w, { seedFromExisting: true });
+        for (const p of proposals) await contextService.decide(w, { proposalId: p.id, decision: 'approve' });
+      },
       observe: (w, f, id) => contextService.observe(w, f, id),
+      // OUC-3 (Q4 c): automatic memory draft after a completed run that changed files. One CLI turn, gated and spaced; the result is only a pending proposal.
+      autoDraft: (w, e) => {
+        void (async () => {
+          if ((await contextService.status(w)).mode !== 'on') return;
+          const pending = (await contextService.proposals(w)).some((p) => p.file === 'STATE.md' && p.state === 'pending');
+          if (!autoDraftGate.enter(w.root, e.prompt, pending)) return;
+          try {
+            const t = await ctx.runner.start({ providerId: e.providerId, prompt: DRAFT_PROMPT });
+            await ctx.runner.settled(t.id);
+            const ev = recorder.events(t.id).filter((x) => x.type === 'model.response').pop();
+            const msg = (JSON.parse(ev?.redactedPayloadJson ?? '{}') as { message?: string }).message;
+            if (msg) await contextService.draftFromReply(w, msg);
+          } catch (err) {
+            console.warn('[orbyte] automatic memory draft skipped:', err instanceof Error ? err.message : String(err));
+          } finally {
+            autoDraftGate.done(w.root);
+          }
+        })();
+      },
     };
   workerDeps.set(id, runnerDeps);
   const ctx: ProjectContext = createProjectContext({

@@ -228,7 +228,7 @@ Residual: pattern redaction misses unknown secret formats; outside-Orbyte CLIs r
 
 ## 11. Performance
 - Before-run cost: three small file reads and hashes; target under 10 ms on the Phase 10 reference hardware, to be measured, not assumed.
-- No extra model calls unless the user asks for a draft.
+- No extra model calls, except the automatic draft the user chose in Q4 (c): at most one per 30 minutes per folder, only after a completed run that changed files, skipped while a STATE.md proposal is pending. The draft is only ever a pending proposal.
 - No watcher added in OUC-1; state is checked at run start and when the panel opens.
 - Digest adds at most 8,000 chars per run; visible in "Context sent".
 

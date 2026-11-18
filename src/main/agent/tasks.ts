@@ -27,7 +27,7 @@ export interface TaskRunnerDeps {
   /** Builds the model client for a provider. Throws for kinds that cannot run tasks. */
   clientFor: (
     p: Provider,
-    ctx: { cwd: string; onRun: (r: RunReport) => void; onStep: (s: { taskId: string | undefined; text: string }) => void; model?: string; effort?: string },
+    ctx: { cwd: string; onRun: (r: RunReport) => void; onStep: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void; model?: string; effort?: string },
   ) => Promise<ModelClient>;
   /** Live progress sink (main -> renderer event). Failures here never affect the run. */
   onProgress?: (e: { taskId: string; text: string; at: number }) => void;
@@ -40,8 +40,12 @@ export interface TaskRunnerDeps {
   /** Approved project memory for a run (OUC-1). Best-effort except for a constraints-too-large block. */
   /** Best-effort copy of the latest handoff to local/HANDOFF.md for CLIs started outside Orbyte. */
   writeHandoff?: (ws: Workspace, text: string) => Promise<void>;
+  /** Creates the shared project memory files on the first run in a folder that has none. Best-effort. */
+  ensureMemory?: (ws: Workspace) => Promise<void>;
   /** Records Orbyte-observed facts (never model text) in STATE.md after a run. */
   observe?: (ws: Workspace, facts: string[], taskId?: string) => Promise<boolean>;
+  /** OUC-3 (Q4 c): after a completed run that changed files, may ask for an automatic memory draft. Fire-and-forget; the result is only ever a pending proposal. */
+  autoDraft?: (ws: Workspace, e: { providerId: string; taskId: string; prompt: string }) => void;
   context?: (ws: Workspace, opts: { budget: number; handoff: { text: string; from: string } | null }) => Promise<ContextInjection>;
   /** App-wide limit on concurrent runs across projects. A run waits here (queued) until a slot is free. */
   limiter?: Limiter;
@@ -163,10 +167,10 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     }
   };
 
-  const onStep = (s: { taskId: string | undefined; text: string }) => {
+  const onStep = (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => {
     if (!s.taskId) return;
     try {
-      deps.onProgress?.({ taskId: s.taskId, text: s.text, at: Date.now() });
+      deps.onProgress?.({ taskId: s.taskId, text: s.text, ...(s.code ? { code: s.code } : {}), ...(s.partial ? { partial: true } : {}), at: Date.now() });
     } catch {
       /* progress is best-effort */
     }
@@ -187,6 +191,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           if (!(await deps.confirmWorkspace(ws.root))) throw new AppError('VALIDATION', 'Task not started: you did not confirm running the agent in this folder.');
           confirmedRoots.add(rootKey);
         }
+        if (!pinnedContext && (provider.kind === 'claude-code' || provider.kind === 'agent-cli')) await deps.ensureMemory?.(ws).catch((e: unknown) => console.warn('[orbyte] memory setup skipped:', e instanceof Error ? e.message : String(e)));
         const model = await deps.clientFor(provider, { cwd: ws.root, onRun, onStep, model: modelOverride, effort });
 
         let task: TaskRun;
@@ -347,7 +352,9 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
               try {
                 const src = { taskId: task.id, title: recorder.getTask(task.id).title ?? 'Chat', status: endStatus, events: recorder.events(task.id) };
                 void deps.writeHandoff?.(ws, buildHandoff(src)).catch((e: unknown) => console.warn('[orbyte] handoff refresh failed:', e instanceof Error ? e.message : String(e)));
-                void deps.observe?.(ws, observedFacts({ ...src, at: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' }), task.id).then((ok) => { if (!ok) console.warn('[orbyte] observed fact not recorded (memory off, unapproved or edited outside Orbyte)'); }).catch((e: unknown) => console.warn('[orbyte] observe failed:', e instanceof Error ? e.message : String(e)));
+                const facts = observedFacts({ ...src, at: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' });
+                if (endStatus === 'completed' && facts.some((f) => f.includes('files changed:'))) deps.autoDraft?.(ws, { providerId, taskId: task.id, prompt });
+                void deps.observe?.(ws, facts, task.id).then((ok) => { if (!ok) console.warn('[orbyte] observed fact not recorded (memory off, unapproved or edited outside Orbyte)'); }).catch((e: unknown) => console.warn('[orbyte] observe failed:', e instanceof Error ? e.message : String(e)));
               } catch {
                 /* best-effort */
               }
