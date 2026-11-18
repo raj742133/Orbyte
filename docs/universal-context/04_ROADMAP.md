@@ -31,3 +31,6 @@
 
 ## Test gates
 Each phase runs its own tests plus affected regressions (seed tests, IPC fuzz, path policy, import boundaries, redaction), per project rule 12. Known unstable tests (`pty.test.ts` kill, one 8.3 path-policy case) are reported, not counted as OUC regressions unless OUC touches that code.
+
+## Live memory (added)
+- After every CLI run (non-mission), Orbyte refreshes local/HANDOFF.md and writes one bounded, Orbyte-observed line into the Orbyte-owned block of approved STATE.md (source `observed`, no approval click). Model text still needs approval. Skipped if STATE.md was edited outside Orbyte. Tests: tests/integration/context-live.test.ts. Not verified with a real CLI switch.

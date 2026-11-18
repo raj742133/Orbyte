@@ -97,6 +97,36 @@ export interface HandoffSource {
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+const SAFE_PATH = /^[\w@.\-/ ()[\]]{1,120}$/;
+
+/**
+ * Facts Orbyte observed for one run, for the automatic block of STATE.md. Only Orbyte's own records are used:
+ * no model text and no prompt text, and paths are limited to plain characters so nothing can be smuggled into memory.
+ */
+export function observedFacts(src: HandoffSource & { at: string }): string[] {
+  const files = new Set<string>();
+  let cli = '';
+  for (const e of src.events) {
+    let p: { paths?: unknown } = {};
+    try {
+      p = JSON.parse(e.redactedPayloadJson) as typeof p;
+    } catch {
+      /* summary-only event */
+    }
+    if (e.type === 'patch.applied') {
+      const m = /^Applied (.+)$/.exec(e.summary ?? '');
+      if (m) files.add(m[1]!.split('\\').join('/'));
+    } else if (e.type === 'agent.direct-edit' && Array.isArray(p.paths)) {
+      for (const x of p.paths) if (typeof x === 'string') files.add(x.split('\\').join('/'));
+    } else if (e.type === 'provider.run') cli = /^(.+?) run /.exec(e.summary ?? '')?.[1] ?? cli;
+  }
+  const list = [...files].filter((f) => SAFE_PATH.test(f) && !f.startsWith('.orbyte/'));
+  const shown = list.slice(0, 8).join(', ');
+  const more = list.length > 8 ? ` (+${list.length - 8} more)` : '';
+  const who = cli && /^[\w .\-()]{1,40}$/.test(cli) ? ` with ${cli}` : '';
+  return [`${src.at}: a run${who} ${src.status === 'completed' ? 'finished' : `ended ${src.status.replace(/[^\w-]/g, '')}`}${list.length ? `; files changed: ${shown}${more}` : '; no file changes recorded'}`];
+}
+
 /** Facts recorded by Orbyte plus a quoted, labelled excerpt of the last model reply (untrusted). Computed in memory, never stored. */
 export function buildHandoff(src: HandoffSource): string {
   const applied = new Set<string>();

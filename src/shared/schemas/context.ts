@@ -46,7 +46,7 @@ export const ContextStatus = z
 export type ContextStatus = z.infer<typeof ContextStatus>;
 
 export const ProposalState = z.enum(['pending', 'approved', 'applied', 'rejected', 'expired', 'failed']);
-export const ProposalSource = z.enum(['user', 'model', 'external', 'restore', 'setup']);
+export const ProposalSource = z.enum(['user', 'model', 'external', 'restore', 'setup', 'observed']);
 
 export const ContextProposal = z
   .object({
