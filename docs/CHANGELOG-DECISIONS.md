@@ -173,9 +173,10 @@ Rationale: `npm run test:real` ran `npx tsx ...`, which downloads an unpinned pa
 | Idle CPU, whole process tree (4 processes) | 0.25–0.6% typical, max 1.48% | ≤ 2% |
 | Working set, whole tree | 92–251 MB over the soak; 468–474 MB in the 1-minute smoke run | ≤ 600 MB |
 | 30-minute soak (45 terminal create/kill cycles, reload every 15) | no crash, no hang | no crash |
+| 60-minute soak, heap-tracking (107 cycles) | no crash; working set 327 → 164 MB (first vs last fifth), peak 475 MB, max CPU 0.51%; main JS heap 10 → 12 MB, renderer JS heap 26 → 28 MB | no crash |
 
 ### Not established
-- Memory growth: average of first fifth of samples 92 MB, last fifth 172 MB, peak 251 MB. Samples swing by ±60 MB between readings, so this neither shows nor rules out a slow leak. A longer run with forced GC or a heap snapshot is needed before claiming "no leak trend".
+- Memory growth (30-min run): average of first fifth of samples 92 MB, last fifth 172 MB, peak 251 MB. Samples swing by ±60 MB between readings, so this neither shows nor rules out a slow leak. The 60-minute run above (one machine, one run) shows flat JS heaps and a falling working set, so it found no leak trend; it is not a proof, and no heap snapshot or forced GC was taken.
 - The 92 MB soak figures and the 470 MB smoke figures were both read from `getAppMetrics` and differ a lot; I did not find out why.
 - No pre-change baseline exists, so the cost of recent components is unknown. The installer was not run through a real install/uninstall.
 
