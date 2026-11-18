@@ -36,3 +36,26 @@ export const MissionPlan = z
 export type MissionPlan = z.infer<typeof MissionPlan>;
 
 export type NodeState = 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'skipped';
+
+const NodeStateEnum = z.enum(['pending', 'running', 'done', 'failed', 'cancelled', 'skipped']);
+export const MissionId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+export const MissionCheckRequest = z.object({ plan: MissionPlan }).strict();
+export const MissionCheckResult = z.union([
+  z.object({ ok: z.literal(true), order: z.array(z.string()), layers: z.array(z.array(z.string())) }).strict(),
+  z.object({ ok: z.literal(false), errors: z.array(z.string()) }).strict(),
+]);
+export const MissionStartRequest = z.object({ providerId: z.string().uuid(), plan: MissionPlan }).strict();
+export const MissionIdRequest = z.object({ missionId: MissionId }).strict();
+export const MissionStarted = z.object({ missionId: MissionId }).strict();
+/** Renderer-facing view: the absolute worktree path stays in the main process. */
+export const MissionStatus = z
+  .object({
+    missionId: MissionId,
+    running: z.boolean(),
+    nodes: z.record(
+      z.string(),
+      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional() }).strict(),
+    ),
+  })
+  .strict();
+export type MissionStatus = z.infer<typeof MissionStatus>;

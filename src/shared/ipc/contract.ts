@@ -36,6 +36,7 @@ import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState,
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofResult, ProofRunRequest } from '../schemas/proof';
+import { MissionCheckRequest, MissionCheckResult, MissionIdRequest, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
 import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
 import type { Channel } from './channels';
@@ -122,6 +123,11 @@ export const CONTRACT = {
   'context:propose': { request: scoped(ContextProposeRequest), response: ContextProposal, permission: 'write' },
   'context:decide': { request: scoped(ContextDecideRequest), response: ContextProposal, permission: 'write' },
   'context:restore': { request: scoped(ContextRestoreRequest), response: ContextProposal, permission: 'write' },
+  // Mission Control (Phase 9). Starting spawns agent runs in git worktrees, so it is a write; checking and status are reads.
+  'missions:check': { request: scoped(MissionCheckRequest), response: MissionCheckResult, permission: 'read' },
+  'missions:start': { request: scoped(MissionStartRequest), response: MissionStarted, permission: 'write' },
+  'missions:status': { request: scoped(MissionIdRequest), response: MissionStatus, permission: 'read' },
+  'missions:cancel': { request: scoped(MissionIdRequest), response: TaskCancelResult, permission: 'read' },
   'context:disable': { request: scopedNone, response: OkResult, permission: 'write' },
   'context:projectionPlan': { request: scopedNone, response: ProjectionPlan, permission: 'read' },
   'context:projectionApply': { request: scoped(ProjectionApplyRequest), response: ProjectionItem, permission: 'write' },

@@ -102,6 +102,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'chrome:nav': () => ({ running: false, tabs: [], active: null, message: null }),
     'chrome:input': () => ({}),
     'chrome:stop': () => ({ running: false, tabs: [], active: null, message: null }),
+    'missions:check': () => ({ ok: true, order: [], layers: [] }), 'missions:start': () => ({ missionId: 'm1' }), 'missions:status': () => ({ missionId: 'm1', running: false, nodes: {} }), 'missions:cancel': () => ({ cancelled: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
@@ -284,6 +285,19 @@ describe('router', () => {
     expect(await router({ safe: true, handlers: h })('context:status' as never, ORIGIN, undefined)).not.toMatchObject({ code: 'SAFE_MODE' });
     expect(await router({ safe: true, handlers: h })('context:projectionPlan' as never, ORIGIN, undefined)).not.toMatchObject({ code: 'SAFE_MODE' });
     for (const ch of ['context:outside', 'context:hooksStatus']) expect(await router({ safe: true, handlers: h })(ch as never, ORIGIN, undefined)).not.toMatchObject({ code: 'SAFE_MODE' });
+  });
+
+  it('validates missions channels and blocks missions:start in safe mode (Phase 9)', async () => {
+    const start = vi.fn(() => ({ missionId: 'm1' }));
+    const id = '00000000-0000-4000-8000-000000000000';
+    const ok = { title: 't', nodes: [{ id: 'a', title: 'a', prompt: 'p' }] };
+    expect(await router({ handlers: { 'missions:start': start } })('missions:start', ORIGIN, { providerId: id, plan: { ...ok, nodes: [{ ...ok.nodes[0], ownedPaths: ['../x'] }] } })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ handlers: { 'missions:start': start } })('missions:start', ORIGIN, { providerId: 'x', plan: ok })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ handlers: { 'missions:start': start } })('missions:start', ORIGIN, { providerId: id, plan: ok, extra: 1 })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ safe: true, handlers: { 'missions:start': start } })('missions:start', ORIGIN, { providerId: id, plan: ok })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
+    expect(start).not.toHaveBeenCalled();
+    expect(await router({ handlers: { 'missions:start': start } })('missions:start', ORIGIN, { providerId: id, plan: ok })).toMatchObject({ ok: true });
+    expect(await router({ handlers: { 'missions:status': () => ({ missionId: 'm1', running: false, nodes: {} }) } })('missions:status', ORIGIN, { missionId: '../x' })).toMatchObject({ ok: false, code: 'VALIDATION' });
   });
 
   it('validates proof:run and preview:start, blocks them in safe mode, keeps stop/status available (Phase 6)', async () => {
