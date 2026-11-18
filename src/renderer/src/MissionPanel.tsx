@@ -80,7 +80,7 @@ export function MissionPanel() {
     const r = await api.missions.apply({ missionId, nodeId });
     if (!r.ok) setNote(r.message);
     else if (r.data.merged) setNote(`Merged ${nodeId} into your working tree, uncommitted. Run checks in Proof Mode: it reports the result as dirty (uncommitted merge) on the current revision.`);
-    else setNote(r.data.reason === 'declined' ? 'Not merged.' : `Not merged (${r.data.reason}): ${r.data.files.join(', ') || 'no files'}. Your files are unchanged.`);
+    else setNote(r.data.reason === 'declined' ? 'Not merged.' : r.data.reason === 'empty' ? 'Nothing to merge: this step left no changes on its branch. Your files are unchanged.' : `Not merged (${r.data.reason}): ${r.data.files.join(', ') || 'no files'}. Your files are unchanged.`);
     void refresh();
   };
 

@@ -346,8 +346,8 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
             if (!pinnedContext && (provider.kind === 'claude-code' || provider.kind === 'agent-cli') && ['completed', 'failed', 'cancelled', 'interrupted'].includes(endStatus)) {
               try {
                 const src = { taskId: task.id, title: recorder.getTask(task.id).title ?? 'Chat', status: endStatus, events: recorder.events(task.id) };
-                void deps.writeHandoff?.(ws, buildHandoff(src)).catch(() => undefined);
-                void deps.observe?.(ws, observedFacts({ ...src, at: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' }), task.id).catch(() => undefined);
+                void deps.writeHandoff?.(ws, buildHandoff(src)).catch((e: unknown) => console.warn('[orbyte] handoff refresh failed:', e instanceof Error ? e.message : String(e)));
+                void deps.observe?.(ws, observedFacts({ ...src, at: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' }), task.id).then((ok) => { if (!ok) console.warn('[orbyte] observed fact not recorded (memory off, unapproved or edited outside Orbyte)'); }).catch((e: unknown) => console.warn('[orbyte] observe failed:', e instanceof Error ? e.message : String(e)));
               } catch {
                 /* best-effort */
               }

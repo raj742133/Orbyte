@@ -73,6 +73,9 @@ const ICONS = {
     </>
   ),
   x: <path d="M18 6 6 18M6 6l12 12" />,
+  maximize: <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />,
+  minimize: <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />,
+  panelTop: <><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h18" /></>,
   dot: <circle cx="12" cy="12" r="4.5" fill="currentColor" />,
   plus: <path d="M5 12h14M12 5v14" />,
   square: <rect width="12" height="12" x="6" y="6" rx="2" />,

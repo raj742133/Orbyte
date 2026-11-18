@@ -102,7 +102,7 @@ export function ContextPanel() {
             <>
               {mode === 'disabled' ? <p className="small muted">Project memory is off. Runs get no memory.</p> : null}
               {status?.files.some((f) => f.state === 'changed-outside') ? (
-                <p className="small proof-error" role="status">A file changed outside Orbyte. Runs still use the last approved text until you review it.</p>
+                <p className="small proof-error" role="status">A file changed outside Orbyte. Runs still use the last approved text until you review it.{status?.files.some((f) => f.name === 'STATE.md' && f.state === 'changed-outside') ? ' Automatic run notes in STATE.md are paused until you accept the change.' : ''}</p>
               ) : null}
               <div className="ctx-row" role="tablist" aria-label="Memory files">
                 {FILES.map((f) => {
