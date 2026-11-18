@@ -173,4 +173,21 @@ export const MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 8,
+    name: 'task_checkpoints',
+    // Phase 5: prior file contents of agent-applied patches, so Undo works after a restart. Bounded in code (see CHANGELOG-DECISIONS).
+    sql: `
+      CREATE TABLE task_checkpoints (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        before_content TEXT,
+        new_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX task_checkpoints_task ON task_checkpoints (task_id, seq);
+    `,
+  },
 ];
