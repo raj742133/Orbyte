@@ -14,7 +14,7 @@ import { createAgentRuntime, DEFAULT_AUTONOMY, type ApprovalBroker, type Autonom
 import type { PatchEngine } from '../patch/engine';
 import type { Limiter } from '../limiter';
 import { changedPaths, snapshotTree } from './snapshot';
-import { buildHandoff } from '../context/injection';
+import { buildHandoff, observedFacts } from '../context/injection';
 import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY, type ContextInjection } from '../../shared/schemas/context';
 
 export type PinnedContext = Pick<ContextInjection, 'text' | 'parts' | 'dropped' | 'flags'> & { missionId: string };
@@ -40,6 +40,8 @@ export interface TaskRunnerDeps {
   /** Approved project memory for a run (OUC-1). Best-effort except for a constraints-too-large block. */
   /** Best-effort copy of the latest handoff to local/HANDOFF.md for CLIs started outside Orbyte. */
   writeHandoff?: (ws: Workspace, text: string) => Promise<void>;
+  /** Records Orbyte-observed facts (never model text) in STATE.md after a run. */
+  observe?: (ws: Workspace, facts: string[], taskId?: string) => Promise<boolean>;
   context?: (ws: Workspace, opts: { budget: number; handoff: { text: string; from: string } | null }) => Promise<ContextInjection>;
   /** App-wide limit on concurrent runs across projects. A run waits here (queued) until a slot is free. */
   limiter?: Limiter;
@@ -332,10 +334,23 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           })
           .then(() => {
             active.delete(task.id);
+            let endStatus = '';
             try {
-              deps.onTaskEnd?.({ taskId: task.id, status: recorder.getTask(task.id).status });
+              endStatus = recorder.getTask(task.id).status;
+              deps.onTaskEnd?.({ taskId: task.id, status: endStatus });
             } catch {
               /* notification is best-effort */
+            }
+            // Live memory: after every CLI run, refresh local/HANDOFF.md and record Orbyte-observed facts in STATE.md.
+            // Mission workers are skipped (their folder is a worktree and the mission owns the memory). Never affects the run.
+            if (!pinnedContext && (provider.kind === 'claude-code' || provider.kind === 'agent-cli') && ['completed', 'failed', 'cancelled', 'interrupted'].includes(endStatus)) {
+              try {
+                const src = { taskId: task.id, title: recorder.getTask(task.id).title ?? 'Chat', status: endStatus, events: recorder.events(task.id) };
+                void deps.writeHandoff?.(ws, buildHandoff(src)).catch(() => undefined);
+                void deps.observe?.(ws, observedFacts({ ...src, at: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' }), task.id).catch(() => undefined);
+              } catch {
+                /* best-effort */
+              }
             }
           });
         active.set(task.id, { ac, done });

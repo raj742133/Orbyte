@@ -208,6 +208,7 @@ The agent may read files here and propose changes. Each change still needs your 
       skillContext: async (prompt) => (skillContext ? skillContext(prompt) : { lines: [], names: [] }),
       context: (w, o) => contextService.buildInjection(w, o),
       writeHandoff: (w, t) => contextService.handoffWrite(w, t),
+      observe: (w, f, id) => contextService.observe(w, f, id),
     };
   workerDeps.set(id, runnerDeps);
   const ctx: ProjectContext = createProjectContext({

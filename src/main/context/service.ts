@@ -71,6 +71,11 @@ export interface OutsideChanges {
 export interface ContextService {
   /** Latest derived handoff for CLIs started outside Orbyte. Local, git-ignored, never injected. */
   handoffWrite(ws: Workspace, text: string): Promise<void>;
+  /**
+   * Records facts Orbyte itself observed (task finished, provider used, files changed) in a bounded block of STATE.md.
+   * Only Orbyte-generated text goes through here; model text still needs approval. No-op when memory is off or STATE.md was edited outside Orbyte.
+   */
+  observe(ws: Workspace, facts: string[], taskId?: string): Promise<boolean>;
   /** Turns notes left in local/INBOX.md into a pending proposal. Never injected, never auto-approved. Null when nothing new. */
   inboxIngest(ws: Workspace): Promise<ContextProposal | null>;
   outside(ws: Workspace): Promise<OutsideChanges>;
@@ -149,6 +154,22 @@ export function nextDecisionId(text: string): string {
   return `D-${String(max + 1).padStart(4, '0')}`;
 }
 
+const OBSERVED_OPEN = '<!-- orbyte:observed -->';
+const OBSERVED_CLOSE = '<!-- /orbyte:observed -->';
+const OBSERVED_LINE_MAX = 200;
+const OBSERVED_KEEP = 6;
+
+/** Puts new observed lines at the top of the Orbyte-owned block in STATE.md (newest first, bounded). Text outside the block is never touched. */
+export function withObserved(state: string, lines: string[]): string {
+  const a = state.indexOf(OBSERVED_OPEN);
+  const b = a >= 0 ? state.indexOf(OBSERVED_CLOSE, a) : -1;
+  const old = a >= 0 && b > a ? state.slice(a + OBSERVED_OPEN.length, b).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('- ')) : [];
+  const merged = [...lines, ...old.filter((l) => !lines.includes(l))].slice(0, OBSERVED_KEEP);
+  const block = `${OBSERVED_OPEN}\n## Observed by Orbyte (automatic, newest first)\n${merged.join('\n')}\n${OBSERVED_CLOSE}`;
+  if (a >= 0 && b > a) return state.slice(0, a) + block + state.slice(b + OBSERVED_CLOSE.length);
+  return `${state.replace(/\s+$/, '')}\n\n${block}\n`;
+}
+
 const TEMPLATES: Record<ContextFileName, string> = {
   'PROJECT.md': '# Project\n\n## Constraints\n- (Rules every tool must follow in this project. Keep this short.)\n\n## Overview\n(What this project is and how it is laid out.)\n',
   'DECISIONS.md': '# Decisions\n\n(Append-only. Add entries like: ### D-0001 · 2026-01-01 · active)\n',
@@ -195,6 +216,7 @@ function unavailableService(): ContextService {
   };
   return {
     handoffWrite: off,
+    observe: async () => false,
     inboxIngest: off,
     outside: off,
     draftFromReply: off,
@@ -403,6 +425,52 @@ export function createContextService(deps: Omit<ContextDeps, 'db'> & { db: Datab
     }
   }
 
+  /** Approves or rejects a proposal. The caller holds the project lock. */
+  async function decideLocked(ws: Workspace, pid: string, req: { proposalId: string; decision: 'approve' | 'reject'; editedContent?: string }): Promise<ContextProposal> {
+    let row = get(req.proposalId, pid);
+    if (row.state !== 'pending') throw new AppError('CONFLICT', `This proposal is already ${row.state}`);
+    if (req.decision === 'reject') {
+      setState(row.id, 'rejected', null);
+      return toProposal(get(row.id, pid));
+    }
+    const file = row.file as ContextFileName;
+    let content = row.content;
+    let redacted = row.redacted === 1;
+    if (req.editedContent !== undefined) {
+      const v = validateContent(file, req.editedContent);
+      content = v.content;
+      redacted = redacted || v.redacted;
+    }
+    const disk = await readDisk(ws, rel(file));
+    if ((disk?.sha ?? null) !== row.base_sha) {
+      setState(row.id, 'expired', 'The file changed after this proposal was made');
+      return toProposal(get(row.id, pid));
+    }
+    if (file === 'DECISIONS.md' && disk) {
+      const bad = validateDecisionsEdit(disk.content, content);
+      if (bad) throw new AppError('VALIDATION', bad);
+    }
+    const newSha = sha256(content);
+    const diff = req.editedContent !== undefined ? lineDiff(disk?.content ?? '', content) : row.diff;
+    db.prepare("UPDATE context_proposals SET state = 'approved', content = ?, new_sha = ?, diff = ?, redacted = ? WHERE id = ?").run(content, newSha, diff, redacted ? 1 : 0, row.id);
+    db.prepare('INSERT OR REPLACE INTO context_write_intents (proposal_id, project_id, file, new_sha, created_at) VALUES (?, ?, ?, ?, ?)').run(row.id, pid, file, newSha, now());
+    try {
+      const w = await ws.write(rel(file), content, row.base_sha);
+      recordApproved(pid, file, w.hash, content, row.source, row.task_id);
+      db.prepare("UPDATE context_proposals SET state = 'applied', decided_at = ? WHERE id = ?").run(now(), row.id);
+      // Any other pending change was based on text that no longer exists.
+      db.prepare("UPDATE context_proposals SET state = 'expired', note = 'The file changed after this proposal was made', decided_at = ? WHERE project_id = ? AND file = ? AND state = 'pending'").run(now(), pid, file);
+    } catch (e) {
+      if (e instanceof AppError && e.code === 'CONFLICT') setState(row.id, 'expired', 'The file changed while saving');
+      else setState(row.id, 'failed', e instanceof Error ? e.message.slice(0, 200) : 'Write failed');
+      db.prepare('DELETE FROM context_write_intents WHERE proposal_id = ?').run(row.id);
+      return toProposal(get(row.id, pid));
+    }
+    db.prepare('DELETE FROM context_write_intents WHERE proposal_id = ?').run(row.id);
+    row = get(row.id, pid);
+    return toProposal(row);
+  }
+
   const svc: ContextService = {
     async status(ws) {
       const m = await loadManifest(ws);
@@ -486,49 +554,30 @@ export function createContextService(deps: Omit<ContextDeps, 'db'> & { db: Datab
     decide(ws, req) {
       return locked(ws, async () => {
         const { manifest } = await ready(ws);
-        const pid = manifest.projectId;
-        let row = get(req.proposalId, pid);
-        if (row.state !== 'pending') throw new AppError('CONFLICT', `This proposal is already ${row.state}`);
-        if (req.decision === 'reject') {
-          setState(row.id, 'rejected', null);
-          return toProposal(get(row.id, pid));
-        }
-        const file = row.file as ContextFileName;
-        let content = row.content;
-        let redacted = row.redacted === 1;
-        if (req.editedContent !== undefined) {
-          const v = validateContent(file, req.editedContent);
-          content = v.content;
-          redacted = redacted || v.redacted;
-        }
-        const disk = await readDisk(ws, rel(file));
-        if ((disk?.sha ?? null) !== row.base_sha) {
-          setState(row.id, 'expired', 'The file changed after this proposal was made');
-          return toProposal(get(row.id, pid));
-        }
-        if (file === 'DECISIONS.md' && disk) {
-          const bad = validateDecisionsEdit(disk.content, content);
-          if (bad) throw new AppError('VALIDATION', bad);
-        }
-        const newSha = sha256(content);
-        const diff = req.editedContent !== undefined ? lineDiff(disk?.content ?? '', content) : row.diff;
-        db.prepare("UPDATE context_proposals SET state = 'approved', content = ?, new_sha = ?, diff = ?, redacted = ? WHERE id = ?").run(content, newSha, diff, redacted ? 1 : 0, row.id);
-        db.prepare('INSERT OR REPLACE INTO context_write_intents (proposal_id, project_id, file, new_sha, created_at) VALUES (?, ?, ?, ?, ?)').run(row.id, pid, file, newSha, now());
+        return decideLocked(ws, manifest.projectId, req);
+      });
+    },
+
+    observe(ws, facts, taskId) {
+      return locked(ws, async () => {
+        const clean = facts.map((f) => f.replace(/\s+/g, ' ').trim().slice(0, OBSERVED_LINE_MAX)).filter(Boolean);
+        if (!clean.length) return false;
+        let pid: string;
         try {
-          const w = await ws.write(rel(file), content, row.base_sha);
-          recordApproved(pid, file, w.hash, content, row.source, row.task_id);
-          db.prepare("UPDATE context_proposals SET state = 'applied', decided_at = ? WHERE id = ?").run(now(), row.id);
-          // Any other pending change was based on text that no longer exists.
-          db.prepare("UPDATE context_proposals SET state = 'expired', note = 'The file changed after this proposal was made', decided_at = ? WHERE project_id = ? AND file = ? AND state = 'pending'").run(now(), pid, file);
-        } catch (e) {
-          if (e instanceof AppError && e.code === 'CONFLICT') setState(row.id, 'expired', 'The file changed while saving');
-          else setState(row.id, 'failed', e instanceof Error ? e.message.slice(0, 200) : 'Write failed');
-          db.prepare('DELETE FROM context_write_intents WHERE proposal_id = ?').run(row.id);
-          return toProposal(get(row.id, pid));
+          pid = (await ready(ws)).manifest.projectId;
+        } catch {
+          return false; // memory not set up, switched off, or broken: nothing to record
         }
-        db.prepare('DELETE FROM context_write_intents WHERE proposal_id = ?').run(row.id);
-        row = get(row.id, pid);
-        return toProposal(row);
+        const disk = await readDisk(ws, rel('STATE.md'));
+        if (!disk || !isApproved(pid, 'STATE.md', disk.sha)) return false; // never build on text the user has not approved
+        const next = withObserved(lf(disk.content), clean.map((f) => `- ${f}`));
+        if (next === lf(disk.content)) return false;
+        try {
+          const p = await proposeLocked(ws, pid, { file: 'STATE.md', content: next, baseSha: disk.sha, source: 'observed', ...(taskId ? { taskId } : {}) });
+          return (await decideLocked(ws, pid, { proposalId: p.id, decision: 'approve' })).state === 'applied';
+        } catch {
+          return false; // best-effort: a conflict or size limit must never stop a run
+        }
       });
     },
 
