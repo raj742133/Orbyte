@@ -43,7 +43,7 @@ export interface WorktreeManager {
    * Merges the worker branch into the primary checkout WITHOUT committing, so the user reviews and commits it.
    * Refuses when the primary has local changes to the same files. On conflict the merge is aborted and nothing changes.
    */
-  mergeIntoPrimary(t: WorkerTree, changed: readonly string[]): Promise<{ merged: true } | { merged: false; reason: 'dirty' | 'conflict'; files: string[] }>;
+  mergeIntoPrimary(t: WorkerTree, changed: readonly string[]): Promise<{ merged: true } | { merged: false; reason: 'dirty' | 'conflict' | 'empty'; files: string[] }>;
 }
 
 const DIFF_CAP = 400_000;
@@ -142,7 +142,15 @@ export function createWorktreeManager(deps: { repoRoot: string; baseDir: string;
       const dirty = pf.primaryDirty.filter((f) => touched.has(f));
       if (dirty.length) return { merged: false, reason: 'dirty', files: dirty };
       const r = await git(deps.repoRoot, ['merge', '--no-ff', '--no-commit', '--no-verify', t.branch]);
-      if (r.code === 0) return { merged: true };
+      if (r.code === 0) {
+        // A clean merge that stages nothing (branch already contained, or the worker's edits never reached the branch) must not report success.
+        const staged = (await git(deps.repoRoot, ['diff', '--cached', '--name-only', 'HEAD'])).stdout.trim();
+        if (!staged) {
+          await git(deps.repoRoot, ['merge', '--abort']);
+          return { merged: false, reason: 'empty', files: [] };
+        }
+        return { merged: true };
+      }
       const u = await git(deps.repoRoot, ['diff', '--name-only', '--diff-filter=U']);
       const files = u.stdout.split(String.fromCharCode(10)).map((x) => x.trim()).filter(Boolean);
       await git(deps.repoRoot, ['merge', '--abort']);

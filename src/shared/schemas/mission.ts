@@ -69,6 +69,6 @@ export const MissionList = z.array(MissionStatus);
 export const MissionReview = z.object({ patch: z.string(), truncated: z.boolean(), changed: z.array(z.string()) }).strict();
 export const MissionApplyResult = z.union([
   z.object({ merged: z.literal(true) }).strict(),
-  z.object({ merged: z.literal(false), reason: z.enum(['dirty', 'conflict', 'declined']), files: z.array(z.string()) }).strict(),
+  z.object({ merged: z.literal(false), reason: z.enum(['dirty', 'conflict', 'declined', 'empty']), files: z.array(z.string()) }).strict(),
 ]);
 export const MissionDiscardResult = z.object({ removed: z.number().int() }).strict();

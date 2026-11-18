@@ -137,7 +137,7 @@ export function createMissionService(deps: MissionServiceDeps) {
     },
 
     /** Merges one finished step into the checkout WITHOUT committing. Needs a native yes; never overwrites local edits. */
-    async apply(missionId: string, nodeId: string): Promise<{ merged: true } | { merged: false; reason: 'dirty' | 'conflict' | 'declined'; files: string[] }> {
+    async apply(missionId: string, nodeId: string): Promise<{ merged: true } | { merged: false; reason: 'dirty' | 'conflict' | 'declined' | 'empty'; files: string[] }> {
       const { r, n } = node(missionId, nodeId);
       if (live.has(missionId)) throw new AppError('BUSY', 'Wait for the mission to finish.');
       if (n.state !== 'done' || !n.tree) throw new AppError('VALIDATION', 'This step has no changes to merge.');
