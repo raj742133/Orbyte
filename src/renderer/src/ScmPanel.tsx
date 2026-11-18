@@ -1,7 +1,9 @@
-// Source control: staged and unstaged changes, stage/unstage per file or all, and commit. No push, pull or discard.
+// Source control: changes, stage/unstage, commit (amend / undo last), discard, branch picker and Sync/Publish. No force push; pull is fast-forward only.
 // Paths and messages come from git / the user and are rendered as plain text.
-import { useState } from 'react';
-import type { GitStatus } from '../../shared/schemas/workspace';
+import { useEffect, useState } from 'react';
+import type { GithubIssues, GithubPublishCheck, GithubPulls } from '../../shared/schemas/github';
+import type { GitCommit, GitCommitDetail, GitStash, GitStatus } from '../../shared/schemas/workspace';
+import { useApi } from './project-api';
 import type { WorkspaceStore } from './workspace-store';
 
 type Entry = GitStatus['files'][number];
@@ -9,7 +11,7 @@ type Entry = GitStatus['files'][number];
 function Row({ useWs, f, staged }: { useWs: WorkspaceStore; f: Entry; staged: boolean }) {
   const code = staged ? f.index : f.worktree === '?' ? 'U' : f.worktree;
   const name = f.path.slice(f.path.lastIndexOf('/') + 1);
-  const { stage, unstage, openFile, showDiff } = useWs.getState();
+  const { stage, unstage, openFile, showDiff, discard } = useWs.getState();
   return (
     <li className="scm-row">
       <button
@@ -33,22 +35,412 @@ function Row({ useWs, f, staged }: { useWs: WorkspaceStore; f: Entry; staged: bo
       >
         {staged ? '−' : '+'}
       </button>
+      {!staged && (
+        <button type="button" className="icon-btn" aria-label={`Discard changes to ${f.path}`} title="Discard changes" onClick={() => void discard([f.path])}>
+          ↶
+        </button>
+      )}
     </li>
+  );
+}
+
+const WARN_TEXT: Record<string, string> = { node_modules: 'dependencies folder', env: 'environment file (may hold secrets)', key: 'key or certificate file', large: 'file over 100 MB' };
+
+function PublishDialog({ useWs, check, onClose }: { useWs: WorkspaceStore; check: GithubPublishCheck; onClose: () => void }) {
+  const [name, setName] = useState(check.defaultName);
+  const [isPrivate, setPrivate] = useState(true);
+  const [err, setErr] = useState('');
+  const [working, setWorking] = useState(false);
+  const submit = async () => {
+    setWorking(true);
+    const e = await useWs.getState().publishToGithub({ name: name.trim(), private: isPrivate });
+    setWorking(false);
+    if (e) setErr(e);
+    else onClose();
+  };
+  return (
+    <div className="scm-publish" role="dialog" aria-label="Publish to GitHub">
+      <h4 className="scm-group">Publish to GitHub{check.login ? ` as ${check.login}` : ''}</h4>
+      <label className="small">
+        Repository name
+        <input className="scm-branch-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+      </label>
+      <label className="option">
+        <input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} />
+        <span>Private repository</span>
+      </label>
+      {check.warnings.length > 0 && (
+        <div className="small" role="alert">
+          <p>These tracked files would be published. Remove them from git first unless that is intended:</p>
+          <ul>
+            {check.warnings.slice(0, 8).map((w) => (
+              <li key={w.kind + w.path}>
+                {w.path} ({WARN_TEXT[w.kind] ?? w.kind})
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {err && (
+        <p className="error" role="alert">
+          {err}
+        </p>
+      )}
+      <div className="scm-publish-actions">
+        <button type="button" className="scm-commit" disabled={working || !name.trim()} onClick={() => void submit()}>
+          {working ? 'Publishing…' : 'Publish'}
+        </button>
+        <button type="button" className="icon-btn" disabled={working} onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SyncBar({ useWs }: { useWs: WorkspaceStore }) {
+  const api = useApi();
+  const info = useWs((s) => s.gitInfo);
+  const busy = useWs((s) => s.gitBusy);
+  const note = useWs((s) => s.gitNote);
+  const [check, setCheck] = useState<GithubPublishCheck | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => {
+    void api.github.status().then((r) => setSignedIn(r.ok && r.data.phase === 'signedIn'));
+  }, [api, info?.remotes.length]);
+  const hasUpstream = !!info?.upstream;
+  useEffect(() => {
+    if (!hasUpstream) return;
+    // Quiet background fetch every 5 minutes while the window is focused; never pulls or pushes.
+    const id = setInterval(() => {
+      if (document.hasFocus() && useWs.getState().gitBusy === null) void useWs.getState().fetchRemote();
+    }, 300_000);
+    return () => clearInterval(id);
+  }, [useWs, hasUpstream]);
+  if (!info?.isRepo || !info.branch) return null;
+  const { sync, pushBranch, fetchRemote } = useWs.getState();
+  const noRemote = info.remotes.length === 0;
+  const publish = noRemote || !info.upstream;
+  const label = publish ? 'Publish Branch' : `Sync Changes${info.behind || info.ahead ? ` ↓${info.behind} ↑${info.ahead}` : ''}`;
+  return (
+    <div className="scm-sync">
+      <button
+        type="button"
+        className="scm-commit"
+        disabled={busy !== null || !info.hasCommits || (noRemote && !signedIn)}
+        title={noRemote && !signedIn ? 'Sign in to GitHub in Settings to publish this folder' : !info.hasCommits ? 'Commit something first' : label}
+        onClick={() => void (noRemote ? useWs.getState().publishCheck().then(setCheck) : publish ? pushBranch() : sync())}
+      >
+        {busy === 'sync' || busy === 'push' ? 'Working…' : noRemote ? 'Publish to GitHub' : label}
+      </button>
+      {check && <PublishDialog useWs={useWs} check={check} onClose={() => setCheck(null)} />}
+      {!noRemote && (
+        <button type="button" className="icon-btn" aria-label="Fetch" title="Fetch" disabled={busy !== null} onClick={() => void fetchRemote()}>
+          ⟳
+        </button>
+      )}
+      {note && (
+        <p className="small" role="status">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function BranchBar({ useWs }: { useWs: WorkspaceStore }) {
+  const info = useWs((s) => s.gitInfo);
+  const branches = useWs((s) => s.branches);
+  const busy = useWs((s) => s.gitBusy);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [err, setErr] = useState('');
+  const { loadBranches, checkoutBranch, createBranch } = useWs.getState();
+  if (!info?.isRepo || !info.hasCommits) return null;
+  const local = branches.filter((b) => !b.remote);
+  const done = (e: string | null) => {
+    setErr(e ?? '');
+    if (e === null) {
+      setCreating(false);
+      setName('');
+    }
+  };
+  return (
+    <div className="scm-branch">
+      <select
+        aria-label="Branch"
+        value={info.branch ?? ''}
+        disabled={busy !== null}
+        onFocus={() => void loadBranches()}
+        onChange={(e) => void checkoutBranch(e.target.value).then((x) => setErr(x ?? ''))}
+      >
+        {!local.some((b) => b.name === info.branch) && <option value={info.branch ?? ''}>{info.branch ?? '(detached)'}</option>}
+        {local.map((b) => (
+          <option key={b.name} value={b.name}>
+            {b.name}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="icon-btn" aria-label="New branch" title="New branch" onClick={() => setCreating((v) => !v)}>
+        +
+      </button>
+      {creating && (
+        <input
+          className="scm-branch-input"
+          aria-label="New branch name"
+          placeholder="Branch name, Enter to create"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && name.trim()) void createBranch(name.trim()).then(done);
+            if (e.key === 'Escape') setCreating(false);
+          }}
+        />
+      )}
+      {err && (
+        <p className="small" role="alert">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Extras({ useWs, conflicts }: { useWs: WorkspaceStore; conflicts: Entry[] }) {
+  const api = useApi();
+  const [stashes, setStashes] = useState<GitStash[]>([]);
+  const [log, setLog] = useState<GitCommit[]>([]);
+  const [detail, setDetail] = useState<GitCommitDetail | null>(null);
+  const [showLog, setShowLog] = useState(false);
+  const [note, setNote] = useState('');
+  const files = useWs((s) => s.git?.files.length ?? 0);
+  const loadStash = () => api.git.stashList().then((r) => setStashes(r.ok ? r.data.stashes : []));
+  useEffect(() => {
+    void loadStash();
+  }, [api, files]);
+  useEffect(() => {
+    if (showLog) void api.git.log({ limit: 50 }).then((r) => setLog(r.ok ? r.data.commits : []));
+  }, [api, showLog]);
+  const refresh = () => useWs.getState().refreshGit();
+  const act = async (p: Promise<{ ok: boolean; message?: string }>, done: string) => {
+    const r = await p;
+    setNote(r.ok ? done : r.message || 'That did not work.');
+    await refresh();
+    await loadStash();
+  };
+  return (
+    <>
+      {conflicts.length > 0 && (
+        <>
+          <h4 className="scm-group">Merge conflicts</h4>
+          <ul className="scm-list" aria-label="Merge conflicts">
+            {conflicts.map((f) => (
+              <li key={f.path} className="scm-row">
+                <span className="scm-file" title={f.path}>
+                  <span className="scm-name">{f.path}</span>
+                </span>
+                <button type="button" className="linklike" onClick={() => void act(api.git.resolveConflict({ path: f.path, side: 'ours' }), `Kept your version of ${f.path}.`)}>
+                  Accept ours
+                </button>
+                <button type="button" className="linklike" onClick={() => void act(api.git.resolveConflict({ path: f.path, side: 'theirs' }), `Took the incoming version of ${f.path}.`)}>
+                  Accept theirs
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h4 className="scm-group">
+        Stashes
+        <button type="button" className="icon-btn" aria-label="Stash changes" title="Stash changes (includes untracked files)" disabled={files === 0} onClick={() => void act(api.git.stashPush({}), 'Changes stashed.')}>
+          +
+        </button>
+      </h4>
+      {stashes.length === 0 ? (
+        <p className="muted small">No stashes.</p>
+      ) : (
+        <ul className="scm-list" aria-label="Stashes">
+          {stashes.map((st) => (
+            <li key={st.index} className="scm-row">
+              <span className="scm-file" title={st.message}>
+                <span className="scm-name">{st.message || `stash@{${st.index}}`}</span>
+              </span>
+              <button type="button" className="linklike" onClick={() => void act(api.git.stashPop({ index: st.index }), 'Stash applied.')}>
+                Pop
+              </button>
+              <button type="button" className="linklike" onClick={() => void act(api.git.stashDrop({ index: st.index }), 'Stash dropped.')}>
+                Drop
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4 className="scm-group">
+        <button type="button" className="linklike" aria-expanded={showLog} onClick={() => setShowLog((v) => !v)}>
+          {showLog ? '▾' : '▸'} History
+        </button>
+      </h4>
+      {showLog && (
+        <ul className="scm-list" aria-label="History">
+          {log.length === 0 && <li className="muted small">No commits.</li>}
+          {log.map((c) => (
+            <li key={c.hash} className="scm-row">
+              <button type="button" className="scm-file" title={`${c.author} · ${c.date}`} onClick={() => void api.git.show({ hash: c.hash }).then((r) => setDetail(r.ok ? r.data : null))}>
+                <span className="scm-name">{c.subject}</span>
+                <span className="scm-dir">{c.short}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {detail && (
+        <div role="dialog" aria-label="Commit detail">
+          <button type="button" className="linklike" onClick={() => setDetail(null)}>
+            Close
+          </button>
+          <pre className="small" style={{ whiteSpace: 'pre-wrap', maxHeight: 260, overflow: 'auto' }}>
+            {detail.diff}
+            {detail.truncated ? '\n… truncated' : ''}
+          </pre>
+        </div>
+      )}
+      {note && (
+        <p className="small" role="status">
+          {note}
+        </p>
+      )}
+    </>
+  );
+}
+
+function GithubPanel() {
+  const api = useApi();
+  const [open, setOpen] = useState(false);
+  const [pulls, setPulls] = useState<GithubPulls['items']>([]);
+  const [issues, setIssues] = useState<GithubIssues['items']>([]);
+  const [title, setTitle] = useState('');
+  const [draft, setDraft] = useState(true);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    const [p, i] = await Promise.all([api.github.pulls({}), api.github.issues({})]);
+    setNote(!p.ok ? p.message : !i.ok ? i.message : '');
+    setPulls(p.ok ? p.data.items : []);
+    setIssues(i.ok ? i.data.items : []);
+  };
+  useEffect(() => {
+    if (open) void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const create = async () => {
+    setBusy(true);
+    const r = await api.github.createPull({ title: title.trim(), draft });
+    setBusy(false);
+    if (!r.ok) return setNote(r.message);
+    if (r.data.cancelled) return setNote('Cancelled.');
+    setTitle('');
+    setNote(`Pull request opened: ${r.data.url}`);
+    void load();
+  };
+  return (
+    <>
+      <h4 className="scm-group">
+        <button type="button" className="linklike" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? '▾' : '▸'} Pull requests &amp; issues
+        </button>
+      </h4>
+      {open && (
+        <>
+          <input className="scm-message" aria-label="Pull request title" placeholder="Title for a new pull request from this branch" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <label className="small">
+            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} /> Draft
+          </label>
+          <button type="button" className="scm-commit" disabled={busy || !title.trim()} onClick={() => void create()}>
+            Open pull request
+          </button>
+          <ul className="scm-list" aria-label="Open pull requests">
+            {pulls.length === 0 && <li className="muted small">No open pull requests.</li>}
+            {pulls.map((p) => (
+              <li key={p.number} className="scm-row" title={`${p.head} → ${p.base}`}>
+                <span className="scm-name">
+                  #{p.number} {p.title}
+                </span>
+                <span className="scm-dir">
+                  {p.draft ? 'draft · ' : ''}
+                  {p.author}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <ul className="scm-list" aria-label="Open issues">
+            {issues.length === 0 && <li className="muted small">No open issues.</li>}
+            {issues.map((i) => (
+              <li key={i.number} className="scm-row">
+                <span className="scm-name">
+                  #{i.number} {i.title}
+                </span>
+                <span className="scm-dir">{i.labels.join(', ') || i.author}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {note && (
+        <p className="small" role="status">
+          {note}
+        </p>
+      )}
+    </>
+  );
+}
+
+function CloneBox() {
+  const api = useApi();
+  const [url, setUrl] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (!url.trim() || busy) return;
+    setBusy(true);
+    setNote('');
+    const r = await api.github.clone({ url: url.trim() });
+    setBusy(false);
+    if (!r.ok) setNote(r.message || 'Clone failed.');
+    else setNote(r.data.cancelled ? 'Clone cancelled.' : `Cloned to ${r.data.path}. Use Open Folder to start working in it.`);
+  };
+  return (
+    <section className="scm" aria-label="Clone repository">
+      <h3 className="scm-title">Clone from GitHub</h3>
+      <input className="scm-message" aria-label="Repository URL" placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
+      <p className="muted small">You will pick the parent folder next. Uses your GitHub sign-in for private repositories.</p>
+      <button type="button" className="scm-commit" disabled={busy || !url.trim()} onClick={() => void go()}>
+        {busy ? 'Cloning…' : 'Clone'}
+      </button>
+      {note && (
+        <p className="small" role="status">
+          {note}
+        </p>
+      )}
+    </section>
   );
 }
 
 export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
   const git = useWs((s) => s.git);
+  useEffect(() => {
+    void useWs.getState().refreshGit();
+  }, [useWs]);
   const [message, setMessage] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!git?.isRepo) return null;
+  if (!git?.isRepo) return <CloneBox />;
   const conflicted = (f: Entry) => f.index === 'U' || f.worktree === 'U';
   // Porcelain v2 uses '.' for "unchanged"; '??' is an untracked file (staging it adds it).
   const has = (c: string) => c !== '.' && c.trim() !== '';
   const staged = git.files.filter((f) => has(f.index) && f.index !== '?' && !conflicted(f));
   const changes = git.files.filter((f) => has(f.worktree) && !conflicted(f));
-  const { stage, unstage, commit } = useWs.getState();
+  const conflicts = git.files.filter(conflicted);
+  const { stage, unstage, commit, discard, amend, undoCommit } = useWs.getState();
 
   const submit = async () => {
     if (!message.trim() || !staged.length || busy) return;
@@ -64,6 +456,7 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
   return (
     <section className="scm" aria-label="Source control">
       <h3 className="scm-title">Source control</h3>
+      <BranchBar useWs={useWs} />
       <textarea
         className="scm-message"
         aria-label="Commit message"
@@ -84,11 +477,25 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
       <button type="button" className="scm-commit" disabled={busy || !message.trim() || !staged.length} onClick={() => void submit()}>
         Commit{staged.length ? ` (${staged.length})` : ''}
       </button>
+      <div className="scm-more">
+        <button
+          type="button"
+          className="linklike"
+          title="Replace the last commit with what is staged and the message above (empty message keeps the old one)"
+          onClick={() => void amend(message.trim() || undefined).then((e) => (e === null ? (setMessage(''), setNote('Amended.')) : setNote(e)))}
+        >
+          Amend last
+        </button>
+        <button type="button" className="linklike" title="Undo the last commit and keep its changes staged" onClick={() => void undoCommit().then((e) => setNote(e ?? 'Last commit undone; changes are staged.'))}>
+          Undo last commit
+        </button>
+      </div>
       {note && (
         <p className="small" role="status">
           {note}
         </p>
       )}
+      <SyncBar useWs={useWs} />
       {staged.length > 0 && (
         <>
           <h4 className="scm-group">
@@ -107,9 +514,14 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
       <h4 className="scm-group">
         Changes
         {changes.length > 0 && (
-          <button type="button" className="icon-btn" aria-label="Stage all" title="Stage all" onClick={() => void stage(changes.map((f) => f.path))}>
-            +
-          </button>
+          <>
+            <button type="button" className="icon-btn" aria-label="Discard all changes" title="Discard all changes" onClick={() => void discard(changes.map((f) => f.path))}>
+              ↶
+            </button>
+            <button type="button" className="icon-btn" aria-label="Stage all" title="Stage all" onClick={() => void stage(changes.map((f) => f.path))}>
+              +
+            </button>
+          </>
         )}
       </h4>
       {changes.length === 0 ? (
@@ -121,6 +533,8 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
           ))}
         </ul>
       )}
+      <Extras useWs={useWs} conflicts={conflicts} />
+      <GithubPanel />
     </section>
   );
 }

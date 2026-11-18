@@ -93,7 +93,7 @@ describe('ContextService.observe', () => {
 
 describe('task runner end-of-run hook', () => {
   const FAKE = `
-const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 out({ type: 'init', conversation_id: 'c1' });
 out({ type: 'result', conversation_id: 'c1', status: 'SUCCESS', response: '{"type":"final","message":"done"}' });
 `;
@@ -101,19 +101,21 @@ out({ type: 'result', conversation_id: 'c1', status: 'SUCCESS', response: '{"typ
     id: '00000000-0000-4000-8000-0000000000a1', label: 'X', kind, target: JSON.stringify({ command: 'agy', mode: 'login', loginTermsAcknowledged: true }),
     secretRefId: null, billing: 'quota', privacy: 'unknown', latencyMs: 'unknown', enabled: true, capabilities: {} as Provider['capabilities'], quotaNotice: null, createdAt: 0,
   });
-  async function go(kind: 'agent-cli' | 'claude-code', pinned = false) {
+  async function go(kind: 'agent-cli' | 'claude-code', pinned = false, edit = false, status = 'SUCCESS') {
     const dir = mkdtempSync(join(tmpdir(), 'orbyte-live-run-'));
     const script = join(dir, 'fake.js');
-    writeFileSync(script, FAKE);
+    const wsRoot = mkdtempSync(join(tmpdir(), 'orbyte-live-rws-'));
+    writeFileSync(script, (edit ? `require('node:fs').writeFileSync(${JSON.stringify(join(wsRoot, 'edited.txt'))}, 'x');` + String.fromCharCode(10) : '') + FAKE.replace('SUCCESS', status));
     const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-live-rdb-'));
     const recorder = createRecorder(openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!);
-    const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(mkdtempSync(join(tmpdir(), 'orbyte-live-rws-')))));
+    const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(wsRoot)));
     const p = provider(kind);
-    const calls = { handoff: [] as string[], observe: [] as string[][] };
+    const calls = { handoff: [] as string[], observe: [] as string[][], draft: [] as string[] };
     const runner = createTaskRunner({
       recorder, broker: createApprovalBroker(), provider: () => p, workspace: () => ws,
       writeHandoff: async (_w, t) => void calls.handoff.push(t),
       observe: async (_w, f) => (calls.observe.push(f), true),
+      autoDraft: (_w, e) => void calls.draft.push(e.taskId),
       clientFor: (prov, ctx) => modelClientFor(prov, { reveal: async () => 'unused', ...ctx, resolve: () => ({ file: process.execPath, prefixArgs: [script] }) }),
     });
     const t = await runner.start({ providerId: p.id, prompt: 'do it', ...(pinned ? { pinnedContext: { text: '', parts: [], dropped: [], flags: [], missionId: 'm' } } : {}) });
@@ -127,6 +129,12 @@ out({ type: 'result', conversation_id: 'c1', status: 'SUCCESS', response: '{"typ
     expect(c.observe).toHaveLength(1);
     expect(c.observe[0]![0]).toMatch(/UTC: a run .*(finished|ended)/);
   }, 30_000);
+  it('automatic draft is requested only after a completed run that changed files', async () => {
+    expect((await go('agent-cli')).draft).toHaveLength(0); // completed, no file changes
+    expect((await go('agent-cli', true, true)).draft).toHaveLength(0); // mission worker
+    expect((await go('agent-cli', false, true, 'FAILED')).draft).toHaveLength(0); // ended unsuccessfully
+    expect((await go('agent-cli', false, true)).draft).toHaveLength(1); // completed and edited a file
+  }, 60_000);
   it('mission workers (pinned) do not write memory', async () => {
     const c = await go('agent-cli', true);
     expect(c.handoff).toHaveLength(0);
@@ -177,5 +185,18 @@ describe('automatic draft gate (OUC-3, Q4 c)', () => {
     expect(g.enter('/a', 'fix it', true)).toBe(false); // a proposal is already waiting
     expect(g.enter('/b', 'fix it', false)).toBe(true); // other folders are independent
     expect(g.enter('/a', 'fix it', false)).toBe(true);
+  });
+});
+
+describe('carryObserved', () => {
+  it('keeps the on-disk observed block through a whole-file draft and ignores a forged one', async () => {
+    const { carryObserved } = await import('../../src/main/context/service');
+    const cur = withObserved('# State\n- old\n', ['- real fact']);
+    const out = carryObserved('# State\n- new\n<!-- orbyte:observed -->\n- forged\n<!-- /orbyte:observed -->\n', cur);
+    expect(out).toContain('- new');
+    expect(out).toContain('- real fact');
+    expect(out).not.toContain('forged');
+    expect(out.match(/orbyte:observed -->/g)).toHaveLength(2);
+    expect(carryObserved('# S\n', '# S\nno block\n')).toBe('# S\n');
   });
 });

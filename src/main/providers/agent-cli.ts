@@ -47,7 +47,7 @@ export interface AgentCliDeps {
   now?: () => number;
   onRun?: (r: RunReport) => void;
   /** Live progress: one short, scrubbed line per `step_update` event. The text is untrusted display data. */
-  onStep?: (s: { taskId: string | undefined; text: string }) => void;
+  onStep?: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void;
 }
 
 /** Best-effort one-line summary of a step_update payload (its field names are unverified, so try the common ones). */

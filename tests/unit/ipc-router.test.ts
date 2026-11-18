@@ -5,6 +5,7 @@ import { CONTEXT_KEYS } from '../../src/main/context/handlers';
 import { AppError } from '../../src/main/errors';
 import { createRedactor } from '../../src/main/redact';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
+const GH = () => ({ configured: false, phase: 'idle' as const, login: null, userCode: null, verificationUri: null, error: null });
 
 const ORIGIN = 'app://orbyte/index.html';
 const SECRET = 'super-secret-value-123';
@@ -37,6 +38,33 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'git:stage': () => ({ ok: true }),
     'git:unstage': () => ({ ok: true }),
     'git:commit': () => ({ ok: true }),
+    'git:info': () => ({ isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, hasCommits: false, remotes: [] }),
+    'git:branches': () => ({ branches: [] }),
+    'git:checkout': () => ({ ok: true }),
+    'git:createBranch': () => ({ ok: true }),
+    'git:fetch': () => ({ ok: true, summary: '' }),
+    'git:pull': () => ({ ok: true, summary: '' }),
+    'git:push': () => ({ ok: true, summary: '' }),
+    'git:discard': () => ({ ok: true, discarded: 0, cancelled: false }),
+    'git:amend': () => ({ ok: true }),
+    'git:undoCommit': () => ({ ok: true }),
+    'git:log': () => ({ commits: [] }),
+    'git:show': () => ({ hash: 'abc1234', diff: '', truncated: false }),
+    'git:stashList': () => ({ stashes: [] }),
+    'git:stashPush': () => ({ ok: true, summary: '' }),
+    'git:stashPop': () => ({ ok: true, summary: '' }),
+    'git:stashDrop': () => ({ ok: true, cancelled: false }),
+    'git:resolveConflict': () => ({ ok: true }),
+    'github:status': GH,
+    'github:signIn': GH,
+    'github:cancelSignIn': GH,
+    'github:signOut': GH,
+    'github:clone': () => ({ ok: true as const, cancelled: true, path: null }),
+    'github:publishCheck': () => ({ login: null, defaultName: 'x', hasOrigin: false, hasCommits: true, warnings: [] }),
+    'github:publish': () => ({ ok: true as const, cancelled: true, url: null }),
+    'github:pulls': () => ({ items: [] }),
+    'github:issues': () => ({ items: [] }),
+    'github:createPull': () => ({ ok: true as const, cancelled: true, url: null }),
     'terminal:create': () => ({ id: 1, pid: 1, shell: 'powershell' }),
     'terminal:write': () => null,
     'terminal:resize': () => null,

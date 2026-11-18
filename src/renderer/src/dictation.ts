@@ -1,6 +1,6 @@
 // Push-to-dictate for the task composer. The microphone is opened only after the user presses the button (and, the first time,
 // agrees to the on-device model download). Audio goes to the main process as 16 kHz mono PCM; nothing is stored or uploaded.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import { confirmDialog } from './ConfirmDialog';
 
@@ -23,6 +23,8 @@ export interface Dictation {
   /** True after stopping, until the more accurate transcript has replaced the live one. */
   refining: boolean;
   error: string | null;
+  /** Latest microphone loudness, 0..1. A ref so the waveform can read it every frame without re-rendering. */
+  level: MutableRefObject<number>;
   toggle: () => void;
 }
 
@@ -43,6 +45,7 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
   const [failed, setFailed] = useState(false);
   const cancelling = useRef(false);
   const rig = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | null>(null);
+  const level = useRef(0);
   const cb = useRef(onText);
   cb.current = onText;
 
@@ -69,6 +72,7 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
     const r = rig.current;
     rig.current = null;
     if (!r) return;
+    level.current = 0;
     r.node.onaudioprocess = null;
     r.node.disconnect();
     r.stream.getTracks().forEach((t) => t.stop());
@@ -128,7 +132,13 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
       node.onaudioprocess = (ev) => {
         const f = ev.inputBuffer.getChannelData(0);
         const pcm = new Int16Array(f.length);
-        for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i] ?? 0)) * 32767;
+        let e = 0;
+        for (let i = 0; i < f.length; i++) {
+          const v = Math.max(-1, Math.min(1, f[i] ?? 0));
+          pcm[i] = v * 32767;
+          e += v * v;
+        }
+        level.current = Math.min(1, Math.sqrt(e / Math.max(1, f.length)) * 6);
         void voice.audio({ pcm: toBase64(pcm) });
       };
       const src = ctx.createMediaStreamSource(stream);
@@ -153,5 +163,5 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
     void voice?.cancel({});
   }, [voice]);
 
-  return { download, cancelDownload, failed, listening, busy, refining, error, toggle: () => void toggle() };
+  return { download, cancelDownload, failed, listening, busy, refining, error, level, toggle: () => void toggle() };
 }

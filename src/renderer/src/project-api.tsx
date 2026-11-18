@@ -5,6 +5,8 @@ import type { OrbyteBridge } from '../../shared/ipc/api';
 
 const SCOPED = new Set(['workspace', 'git', 'terminal', 'preview', 'proof', 'context', 'missions']);
 const SCOPED_TASKS = new Set(['run', 'undo', 'cancel']);
+/** github: only publish talks about a project's folder; sign-in state is app-wide. */
+const SCOPED_GITHUB = new Set(['publishCheck', 'publish', 'pulls', 'issues', 'createPull']);
 
 export function scopedApi(api: OrbyteBridge, projectId: string): OrbyteBridge {
   if (projectId === 'default') return api;
@@ -12,14 +14,14 @@ export function scopedApi(api: OrbyteBridge, projectId: string): OrbyteBridge {
   // must return that exact value, so a Proxy would throw on every access.
   const out: Record<string, unknown> = {};
   for (const [ns, group] of Object.entries(api as unknown as Record<string, unknown>)) {
-    if (ns === 'events' || !group || typeof group !== 'object' || (!SCOPED.has(ns) && ns !== 'tasks')) {
+    if (ns === 'events' || !group || typeof group !== 'object' || (!SCOPED.has(ns) && ns !== 'tasks' && ns !== 'github')) {
       out[ns] = group;
       continue;
     }
     const wrapped: Record<string, unknown> = {};
     for (const [method, fn] of Object.entries(group as Record<string, unknown>)) {
       wrapped[method] =
-        typeof fn !== 'function' || (ns === 'tasks' && !SCOPED_TASKS.has(method))
+        typeof fn !== 'function' || (ns === 'tasks' && !SCOPED_TASKS.has(method)) || (ns === 'github' && !SCOPED_GITHUB.has(method))
           ? fn
           : (arg?: unknown) =>
               (fn as (a: unknown) => unknown)({ ...(arg && typeof arg === 'object' ? arg : {}), projectId });

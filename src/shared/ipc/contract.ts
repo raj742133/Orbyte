@@ -1,9 +1,25 @@
 // The single IPC contract table (ARCHITECTURE §3).
 import { z } from 'zod';
+import { GithubCreatePullRequest, GithubIssues, GithubPulls, GithubCloneRequest, GithubCloneResult, GithubPublishCheck, GithubPublishRequest, GithubPublishResult, GithubState } from '../schemas/github';
 import { AppInfo, SecretRef, SecretStoreRequest, Settings, SettingsPatch } from '../schemas/app';
 import {
   FileContent,
+  GitAmendRequest,
+  GitBranchRequest,
+  GitBranches,
   GitDiff,
+  GitDiscardResult,
+  GitLog,
+  GitLogRequest,
+  GitCommitDetail,
+  GitShowRequest,
+  GitStashes,
+  GitStashPushRequest,
+  GitStashIndexRequest,
+  GitStashDropResult,
+  GitResolveRequest,
+  GitInfo,
+  GitSyncResult,
   GitCommitRequest,
   GitDiffRequest,
   GitPathsRequest,
@@ -69,6 +85,18 @@ export const CONTRACT = {
     response: z.object({ deleted: z.boolean() }).strict(),
     permission: 'write',
   },
+  // G2: GitHub sign-in. Only the user code and login cross IPC; the token stays in main.
+  'github:status': { request: NoArgs, response: GithubState, permission: 'read' },
+  'github:signIn': { request: NoArgs, response: GithubState, permission: 'write' },
+  'github:cancelSignIn': { request: NoArgs, response: GithubState, permission: 'write' },
+  'github:signOut': { request: NoArgs, response: GithubState, permission: 'write' },
+  // Publish creates a repo on GitHub: main shows a native confirmation first; the token never reaches the renderer.
+  'github:publishCheck': { request: scopedNone, response: GithubPublishCheck, permission: 'read' },
+  'github:clone': { request: GithubCloneRequest, response: GithubCloneResult, permission: 'write' },
+  'github:pulls': { request: scopedNone, response: GithubPulls, permission: 'read' },
+  'github:issues': { request: scopedNone, response: GithubIssues, permission: 'read' },
+  'github:createPull': { request: scoped(GithubCreatePullRequest), response: GithubPublishResult, permission: 'write' },
+  'github:publish': { request: scoped(GithubPublishRequest), response: GithubPublishResult, permission: 'write' },
   // Opening a folder only reads; the root comes from the native picker in main, never from the renderer.
   'workspace:open': { request: scopedNone, response: WorkspaceInfo, permission: 'read' },
   'workspace:current': { request: scopedNone, response: WorkspaceInfo, permission: 'read' },
@@ -87,6 +115,25 @@ export const CONTRACT = {
   'git:stage': { request: scoped(GitPathsRequest), response: OkResult, permission: 'write' },
   'git:unstage': { request: scoped(GitPathsRequest), response: OkResult, permission: 'write' },
   'git:commit': { request: scoped(GitCommitRequest), response: OkResult, permission: 'write' },
+  'git:info': { request: scopedNone, response: GitInfo, permission: 'read' },
+  'git:branches': { request: scopedNone, response: GitBranches, permission: 'read' },
+  'git:checkout': { request: scoped(GitBranchRequest), response: OkResult, permission: 'write' },
+  'git:createBranch': { request: scoped(GitBranchRequest), response: OkResult, permission: 'write' },
+  // Network operations: user-initiated only. Hooks are disabled, no force, pull is fast-forward only.
+  'git:fetch': { request: scopedNone, response: GitSyncResult, permission: 'write' },
+  'git:pull': { request: scopedNone, response: GitSyncResult, permission: 'write' },
+  'git:push': { request: scopedNone, response: GitSyncResult, permission: 'write' },
+  // Discard asks for a native confirmation in main; untracked files go to the OS trash.
+  'git:discard': { request: scoped(GitPathsRequest), response: GitDiscardResult, permission: 'write' },
+  'git:amend': { request: scoped(GitAmendRequest), response: OkResult, permission: 'write' },
+  'git:undoCommit': { request: scopedNone, response: OkResult, permission: 'write' },
+  'git:log': { request: scoped(GitLogRequest), response: GitLog, permission: 'read' },
+  'git:show': { request: scoped(GitShowRequest), response: GitCommitDetail, permission: 'read' },
+  'git:stashList': { request: scopedNone, response: GitStashes, permission: 'read' },
+  'git:stashPush': { request: scoped(GitStashPushRequest), response: GitSyncResult, permission: 'write' },
+  'git:stashPop': { request: scoped(GitStashIndexRequest), response: GitSyncResult, permission: 'write' },
+  'git:stashDrop': { request: scoped(GitStashIndexRequest), response: GitStashDropResult, permission: 'write' },
+  'git:resolveConflict': { request: scoped(GitResolveRequest), response: OkResult, permission: 'write' },
   // Starting a shell or typing into it runs commands, so both are blocked in safe mode. Resize and kill are not.
   'terminal:create': { request: scoped(TerminalCreateRequest), response: TerminalInfo, permission: 'write' },
   'terminal:write': { request: scoped(TerminalWriteRequest), response: z.null(), permission: 'write' },

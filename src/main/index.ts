@@ -12,6 +12,8 @@ import { openDatabase, scrubBackups, type OpenResult } from './persistence/db';
 import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
 import { createSecretsService } from './secrets';
+import { createGithubAuth } from './github/auth';
+import { cloneRepo } from './git';
 import { createProviderRegistry } from './providers/registry';
 import { providerHandlers } from './providers/handlers';
 import { createRecorder } from './agent/recorder';
@@ -62,7 +64,7 @@ const missionServices = new Map<string, MissionService>();
 const agentSlots = createLimiter(3);
 const MAX_TOTAL_TERMINALS = 6;
 let nextTerminalId = 1;
-const WORKSPACE_KEYS = ['workspace:open', 'workspace:current', 'workspace:list', 'workspace:read', 'workspace:write', 'workspace:mkdir', 'workspace:rename', 'workspace:delete', 'workspace:reveal', 'workspace:files', 'workspace:search', 'git:status', 'git:diff', 'git:stage', 'git:unstage', 'git:commit'] as const;
+const WORKSPACE_KEYS = ['workspace:open', 'workspace:current', 'workspace:list', 'workspace:read', 'workspace:write', 'workspace:mkdir', 'workspace:rename', 'workspace:delete', 'workspace:reveal', 'workspace:files', 'workspace:search', 'git:status', 'git:diff', 'git:stage', 'git:unstage', 'git:commit', 'git:info', 'git:branches', 'git:checkout', 'git:createBranch', 'git:fetch', 'git:pull', 'git:push', 'github:publishCheck', 'github:publish', 'github:pulls', 'github:issues', 'github:createPull', 'git:discard', 'git:amend', 'git:undoCommit', 'git:log', 'git:show', 'git:stashList', 'git:stashPush', 'git:stashPop', 'git:stashDrop', 'git:resolveConflict'] as const;
 let skillContext: ((prompt: string) => Promise<{ lines: string[]; names: string[] }>) | null = null;
 
 function applyTheme(theme: Settings['theme']): void {
@@ -122,6 +124,13 @@ function start(store: OpenResult): void {
   const secrets = createSecretsService(store.db, safeStorage, redactor, confirmSecret, Date.now, (id) =>
     scrubBackups(join(app.getPath('userData'), 'backups'), id),
   );
+  const github = createGithubAuth({
+    secrets,
+    redactor,
+    clientId: process.env.ORBYTE_GITHUB_CLIENT_ID,
+    fetch: (url, init) => fetch(url, init),
+    openUrl: (url) => shell.openExternal(url),
+  });
   const providers = createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id));
   // Flight Recorder: work left open by a previous run is recorded as interrupted, never resumed.
   // In safe mode the (read-only) DB still serves history reads; recovery waits for a normal start.
@@ -221,7 +230,7 @@ The agent may read files here and propose changes. Each change still needs your 
       // OUC-3 (Q4 c): automatic memory draft after a completed run that changed files. One CLI turn, gated and spaced; the result is only a pending proposal.
       autoDraft: (w, e) => {
         void (async () => {
-          if ((await contextService.status(w)).mode !== 'on') return;
+          if (!settings.get().autoDraft || (await contextService.status(w)).mode !== 'on') return;
           const pending = (await contextService.proposals(w)).some((p) => p.file === 'STATE.md' && p.state === 'pending');
           if (!autoDraftGate.enter(w.root, e.prompt, pending)) return;
           try {
@@ -254,6 +263,21 @@ The preview will load this local server in an isolated window. Its pages are unt
       (abs) => shell.trashItem(abs),
       () => mainWindow?.webContents.send('workspace:changed', { at: Date.now(), projectId: id }),
       (abs) => shell.showItemInFolder(abs),
+      async (message, detail) => {
+        if (!mainWindow) return false;
+        const r = await dialog.showMessageBox(mainWindow, { type: 'warning', buttons: ['Discard', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: message.slice(0, 120), detail: detail.slice(0, 600) });
+        return r.response === 0;
+      },
+      {
+        login: () => github.state().login,
+        token: () => github.token(),
+        fetch: (url, init) => fetch(url, init),
+        confirm: async (message, detail) => {
+          if (!mainWindow) return false;
+          const r = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Create and push', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: message.slice(0, 160), detail: detail.slice(0, 600) });
+          return r.response === 0;
+        },
+      },
     ],
     terminals: {
       nextId: () => nextTerminalId++,
@@ -426,6 +450,20 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     'secrets:list': () => secrets.list(),
     'secrets:store': (req) => secrets.store(req),
     'secrets:delete': ({ id }) => secrets.remove(id),
+    'github:status': () => github.state(),
+    'github:signIn': () => github.signIn(),
+    'github:cancelSignIn': () => github.cancel(),
+    'github:signOut': () => github.signOut(),
+    'github:clone': async ({ url }) => {
+      const m = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(url.trim());
+      if (!m?.[1] || m[1] === '.' || m[1] === '..') throw new AppError('VALIDATION', 'Enter a URL like https://github.com/owner/repo');
+      const parent = await pickFolder();
+      if (!parent) return { ok: true as const, cancelled: true, path: null };
+      const dest = join(parent, m[1]);
+      const token = github.state().phase === 'signedIn' ? await github.token() : undefined;
+      await cloneRepo(url.trim().replace(/\/$/, ''), dest, token);
+      return { ok: true as const, cancelled: false, path: dest };
+    },
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
     ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),

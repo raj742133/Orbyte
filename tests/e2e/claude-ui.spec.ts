@@ -129,6 +129,7 @@ test('Autonomous mode is opt-in per run and an applied chat offers Undo this run
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await page.getByRole('button', { name: 'Chat history' }).click();
   await page.getByText('first question').first().click();
+  await page.getByRole('button', { name: /Options/ }).click();
   await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('ask');
   await page.getByLabel('Mode', { exact: true }).selectOption('auto');
   await page.locator('#asst-prompt').fill('edit things');

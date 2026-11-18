@@ -21,6 +21,10 @@ export type OrbyteApi = {
 export interface TaskProgressEvent {
   taskId: string;
   text: string;
+  /** The code or command the step is writing or running (Write/Edit/Bash input), capped. Untrusted: render as plain text. */
+  code?: string;
+  /** A live draft update: show it in the preview only, not as a step in the list or log. */
+  partial?: boolean;
   at: number;
 }
 /** Usage reported by a CLI after a run. Every field is optional: a CLI only reports what it exposes. Display only. */
