@@ -162,3 +162,20 @@ describe('drift from CLAUDE.md / AGENTS.md (Orbyte memory is the master)', () =>
     expect((await svc.status(ws)).sourceDrift).toEqual([]);
   });
 });
+
+describe('automatic draft gate (OUC-3, Q4 c)', () => {
+  it('spaces drafts, skips the draft run itself, in-flight folders and folders with a pending proposal', async () => {
+    const { createAutoDraftGate, DRAFT_PROMPT } = await import('../../src/main/context/draft');
+    let t = 0;
+    const g = createAutoDraftGate({ gapMs: 1000, now: () => t });
+    expect(g.enter('/a', 'fix it', false)).toBe(true);
+    expect(g.enter('/a', 'fix it', false)).toBe(false); // in flight
+    g.done('/a');
+    expect(g.enter('/a', 'fix it', false)).toBe(false); // inside the gap
+    t = 2000;
+    expect(g.enter('/a', DRAFT_PROMPT, false)).toBe(false); // the draft run does not trigger itself
+    expect(g.enter('/a', 'fix it', true)).toBe(false); // a proposal is already waiting
+    expect(g.enter('/b', 'fix it', false)).toBe(true); // other folders are independent
+    expect(g.enter('/a', 'fix it', false)).toBe(true);
+  });
+});

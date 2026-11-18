@@ -28,3 +28,32 @@ export function withInbox(state: string, inbox: string): string {
   const base = state.replace(/\s+$/, '');
   return `${base}${base ? '\n\n' : ''}${INBOX_HEADING}\n${quoted}\n`;
 }
+
+/** Spacing between automatic drafts for one folder. Each draft is one real model turn of the user's CLI quota. */
+export const AUTO_DRAFT_MIN_GAP_MS = 30 * 60 * 1000;
+
+/**
+ * OUC-3 (Q4 c): decides whether a finished run should trigger an automatic draft. Pure bookkeeping, no I/O.
+ * Never for the draft run itself, never while one is in flight for the folder, never within the gap, never if the user
+ * already has a STATE.md proposal waiting (so drafts cannot pile up).
+ */
+export function createAutoDraftGate(opts?: { gapMs?: number; now?: () => number }) {
+  const gap = opts?.gapMs ?? AUTO_DRAFT_MIN_GAP_MS;
+  const now = opts?.now ?? Date.now;
+  const last = new Map<string, number>();
+  const busy = new Set<string>();
+  return {
+    /** True and marks the folder busy when a draft may run now. Call `done` when it ends. */
+    enter(root: string, prompt: string, pendingStateProposal: boolean): boolean {
+      if (prompt === DRAFT_PROMPT || pendingStateProposal || busy.has(root)) return false;
+      const at = last.get(root);
+      if (at !== undefined && now() - at < gap) return false;
+      busy.add(root);
+      last.set(root, now());
+      return true;
+    },
+    done(root: string): void {
+      busy.delete(root);
+    },
+  };
+}
