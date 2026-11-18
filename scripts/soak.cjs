@@ -41,12 +41,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cycles++;
     if (cycles % 15 === 0) { await page.reload(); await page.waitForSelector('.workbench'); await openWs(); }
     await sleep(25_000);
-    samples.push({ min: +((Date.now() - t0) / 60000).toFixed(1), ...(await metrics()) });
+    const heap = { mainHeapMb: await app.evaluate(() => Math.round(process.memoryUsage().heapUsed / 1048576)), rendHeapMb: await page.evaluate(() => Math.round((performance.memory ? performance.memory.usedJSHeapSize : 0) / 1048576)) };
+    samples.push({ min: +((Date.now() - t0) / 60000).toFixed(1), ...(await metrics()), ...heap });
     if (samples.length % 6 === 0) console.log(JSON.stringify(samples[samples.length - 1]));
   }
   const avg = (a) => Math.round(a.reduce((s, x) => s + x.mb, 0) / a.length);
   const k = Math.max(1, Math.floor(samples.length / 5));
-  const out = { crashed, cycles, samples: samples.length, firstMb: avg(samples.slice(0, k)), lastMb: avg(samples.slice(-k)), peakMb: Math.max(...samples.map((s) => s.mb)), maxCpu: Math.max(...samples.map((s) => s.cpu)), procs: samples.length ? samples[samples.length - 1].n : 0 };
+  const out = { crashed, cycles, samples: samples.length, firstMb: avg(samples.slice(0, k)), lastMb: avg(samples.slice(-k)), peakMb: Math.max(...samples.map((s) => s.mb)), maxCpu: Math.max(...samples.map((s) => s.cpu)), mainHeapFirst: samples[0] && samples[0].mainHeapMb, mainHeapLast: samples.length && samples[samples.length - 1].mainHeapMb, rendHeapFirst: samples[0] && samples[0].rendHeapMb, rendHeapLast: samples.length && samples[samples.length - 1].rendHeapMb, procs: samples.length ? samples[samples.length - 1].n : 0 };
   console.log(JSON.stringify({ result: out }));
   if (!crashed) await app.close();
   process.exit(crashed ? 1 : 0);
