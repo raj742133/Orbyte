@@ -1,55 +1,85 @@
-// Utility-process entry: runs the sherpa-onnx streaming recognizer off the main thread. int8 model, one thread (R24).
+// Utility-process entry: runs NVIDIA Parakeet (sherpa-onnx, int8) off the main thread for live dictation (R24: kept to a few threads).
+// Parakeet is an offline model, so speech is cut into utterances by a simple energy gate; the open utterance is re-decoded about
+// every 0.8 s of new speech (partial) and decoded once more when a pause ends it (final).
 // Messages in: {type:'start', dir} | {type:'pcm', samples: Float32Array} | {type:'stop'}. Out: ready | text | stopped | error.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 const port = (process as unknown as { parentPort: { on(e: 'message', cb: (m: { data: any }) => void): void; postMessage(m: unknown): void } }).parentPort;
 const nodeRequire = createRequire(__filename);
+const RATE = 16000;
+const PREROLL = RATE * 0.3; // audio kept from just before speech starts
+const PAUSE = RATE * 0.7; // silence that ends an utterance
+const REDECODE = RATE * 0.8; // new speech between partial decodes
+const MAX_SEG = RATE * 25; // an utterance is cut here so one decode stays bounded
 let recognizer: any = null;
-let stream: any = null;
+let pre: Float32Array[] = [];
+let preLen = 0;
+let seg: Float32Array[] = [];
+let segLen = 0;
+let speaking = false;
+let silence = 0;
+let sinceDecode = 0;
 let last = '';
-let modelDir = '';
-// Audio of this dictation, kept in memory only, for the Parakeet re-pass on stop (capped at 5 minutes).
-const MAX_SAMPLES = 16000 * 300;
-const SEGMENT = 16000 * 25; // decoded in pieces to bound memory
-let chunks: Float32Array[] = [];
-let total = 0;
-let capped = false;
+let noise = 0.003;
 
-/** Loads Parakeet only now, transcribes the captured audio in 25 s pieces, and lets it go with the process. */
-function refine(): string {
-  const sherpa = nodeRequire('sherpa-onnx-node');
-  const all = new Float32Array(total);
+function decode(parts: Float32Array[], len: number): string {
+  const all = new Float32Array(len);
   let o = 0;
-  for (const c of chunks) {
+  for (const c of parts) {
     all.set(c, o);
     o += c.length;
   }
-  const wr = new sherpa.OfflineRecognizer({
-    featConfig: { sampleRate: 16000, featureDim: 80 },
-    modelConfig: { transducer: { encoder: join(modelDir, 'parakeet-encoder.int8.onnx'), decoder: join(modelDir, 'parakeet-decoder.int8.onnx'), joiner: join(modelDir, 'parakeet-joiner.int8.onnx') }, tokens: join(modelDir, 'parakeet-tokens.txt'), modelType: 'nemo_transducer', numThreads: 2, provider: 'cpu' },
-  });
-  const parts: string[] = [];
-  for (let i = 0; i < all.length; i += SEGMENT) {
-    const s = wr.createStream();
-    s.acceptWaveform({ sampleRate: 16000, samples: all.subarray(i, i + SEGMENT) });
-    wr.decode(s);
-    const t = String(wr.getResult(s).text ?? '').trim();
-    if (t) parts.push(t);
-  }
-  return parts.join(' ');
+  const s = recognizer.createStream();
+  s.acceptWaveform({ sampleRate: RATE, samples: all });
+  recognizer.decode(s);
+  return String(recognizer.getResult(s).text ?? '').trim();
 }
 
-function pump() {
-  while (recognizer.isReady(stream)) recognizer.decode(stream);
-  const text = String(recognizer.getResult(stream).text ?? '').trim().toLowerCase();
-  if (recognizer.isEndpoint(stream)) {
-    if (text) port.postMessage({ type: 'text', kind: 'final', text });
-    recognizer.reset(stream);
-    last = '';
-  } else if (text !== last) {
-    last = text;
-    port.postMessage({ type: 'text', kind: 'partial', text });
+function finish() {
+  if (segLen >= RATE * 0.2) {
+    const t = decode(seg, segLen);
+    if (t) port.postMessage({ type: 'text', kind: 'final', text: t });
+  }
+  seg = [];
+  segLen = 0;
+  speaking = false;
+  silence = 0;
+  sinceDecode = 0;
+  last = '';
+}
+
+function feed(x: Float32Array) {
+  let e = 0;
+  for (let i = 0; i < x.length; i++) e += x[i]! * x[i]!;
+  const rms = Math.sqrt(e / Math.max(1, x.length));
+  const voiced = rms > Math.max(0.012, noise * 3);
+  if (!voiced && !speaking) noise = noise * 0.95 + rms * 0.05;
+  if (voiced && !speaking) {
+    speaking = true;
+    seg = [...pre];
+    segLen = preLen;
+    pre = [];
+    preLen = 0;
+  }
+  if (!speaking) {
+    pre.push(x);
+    preLen += x.length;
+    while (preLen - pre[0]!.length >= PREROLL) preLen -= pre.shift()!.length;
+    return;
+  }
+  seg.push(x);
+  segLen += x.length;
+  silence = voiced ? 0 : silence + x.length;
+  if (voiced) sinceDecode += x.length;
+  if (silence >= PAUSE || segLen >= MAX_SEG) return finish();
+  if (sinceDecode >= REDECODE) {
+    sinceDecode = 0;
+    const t = decode(seg, segLen);
+    if (t && t !== last) {
+      last = t;
+      port.postMessage({ type: 'text', kind: 'partial', text: t });
+    }
   }
 }
 
@@ -58,52 +88,26 @@ port.on('message', ({ data }) => {
     if (data.type === 'start') {
       const sherpa = nodeRequire('sherpa-onnx-node');
       const d = data.dir as string;
-      modelDir = d;
-      chunks = [];
-      total = 0;
-      capped = false;
-      recognizer = new sherpa.OnlineRecognizer({
-        featConfig: { sampleRate: 16000, featureDim: 80 },
-        modelConfig: {
-          transducer: { encoder: join(d, 'encoder-epoch-99-avg-1.int8.onnx'), decoder: join(d, 'decoder-epoch-99-avg-1.int8.onnx'), joiner: join(d, 'joiner-epoch-99-avg-1.int8.onnx') },
-          tokens: join(d, 'tokens.txt'),
-          numThreads: 1,
-          provider: 'cpu',
-        },
-        decodingMethod: 'greedy_search',
-        enableEndpoint: true,
+      recognizer = new sherpa.OfflineRecognizer({
+        featConfig: { sampleRate: RATE, featureDim: 80 },
+        modelConfig: { transducer: { encoder: join(d, 'parakeet-encoder.int8.onnx'), decoder: join(d, 'parakeet-decoder.int8.onnx'), joiner: join(d, 'parakeet-joiner.int8.onnx') }, tokens: join(d, 'parakeet-tokens.txt'), modelType: 'nemo_transducer', numThreads: 3, provider: 'cpu' },
       });
-      stream = recognizer.createStream();
+      pre = [];
+      preLen = 0;
+      seg = [];
+      segLen = 0;
+      speaking = false;
+      silence = 0;
+      sinceDecode = 0;
+      last = '';
       port.postMessage({ type: 'ready' });
     } else if (data.type === 'pcm' && recognizer) {
-      if (total < MAX_SAMPLES) {
-        chunks.push(data.samples as Float32Array);
-        total += (data.samples as Float32Array).length;
-      } else capped = true;
-      stream.acceptWaveform({ sampleRate: 16000, samples: data.samples as Float32Array });
-      pump();
+      feed(data.samples as Float32Array);
     } else if (data.type === 'stop' && recognizer) {
-      stream.acceptWaveform({ sampleRate: 16000, samples: new Float32Array(8000) });
-      stream.inputFinished();
-      while (recognizer.isReady(stream)) recognizer.decode(stream);
-      const text = String(recognizer.getResult(stream).text ?? '').trim().toLowerCase();
-      if (text) port.postMessage({ type: 'text', kind: 'final', text });
+      if (speaking) finish();
       recognizer = null;
-      stream = null;
-      if (capped) {
-        // The re-pass would only cover the first 5 minutes and replace the whole live text, so keep the live text instead.
-        port.postMessage({ type: 'text', kind: 'notice', text: 'Dictation ran past 5 minutes, so the live transcript was kept without the accuracy pass.' });
-      } else if (total >= 8000) {
-        try {
-          const refined = refine();
-          if (refined) port.postMessage({ type: 'text', kind: 'refined', text: refined });
-        } catch {
-          /* the live text stays; the re-pass is best effort */
-        }
-      }
-      chunks = [];
-      total = 0;
-      capped = false;
+      pre = [];
+      seg = [];
       port.postMessage({ type: 'text', kind: 'done', text: '' });
       port.postMessage({ type: 'stopped' });
     }
