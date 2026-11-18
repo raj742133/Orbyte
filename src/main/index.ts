@@ -24,7 +24,10 @@ import { createPreviewMcp } from './preview-mcp';
 import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
 import { createSkills, skillsHandlers } from './skills/installer';
-import { taskRunHandlers } from './agent/tasks';
+import { createTaskRunner, taskRunHandlers, type TaskRunnerDeps } from './agent/tasks';
+import { createMissionService, type MissionService } from './mission/service';
+import { createWorkspace } from './workspace';
+import { createWorkspacePolicy, openWorkspaceRoot } from './fs-policy';
 import { createContextService } from './context/service';
 import { contextHandlers, CONTEXT_KEYS } from './context/handlers';
 import { createHookManager } from './context/hooks';
@@ -50,6 +53,7 @@ if (userDataOverride) app.setPath('userData', resolve(userDataOverride));
 let mainWindow: BrowserWindow | null = null;
 let startupMs: number | null = null;
 const projects = createProjectRegistry();
+const missionServices = new Map<string, MissionService>();
 /** App-wide caps across projects (docs/PLAN_VOICE_BROWSER_PROJECTS.md): agent runs queue, terminals are refused. */
 const agentSlots = createLimiter(3);
 const MAX_TOTAL_TERMINALS = 6;
@@ -139,6 +143,7 @@ function start(store: OpenResult): void {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   };
 
+  const workerDeps = new Map<string, Omit<TaskRunnerDeps, 'workspace'>>();
   const makeProject = (id: string): ProjectContext => {
   // Loopback MCP server for this project's preview tools; only offered to the agent while the preview is running.
   // Act mode: the Claude CLI asks here before every edit or command it was not auto-allowed. Native dialog, main process only.
@@ -168,31 +173,7 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
     return r.response === 0;
   };
   const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction });
-  const ctx: ProjectContext = createProjectContext({
-    id,
-    confirmOrigin: async (origin) => {
-      if (!mainWindow) return false;
-      const r = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Open in preview', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: 'Open a server Orbyte did not start?', detail: `${origin}
-
-The preview will load this local server in an isolated window. Its pages are untrusted and it can only reach this origin. This approval lasts until Orbyte quits.` });
-      return r.response === 0;
-    },
-    redactor,
-    workspace: [
-      (m) => log('warn', m),
-      (abs) => shell.trashItem(abs),
-      () => mainWindow?.webContents.send('workspace:changed', { at: Date.now(), projectId: id }),
-      (abs) => shell.showItemInFolder(abs),
-    ],
-    terminals: {
-      nextId: () => nextTerminalId++,
-      canCreate: () => projects.list().reduce((n, c) => n + c.terminals.count, 0) < MAX_TOTAL_TERMINALS,
-      sink: {
-        data: (e) => mainWindow?.webContents.send('terminal:data', e),
-        exit: (e) => mainWindow?.webContents.send('terminal:exit', e),
-      },
-    },
-    runner: {
+  const runnerDeps: Omit<TaskRunnerDeps, 'workspace'> = {
       limiter: agentSlots,
       recorder,
       broker: approvals,
@@ -226,7 +207,33 @@ The agent may read files here and propose changes. Each change still needs your 
       skillContext: async (prompt) => (skillContext ? skillContext(prompt) : { lines: [], names: [] }),
       context: (w, o) => contextService.buildInjection(w, o),
       writeHandoff: (w, t) => contextService.handoffWrite(w, t),
+    };
+  workerDeps.set(id, runnerDeps);
+  const ctx: ProjectContext = createProjectContext({
+    id,
+    confirmOrigin: async (origin) => {
+      if (!mainWindow) return false;
+      const r = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Open in preview', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: 'Open a server Orbyte did not start?', detail: `${origin}
+
+The preview will load this local server in an isolated window. Its pages are untrusted and it can only reach this origin. This approval lasts until Orbyte quits.` });
+      return r.response === 0;
     },
+    redactor,
+    workspace: [
+      (m) => log('warn', m),
+      (abs) => shell.trashItem(abs),
+      () => mainWindow?.webContents.send('workspace:changed', { at: Date.now(), projectId: id }),
+      (abs) => shell.showItemInFolder(abs),
+    ],
+    terminals: {
+      nextId: () => nextTerminalId++,
+      canCreate: () => projects.list().reduce((n, c) => n + c.terminals.count, 0) < MAX_TOTAL_TERMINALS,
+      sink: {
+        data: (e) => mainWindow?.webContents.send('terminal:data', e),
+        exit: (e) => mainWindow?.webContents.send('terminal:exit', e),
+      },
+    },
+    runner: runnerDeps,
   });
   return ctx;
   };
@@ -295,6 +302,43 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
     onState: (st) => mainWindow?.webContents.send('chrome:state-changed', st),
   });
   app.on('will-quit', () => liveChrome.dispose());
+  // Mission Control (Phase 9): one service per project, created on first use. Workers are task runners over git worktrees.
+  const missionFor = (c: ProjectContext): MissionService => {
+    let m = missionServices.get(c.id);
+    if (!m) {
+      const { confirmWorkspace: _skip, ...deps } = workerDeps.get(c.id)!;
+      void _skip;
+      m = createMissionService({
+        workspace: () => c.workspace.workspace(),
+        baseDir: join(app.getPath('userData'), 'mission-worktrees', c.id),
+        stateDir: join(app.getPath('userData'), 'missions', c.id),
+        runnerFor: (ws) => createTaskRunner({ ...deps, workspace: () => ws }),
+        openWorktree: async (path) => createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(path)), { log: (m2) => log('warn', m2) }),
+        taskStatus: (id) => recorder.getTask(id).status,
+        confirm: async ({ root, title, nodes, dirty }) => {
+          if (!mainWindow) return false;
+          if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
+          const r = await dialog.showMessageBox(mainWindow, {
+            type: 'question',
+            buttons: ['Start mission', 'Cancel'],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+            message: 'Start a mission?',
+            detail: `${title.slice(0, 120)}: ${nodes} step(s), one agent at a time, each in its own git worktree outside this project.
+${root}
+
+${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length}): ${dirty.slice(0, 5).join(', ')}
+
+` : ''}A worktree isolates changes for review; it is not a sandbox. Agents can still run commands and reach the network. Nothing is merged until you review it.`,
+          });
+          return r.response === 0;
+        },
+      });
+      missionServices.set(c.id, m);
+    }
+    return m;
+  };
   const handlers: Handlers = {
     'projects:list': () =>
       projects.list().map((c) => ({
@@ -313,6 +357,8 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
     },
     'projects:close': async ({ id }) => {
       if (id === DEFAULT_PROJECT_ID) throw new AppError('VALIDATION', 'The first project cannot be closed');
+      await missionServices.get(id)?.shutdown();
+      missionServices.delete(id);
       const closed = await projects.remove(id);
       mainWindow?.webContents.send('projects:changed', { at: Date.now() });
       return { closed };
@@ -355,6 +401,12 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
       },
     }, hookManager)),
     ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect', 'preview:open', 'preview:fullscreen'], (c) => previewHandlers(c.preview)),
+    ...scopedHandlers(projects, ['missions:check', 'missions:start', 'missions:status', 'missions:cancel'], (c) => ({
+      'missions:check': ({ plan }) => missionFor(c).check(plan),
+      'missions:start': ({ providerId, plan }) => missionFor(c).start(providerId, plan),
+      'missions:status': ({ missionId }) => missionFor(c).status(missionId),
+      'missions:cancel': ({ missionId }) => missionFor(c).cancel(missionId),
+    })),
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),
     ...voiceHandlers(voice),
@@ -431,11 +483,14 @@ if (!app.requestSingleInstanceLock()) {
   // Kill every shell and agent CLI tree before exit (R6); quit waits for the sweep once.
   let cleaned = false;
   app.on('before-quit', (e) => {
-    if (cleaned || !projects.busy) return;
+    const missionsLive = [...missionServices.values()].some((m) => m.active > 0);
+    if (cleaned || (!projects.busy && !missionsLive)) return;
     e.preventDefault();
-    void projects.shutdown().finally(() => {
-      cleaned = true;
-      app.quit();
-    });
+    void Promise.all([...missionServices.values()].map((m) => m.shutdown()))
+      .then(() => projects.shutdown())
+      .finally(() => {
+        cleaned = true;
+        app.quit();
+      });
   });
 }
