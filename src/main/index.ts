@@ -309,6 +309,8 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
       const { confirmWorkspace: _skip, ...deps } = workerDeps.get(c.id)!;
       void _skip;
       m = createMissionService({
+        // Pilot only: an unpackaged build with ORBYTE_E2E_WORKSPACE may set 1-2 workers. Packaged builds always use 1.
+        maxConcurrency: !app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE'] ? Math.min(2, Math.max(1, Number(process.env['ORBYTE_MISSION_CONCURRENCY']) || 1)) : 1,
         workspace: () => c.workspace.workspace(),
         baseDir: join(app.getPath('userData'), 'mission-worktrees', c.id),
         stateDir: join(app.getPath('userData'), 'missions', c.id),
