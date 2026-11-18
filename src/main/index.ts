@@ -334,6 +334,12 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
           });
           return r.response === 0;
         },
+        confirmAction: async ({ title, detail }) => {
+          if (!mainWindow) return false;
+          if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
+          const r = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Continue', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: title.slice(0, 120), detail: detail.slice(0, 600) });
+          return r.response === 0;
+        },
       });
       missionServices.set(c.id, m);
     }
@@ -401,11 +407,15 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       },
     }, hookManager)),
     ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect', 'preview:open', 'preview:fullscreen'], (c) => previewHandlers(c.preview)),
-    ...scopedHandlers(projects, ['missions:check', 'missions:start', 'missions:status', 'missions:cancel'], (c) => ({
+    ...scopedHandlers(projects, ['missions:check', 'missions:start', 'missions:status', 'missions:cancel', 'missions:list', 'missions:review', 'missions:apply', 'missions:discard'], (c) => ({
       'missions:check': ({ plan }) => missionFor(c).check(plan),
       'missions:start': ({ providerId, plan }) => missionFor(c).start(providerId, plan),
       'missions:status': ({ missionId }) => missionFor(c).status(missionId),
       'missions:cancel': ({ missionId }) => missionFor(c).cancel(missionId),
+      'missions:list': () => missionFor(c).list(),
+      'missions:review': ({ missionId, nodeId }) => missionFor(c).review(missionId, nodeId),
+      'missions:apply': ({ missionId, nodeId }) => missionFor(c).apply(missionId, nodeId),
+      'missions:discard': ({ missionId }) => missionFor(c).discard(missionId),
     })),
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),

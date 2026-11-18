@@ -2,12 +2,13 @@
 // Each worker is a TaskRunner whose workspace is the node's git worktree, so its files and its recorded task
 // belong to the worktree, never to the primary checkout. The worktree is isolation for review, not a sandbox.
 import { randomBytes } from 'node:crypto';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AppError } from '../errors';
 import type { TaskRunner } from '../agent/tasks';
 import type { Workspace } from '../workspace';
-import type { MissionStatus } from '../../shared/schemas/mission';
+import { z } from 'zod';
+import { MissionId, type MissionStatus } from '../../shared/schemas/mission';
 import { checkPlan } from './dag';
 import { createMissionRunner, type MissionResult } from './runner';
 import { createWorktreeManager, type WorktreeManager } from './worktree';
@@ -24,8 +25,29 @@ export interface MissionServiceDeps {
   taskStatus: (taskId: string) => string;
   /** Native main-process yes/no. Declined means nothing starts. */
   confirm: (info: { root: string; title: string; nodes: number; dirty: string[] }) => Promise<boolean>;
+  /** Native main-process yes/no for merging a node into the checkout or deleting a mission's worktrees. */
+  confirmAction: (info: { title: string; detail: string }) => Promise<boolean>;
+  /** Pilot gate: omitted = 1. Only the pilot test raises it; the app never does until recovery is accepted. */
+  maxConcurrency?: number;
   worktrees?: (repoRoot: string, baseDir: string) => WorktreeManager;
 }
+
+// A state file is data on disk: validate before trusting it (it can be stale, truncated or edited).
+const Id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+const PersistedMission = z.object({
+  missionId: MissionId,
+  nodes: z.record(
+    Id,
+    z.object({
+      state: z.enum(['pending', 'running', 'done', 'failed', 'cancelled', 'skipped']),
+      attempts: z.number().int().min(0),
+      error: z.string().optional(),
+      changed: z.array(z.string()),
+      merged: z.boolean().optional(),
+      tree: z.object({ missionId: Id, nodeId: Id, path: z.string(), branch: z.string(), baseSha: z.string() }).strict().optional(),
+    }),
+  ),
+});
 
 export function createMissionService(deps: MissionServiceDeps) {
   const results = new Map<string, MissionResult>();
@@ -37,7 +59,7 @@ export function createMissionService(deps: MissionServiceDeps) {
     nodes: Object.fromEntries(
       Object.entries(r.nodes).map(([k, n]) => [
         k,
-        { state: n.state, attempts: n.attempts, ...(n.error ? { error: n.error } : {}), changed: n.changed, ...(n.tree ? { branch: n.tree.branch } : {}) },
+        { state: n.state, attempts: n.attempts, ...(n.error ? { error: n.error } : {}), changed: n.changed, ...(n.tree ? { branch: n.tree.branch } : {}), ...(n.merged ? { merged: true } : {}) },
       ]),
     ),
   });
@@ -53,7 +75,98 @@ export function createMissionService(deps: MissionServiceDeps) {
     }
   };
 
+  const manager = () => {
+    const ws = deps.workspace();
+    if (!ws) throw new AppError('NO_WORKSPACE', 'Open a folder first');
+    return (deps.worktrees ?? ((r, b) => createWorktreeManager({ repoRoot: r, baseDir: b })))(ws.root, deps.baseDir);
+  };
+  const node = (missionId: string, nodeId: string) => {
+    const r = results.get(missionId);
+    const n = r?.nodes[nodeId];
+    if (!r || !n) throw new AppError('NOT_FOUND', 'Unknown mission or step');
+    return { r, n };
+  };
+  let recovered: string | null = null;
+  /** After a restart: load saved missions, mark interrupted steps, and keep finished worktrees for review. */
+  const recover = async () => {
+    const ws = deps.workspace();
+    if (!ws || !deps.stateDir || recovered === ws.root) return;
+    recovered = ws.root;
+    const wt = manager();
+    const rr = createMissionRunner({ worktrees: wt, runWorker: async () => ({ ok: false, error: 'not running' }) });
+    let files: string[] = [];
+    try {
+      files = (await readdir(deps.stateDir)).filter((f) => f.endsWith('.json'));
+    } catch {
+      return;
+    }
+    for (const f of files) {
+      try {
+        const parsed = PersistedMission.safeParse(JSON.parse(await readFile(join(deps.stateDir, f), 'utf8')));
+        if (!parsed.success || results.has(parsed.data.missionId) || `${parsed.data.missionId}.json` !== f) continue;
+        const { result, leftovers } = await rr.recover(parsed.data as MissionResult);
+        const onDisk = new Set(leftovers.map((t) => t.nodeId));
+        // A finished step whose worktree is gone can no longer be reviewed or merged.
+        for (const [id, n] of Object.entries(result.nodes)) if (n.tree && !onDisk.has(id)) delete n.tree;
+        results.set(result.missionId, result);
+        await persist(result);
+      } catch {
+        /* a bad file never blocks the others */
+      }
+    }
+  };
+
   return {
+    recover,
+    async list(): Promise<MissionStatus[]> {
+      await recover();
+      return [...results.entries()].map(([id, r]) => view(id, r)).sort((a, b) => b.missionId.localeCompare(a.missionId));
+    },
+
+    async review(missionId: string, nodeId: string) {
+      const { n } = node(missionId, nodeId);
+      if (n.state !== 'done' || !n.tree) throw new AppError('VALIDATION', 'This step has no changes to review.');
+      const d = await manager().diff(n.tree);
+      return { ...d, changed: n.changed };
+    },
+
+    /** Merges one finished step into the checkout WITHOUT committing. Needs a native yes; never overwrites local edits. */
+    async apply(missionId: string, nodeId: string): Promise<{ merged: true } | { merged: false; reason: 'dirty' | 'conflict' | 'declined'; files: string[] }> {
+      const { r, n } = node(missionId, nodeId);
+      if (live.has(missionId)) throw new AppError('BUSY', 'Wait for the mission to finish.');
+      if (n.state !== 'done' || !n.tree) throw new AppError('VALIDATION', 'This step has no changes to merge.');
+      if (n.merged) throw new AppError('VALIDATION', 'This step was already merged.');
+      const ok = await deps.confirmAction({
+        title: 'Merge step into your project?',
+        detail: `Step "${nodeId}" changed ${n.changed.length} file(s). They are merged into your working tree and left uncommitted so you can review and commit them. If they touch files you have edited, or conflict, nothing is changed.`,
+      });
+      if (!ok) return { merged: false, reason: 'declined', files: [] };
+      const wt = manager();
+      await wt.commitAll(n.tree, `Orbyte mission ${missionId}: ${nodeId}`);
+      const res = await wt.mergeIntoPrimary(n.tree, n.changed);
+      if (res.merged) {
+        n.merged = true;
+        await persist(r);
+        return { merged: true };
+      }
+      return res;
+    },
+
+    /** Deletes a mission's worktrees and branches after a native yes. Merged changes in the checkout are untouched. */
+    async discard(missionId: string): Promise<{ removed: number }> {
+      const { r } = node(missionId, Object.keys(results.get(missionId)?.nodes ?? {})[0] ?? '');
+      if (live.has(missionId)) throw new AppError('BUSY', 'Cancel the mission first.');
+      const ok = await deps.confirmAction({
+        title: 'Delete mission worktrees?',
+        detail: 'Removes each worker folders and branches. Changes not yet merged into your project are lost. Merged changes stay.',
+      });
+      if (!ok) return { removed: 0 };
+      const removed = await createMissionRunner({ worktrees: manager(), runWorker: async () => ({ ok: false, error: 'n/a' }) }).cleanup(missionId);
+      for (const n of Object.values(r.nodes)) delete n.tree;
+      await persist(r);
+      return { removed };
+    },
+
     check: (plan: unknown) => {
       const c = checkPlan(plan);
       return c.ok ? { ok: true as const, order: c.order, layers: c.layers } : { ok: false as const, errors: c.errors };
@@ -75,7 +188,7 @@ export function createMissionService(deps: MissionServiceDeps) {
       const missionId = `m${randomBytes(4).toString('hex')}`;
       const runner = createMissionRunner({
         worktrees: wt,
-        maxConcurrency: 1, // pilot gate: raised only after two-worker recovery is accepted
+        maxConcurrency: deps.maxConcurrency ?? 1, // pilot gate: the app never sets this until two-worker recovery is accepted
         save: (r) => {
           results.set(missionId, r);
           void persist(r);

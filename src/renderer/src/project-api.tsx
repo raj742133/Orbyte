@@ -3,7 +3,7 @@
 import { createContext, useContext } from 'react';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 
-const SCOPED = new Set(['workspace', 'git', 'terminal', 'preview', 'proof', 'context']);
+const SCOPED = new Set(['workspace', 'git', 'terminal', 'preview', 'proof', 'context', 'missions']);
 const SCOPED_TASKS = new Set(['run', 'undo', 'cancel']);
 
 export function scopedApi(api: OrbyteBridge, projectId: string): OrbyteBridge {
