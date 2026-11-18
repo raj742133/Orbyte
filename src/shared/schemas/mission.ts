@@ -30,6 +30,8 @@ export const MissionPlan = z
   .object({
     title: z.string().min(1).max(120),
     concurrency: z.number().int().min(1).max(MISSION_HARD_CAP).default(MISSION_DEFAULT_CONCURRENCY),
+    /** OUC-5: give workers the project's approved memory (read-only, pinned at mission start). false = isolated workers. */
+    context: z.boolean().default(true),
     nodes: z.array(MissionNode).min(1).max(MISSION_MAX_NODES),
   })
   .strict();
@@ -52,6 +54,8 @@ export const MissionStatus = z
   .object({
     missionId: MissionId,
     running: z.boolean(),
+    /** Memory pinned for this mission's workers (not kept across restarts). */
+    memory: z.object({ parts: z.array(z.string()), pinnedAt: z.number() }).strict().optional(),
     nodes: z.record(
       z.string(),
       z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional(), taskId: z.string().optional() }).strict(),

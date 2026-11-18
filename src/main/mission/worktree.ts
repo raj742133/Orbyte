@@ -166,7 +166,10 @@ export function createWorktreeManager(deps: { repoRoot: string; baseDir: string;
   };
 }
 
+const RESERVED = /^\.orbyte\/context(\/|$)/i;
+
 /** Changed files that fall outside every owned path (an empty ownership list means the node may change nothing). */
 export function ownershipViolations(changed: readonly string[], owned: readonly string[]): string[] {
-  return changed.filter((f) => !owned.some((o) => pathsOverlap(o, f)));
+  // Project memory is never a worker's to change, even if the plan lists it as owned (OUC-5).
+  return changed.filter((f) => RESERVED.test(f.replaceAll('\\', '/')) || !owned.some((o) => pathsOverlap(o, f)));
 }

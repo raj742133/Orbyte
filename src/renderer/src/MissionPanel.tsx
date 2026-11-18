@@ -121,6 +121,7 @@ export function MissionPanel() {
               <p className="small">
                 <strong>{m.missionId}</strong> {m.running ? '· running' : ''}
                 {m.running ? <span className="muted"> Workers ask before writing files; approve below. </span> : null}
+                {m.memory ? <span className="muted" data-testid="mission-memory"> Memory pinned: {m.memory.parts.join(', ') || 'none'}. </span> : null}
                 {m.running ? <Button variant="ghost" label="Cancel" onClick={() => void api.missions.cancel({ missionId: m.missionId }).then(refresh)} /> : null}
                 {!m.running && Object.values(m.nodes).some((n) => n.branch) ? (
                   <Button variant="ghost" label="Delete worktrees" onClick={() => void api.missions.discard({ missionId: m.missionId }).then(refresh)} />

@@ -2,6 +2,7 @@
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { AppError } from './errors';
+import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY } from '../shared/schemas/context';
 import { MAX_PROJECTS } from '../shared/schemas/projects';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
 import { CHANNELS } from '../shared/ipc/channels';
@@ -315,6 +316,13 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
         baseDir: join(app.getPath('userData'), 'mission-worktrees', c.id),
         stateDir: join(app.getPath('userData'), 'missions', c.id),
         runnerFor: (ws) => createTaskRunner({ ...deps, workspace: () => ws }),
+        pinContext: async (ws, providerId) => {
+          const kind = providers.get(providerId)?.kind;
+          if (kind !== 'claude-code' && kind !== 'agent-cli') return null;
+          const inj = await contextService.buildInjection(ws, { budget: kind === 'agent-cli' ? DIGEST_BUDGET_ANTIGRAVITY : DIGEST_BUDGET });
+          if (inj.blocked) throw new AppError('VALIDATION', `Mission not started: project memory is blocked (${inj.blocked}). Fix it in the Memory panel or start the mission with context off.`);
+          return { text: inj.text, parts: inj.parts, dropped: inj.dropped, flags: inj.flags, missionId: '' };
+        },
         openWorktree: async (path) => createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(path)), { log: (m2) => log('warn', m2) }),
         taskStatus: (id) => recorder.getTask(id).status,
         confirm: async ({ root, title, nodes, dirty }) => {
