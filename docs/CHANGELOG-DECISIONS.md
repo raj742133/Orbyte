@@ -214,3 +214,7 @@ Impact: new channels `preview:open`, `preview:fullscreen`, `chrome:open|status|t
 - **Failure behaviour.** Recording never fails a run: any storage error (safe mode, read-only DB, missing table) is swallowed and the run still returns its result.
 - **Access.** `proof:history` (read permission, Zod-validated `limit` 1 to 50, allowed in safe mode because nothing runs). The project id comes from the project context, not from the renderer.
 - **Not done.** No renderer panel shows the history yet. Rows are not removed when a project is closed. The `claude/phase5-checkpoints-4d3f91` branch also adds migration v8; renumber one of them on merge.
+
+### Phase 10: packaged smoke and soak re-run (2026-12-02)
+- Packaged smoke exit 0, startup 1234 ms. Soak about 27.8 min, 52 cycles, working set 476 to 269 MB (peak 490, budget 600), max CPU 0.52% (budget 2%), heaps flat, `crashed: false`.
+- **The soak exited 1 for a reason I did not find** (stderr was not captured; likely a failure after the result print, such as `app.close()`). Recorded as not a clean pass. Next step: re-run with `2> soak.err`.
