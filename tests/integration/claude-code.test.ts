@@ -3,7 +3,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createClaudeCodeClient } from '../../src/main/providers/claude-code';
 import { ClaudeCodeTarget, ProviderInput, parseClaudeCodeTarget } from '../../src/shared/schemas/providers';
 import type { RunReport } from '../../src/main/providers/agent-cli';
@@ -98,6 +98,25 @@ describe('act mode', () => {
     const act = createClaudeCodeClient({ target: target({ agentMode: 'act' }), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     await expect(act.next({ taskId: 'a', prompt: 'x', history: [], signal: live() })).rejects.toThrow(/approval channel/);
     expect(s.calls()).toHaveLength(0);
+  });
+});
+
+describe('isolated mode (AI commit message)', () => {
+  const MCP = JSON.stringify({ mcpServers: { 'orbyte-preview': { type: 'http', url: 'http://127.0.0.1:1/mcp' } } });
+  it('runs with no tools, no MCP of any kind, no saved session and never in act mode', async () => {
+    const s = setup('ok');
+    const mcpConfig = vi.fn(async () => MCP);
+    const c = createClaudeCodeClient({ target: target({ agentMode: 'act' }), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], mcpConfig, isolated: true });
+    await c.next({ prompt: 'describe this diff', history: [], signal: live() });
+    const a = s.calls()[0]!.args;
+    expect(a[a.indexOf('--tools') + 1]).toBe('');
+    expect(a).toEqual(expect.arrayContaining(['--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome']));
+    expect(a[a.indexOf('--permission-mode') + 1]).toBe('plan');
+    expect(a).not.toContain('--allowedTools');
+    expect(a).not.toContain('--mcp-config');
+    expect(a).not.toContain('--permission-prompt-tool');
+    expect(mcpConfig).not.toHaveBeenCalled();
+    expect(a.join(' ')).not.toMatch(/dangerously|bypass|acceptEdits/i);
   });
 });
 

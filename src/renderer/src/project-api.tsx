@@ -3,7 +3,7 @@
 import { createContext, useContext } from 'react';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 
-const SCOPED = new Set(['workspace', 'git', 'terminal', 'preview', 'proof', 'context', 'missions']);
+const SCOPED = new Set(['workspace', 'git', 'terminal', 'preview', 'proof', 'context', 'missions', 'scm']);
 const SCOPED_TASKS = new Set(['run', 'undo', 'cancel']);
 /** github: only publish talks about a project's folder; sign-in state is app-wide. */
 const SCOPED_GITHUB = new Set(['publishCheck', 'publish', 'pulls', 'issues', 'createPull']);

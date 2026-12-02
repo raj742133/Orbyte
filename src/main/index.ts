@@ -39,6 +39,7 @@ import { createAutoDraftGate, DRAFT_PROMPT } from './context/draft';
 const autoDraftGate = createAutoDraftGate();
 import { createHookManager } from './context/hooks';
 import { modelClientFor } from './providers/clients';
+import { createDraftService, type DraftService } from './scm-draft';
 import { createSettingsService } from './settings';
 import { terminalHandlers } from './pty';
 import { createVoice, voiceHandlers } from './voice';
@@ -61,6 +62,7 @@ let mainWindow: BrowserWindow | null = null;
 let startupMs: number | null = null;
 const projects = createProjectRegistry();
 const missionServices = new Map<string, MissionService>();
+const scmDrafts = new Map<string, DraftService>();
 /** App-wide caps across projects (docs/PLAN_VOICE_BROWSER_PROJECTS.md): agent runs queue, terminals are refused. */
 const agentSlots = createLimiter(3);
 const MAX_TOTAL_TERMINALS = 6;
@@ -504,6 +506,35 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       'missions:apply': ({ missionId, nodeId }) => missionFor(c).apply(missionId, nodeId),
       'missions:discard': ({ missionId }) => missionFor(c).discard(missionId),
     })),
+    // AI commit message (R48): a draft proposal only, never a commit. One service per project so cancel reaches the running draft.
+    ...scopedHandlers(projects, ['scm:draftCommit', 'scm:draftCancel'], (c) => {
+      const svc = (): DraftService => {
+        let d = scmDrafts.get(c.id);
+        if (!d) {
+          d = createDraftService({
+            status: () => c.workspace.gitStatus(),
+            diff: (rel, staged) => c.workspace.gitDiff(rel, staged),
+            client: async (providerId) => {
+              const p = providers.get(providerId);
+              if (!p) throw new AppError('PROVIDER_NOT_FOUND', 'That provider no longer exists');
+              if (!p.enabled) throw new AppError('VALIDATION', `${p.label} is disabled`);
+              if (p.kind !== 'claude-code' && p.kind !== 'agent-cli') throw new AppError('VALIDATION', `${p.label} cannot draft commit messages (needs Claude Code or Antigravity CLI)`);
+              const ws = c.workspace.workspace();
+              if (!ws) throw new AppError('VALIDATION', 'Open a project folder first');
+              const client = await modelClientFor(p, { reveal: (sid) => secrets.reveal(sid), cwd: ws.root, onRun: () => {}, isolated: true });
+              return { client, label: p.label, kind: p.kind };
+            },
+          });
+          scmDrafts.set(c.id, d);
+        }
+        return d;
+      };
+      return {
+        'scm:draftCommit': ({ providerId }) => svc().run(providerId),
+        // Optional-only request: scopedHandlers strips projectId, so this receives undefined (R52).
+        'scm:draftCancel': () => ({ cancelled: scmDrafts.get(c.id)?.cancel() ?? false }),
+      };
+    }),
     ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),
     ...voiceHandlers(voice),
