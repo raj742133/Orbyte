@@ -147,7 +147,7 @@ Sources: `package.json` (`pack`, `dist`, `build.win.target: nsis`), `scripts/soa
 **Phase 10 re-run (2026-12-02, same machine, `npm run pack` then `scripts/soak.cjs`):**
 - Packaged smoke: exit 0, `smoke ok`, startupMs 1234 (target 3 s).
 - Soak: 52 cycles and 52 samples over about 27.8 min (not the full 30 or 60), 4 processes throughout. Working set 476 MB (first fifth), 269 MB (last fifth), peak 490 MB (budget 600 MB). Max CPU 0.52% (budget 2%). Main heap 11 to 18 MB, renderer heap 27 to 28 MB. The script reported `crashed: false`.
-- **The soak process exited with code 1 and I did not find out why.** `scripts/soak.cjs` exits 1 when `crashed` is true or when its outer `catch` runs. The result printed `crashed: false`, so the likely cause is an error after the result line (for example `app.close()`), but stderr was not captured, so that is a guess. Not a clean pass until re-run with stderr saved.
+- **The soak exited 1 despite `crashed: false`; cause found.** The script's own `app.close()` fired its `close` listener, which set `crashed = true`, so every clean run exited 1. This was a script bug, not an app failure. Fixed in `scripts/soak.cjs` (a `closing` flag). Re-runs after the fix: 1-minute soak exit 0, stderr empty. The earlier 2-minute run reproduced exit 1 with empty stderr. The exit-0 path is verified; that a real mid-run crash still exits 1 was not tested.
 - One run on one machine; it says nothing about longer runs.
 
 **Unverified:**

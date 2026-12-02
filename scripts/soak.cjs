@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const t0 = Date.now();
   // Packaged builds ignore ORBYTE_* test env vars on purpose, so only --user-data-dir is passed.
   const app = await electron.launch({ executablePath: exe, args: ['--user-data-dir=' + join(base, 'ud')], env });
-  let crashed = false; app.on('close', () => { crashed = true; });
+  let crashed = false; let closing = false; app.on('close', () => { if (!closing) crashed = true; });
   const page = await app.firstWindow(); await page.waitForSelector('.workbench');
   const startupMs = Date.now() - t0;
   // The packaged build has no e2e backdoor, so stub the native folder picker from the test side only.
@@ -49,6 +49,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const k = Math.max(1, Math.floor(samples.length / 5));
   const out = { crashed, cycles, samples: samples.length, firstMb: avg(samples.slice(0, k)), lastMb: avg(samples.slice(-k)), peakMb: Math.max(...samples.map((s) => s.mb)), maxCpu: Math.max(...samples.map((s) => s.cpu)), mainHeapFirst: samples[0] && samples[0].mainHeapMb, mainHeapLast: samples.length && samples[samples.length - 1].mainHeapMb, rendHeapFirst: samples[0] && samples[0].rendHeapMb, rendHeapLast: samples.length && samples[samples.length - 1].rendHeapMb, procs: samples.length ? samples[samples.length - 1].n : 0 };
   console.log(JSON.stringify({ result: out }));
-  if (!crashed) await app.close();
-  process.exit(crashed ? 1 : 0);
+  const wasCrashed = crashed; closing = true;
+  if (!wasCrashed) await app.close();
+  process.exit(wasCrashed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
