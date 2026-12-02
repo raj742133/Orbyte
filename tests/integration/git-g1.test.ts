@@ -35,6 +35,10 @@ describe('pure helpers', () => {
     expect(parseBranchHeaders(['# branch.oid (initial)', '# branch.head main'].join('\0')).hasCommits).toBe(false);
     expect(parseBranchHeaders('# branch.head (detached)').branch).toBeNull();
   });
+  it('treats an upstream that no longer exists on the remote ([gone], no branch.ab) as unpublished', () => {
+    const h = ['# branch.oid abc', '# branch.head main', '# branch.upstream origin/main', ''].join('\0');
+    expect(parseBranchHeaders(h).upstream).toBeNull();
+  });
   it('strips credentials from remote URLs', () => {
     expect(stripUrlCredentials('https://user:tok@github.com/a/b.git')).toBe('https://github.com/a/b.git');
     expect(stripUrlCredentials('https://github.com/a/b.git')).toBe('https://github.com/a/b.git');
