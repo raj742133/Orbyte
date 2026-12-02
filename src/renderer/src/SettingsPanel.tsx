@@ -9,6 +9,7 @@ export const SETTINGS_PANEL_ID = 'settings-panel';
 const SECTIONS = [
   ['appearance', 'Appearance'],
   ['memory', 'Project memory'],
+  ['scm', 'Source control'],
   ['accounts', 'Accounts'],
 ] as const;
 
@@ -19,7 +20,8 @@ interface Props {
   triggerRef: RefObject<HTMLButtonElement | null>;
 }
 
-function GithubAccount() {
+function GithubAccount({ clientId, onClientId }: { clientId: string; onClientId: (v: string) => Promise<void> }) {
+  const [draft, setDraft] = useState(clientId);
   const [gh, setGh] = useState<GithubState | null>(null);
   const [err, setErr] = useState('');
   const call = async (fn: 'status' | 'signIn' | 'cancelSignIn' | 'signOut') => {
@@ -60,9 +62,21 @@ function GithubAccount() {
       ) : (
         <div className="gh-status">
           <Button label="Sign in with GitHub" isDisabled={gh !== null && !gh.configured} onClick={() => void call('signIn')} />
-          {gh && !gh.configured && <span className="settings-hint">Set ORBYTE_GITHUB_CLIENT_ID to enable sign-in.</span>}
+          {gh && !gh.configured && <span className="settings-hint">Enter your GitHub OAuth App client ID below to enable sign-in.</span>}
         </div>
       )}
+      <label className="gh-clientid">
+        <span className="settings-hint">OAuth App client ID (public, not a secret; used for sign-in only)</span>
+        <input
+          className="scm-message mono"
+          aria-label="GitHub OAuth client ID"
+          placeholder="Ov23li…"
+          value={draft}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value.trim())}
+          onBlur={() => draft !== clientId && void onClientId(draft).then(() => call('status'))}
+        />
+      </label>
       {(gh?.error || err) && (
         <p className="error" role="alert">
           {gh?.error || err}
@@ -167,9 +181,19 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
             <input type="checkbox" role="switch" className="switch" checked={settings.autoDraft} onChange={(e) => void update({ autoDraft: e.target.checked })} />
           </label>
           </section>
+          <section className="settings-card" id="settings-scm">
+          <h3 className="settings-section">Source control</h3>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Fetch in the background</strong>
+              <span className="settings-hint">Every 5 minutes while the window is focused, check the remote so the Sync button shows what is new. It never pulls or pushes.</span>
+            </span>
+            <input type="checkbox" role="switch" className="switch" aria-label="Fetch in the background" checked={settings.autoFetch} onChange={(e) => void update({ autoFetch: e.target.checked })} />
+          </label>
+          </section>
           <section className="settings-card" id="settings-accounts">
           <h3 className="settings-section">Accounts</h3>
-          <GithubAccount />
+          <GithubAccount clientId={settings.githubClientId} onClientId={(v) => update({ githubClientId: v })} />
           </section>
           {error && (
             <p className="error" role="alert">

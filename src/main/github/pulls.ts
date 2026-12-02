@@ -67,26 +67,42 @@ const link = (v: unknown): string => {
   return s.startsWith('https://github.com/') ? s : '';
 };
 
-export async function listPulls(fetch: Fetch, token: string, r: RepoRef): Promise<PullItem[]> {
-  const j = await call(fetch, token, `/repos/${r.owner}/${r.repo}/pulls?state=open&per_page=30`, 'listing pull requests');
+const PER_PAGE = 30;
+
+/** The signed-in user's repositories, most recently pushed first (clone picker). */
+export async function listRepos(fetch: Fetch, token: string): Promise<{ items: { fullName: string; url: string; isPrivate: boolean; description: string }[] }> {
+  const j = await call(fetch, token, '/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member', 'listing repositories');
+  if (!Array.isArray(j)) throw new AppError('INTERNAL', 'GitHub returned an unexpected repository list.');
+  const items = j.map(rec).flatMap((r) => {
+    const url = link(r.html_url);
+    const fullName = str(r.full_name, 200);
+    return url && fullName ? [{ fullName, url, isPrivate: r.private === true, description: str(r.description, 200) }] : [];
+  });
+  return { items };
+}
+
+export async function listPulls(fetch: Fetch, token: string, r: RepoRef, page = 1): Promise<{ items: PullItem[]; more: boolean }> {
+  const j = await call(fetch, token, `/repos/${r.owner}/${r.repo}/pulls?state=open&per_page=${PER_PAGE}&page=${page}`, 'listing pull requests');
   if (!Array.isArray(j)) throw new AppError('INTERNAL', 'GitHub returned an unexpected pull request list.');
-  return j.map(rec).flatMap((p) => {
+  const items = j.map(rec).flatMap((p) => {
     const url = link(p.html_url);
     return typeof p.number === 'number' && url
       ? [{ number: p.number, title: str(p.title, 300), author: str(rec(p.user).login, 80), draft: p.draft === true, head: str(rec(p.head).ref, 200), base: str(rec(p.base).ref, 200), url }]
       : [];
   });
+  return { items, more: j.length >= PER_PAGE };
 }
 
-export async function listIssues(fetch: Fetch, token: string, r: RepoRef): Promise<IssueItem[]> {
-  const j = await call(fetch, token, `/repos/${r.owner}/${r.repo}/issues?state=open&per_page=30`, 'listing issues');
+export async function listIssues(fetch: Fetch, token: string, r: RepoRef, page = 1): Promise<{ items: IssueItem[]; more: boolean }> {
+  const j = await call(fetch, token, `/repos/${r.owner}/${r.repo}/issues?state=open&per_page=${PER_PAGE}&page=${page}`, 'listing issues');
   if (!Array.isArray(j)) throw new AppError('INTERNAL', 'GitHub returned an unexpected issue list.');
-  return j.map(rec).flatMap((i) => {
+  const items = j.map(rec).flatMap((i) => {
     const url = link(i.html_url);
     if (i.pull_request !== undefined || typeof i.number !== 'number' || !url) return [];
     const labels = Array.isArray(i.labels) ? i.labels.map((l) => str(rec(l).name, 50)).filter(Boolean) : [];
     return [{ number: i.number, title: str(i.title, 300), author: str(rec(i.user).login, 80), labels, url }];
   });
+  return { items, more: j.length >= PER_PAGE }; // raw count: the issues endpoint also returns pull requests, filtered out above
 }
 
 export interface CreatePullArgs {
