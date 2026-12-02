@@ -20,7 +20,7 @@ export const FileContent = z
 export const WriteRequest = z
   .object({
     path: RelPath,
-    content: z.string(),
+    content: z.string().max(1_000_000),
     /** sha256 of the bytes the editor loaded; null means "create, must not exist". */
     expectedHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
   })

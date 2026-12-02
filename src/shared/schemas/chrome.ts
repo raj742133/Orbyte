@@ -1,9 +1,10 @@
 // Live Chrome view contracts: a real (headless) Chrome rendered into the panel as screencast frames with forwarded input.
 // The renderer sends intent and coordinates only; main owns Chrome, the CDP socket and every navigation decision.
 import { z } from 'zod';
+import { WebUrlInput } from './web-url';
 
 const Id = z.string().min(1).max(64);
-const Url = z.string().min(1).max(2048);
+const Url = WebUrlInput;
 
 export const ChromeTabInfo = z.object({ id: Id, title: z.string().max(300), url: z.string().max(2048) }).strict();
 export const ChromeState = z
