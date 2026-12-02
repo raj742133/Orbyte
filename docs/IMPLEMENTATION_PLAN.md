@@ -78,6 +78,6 @@ P9 needs P5 budgets + P4 recovery + P6 proof.
 | D: Spec lock | **Locked 2026-11-06**, pending user review | This file. Changes from here on follow §5 |
 | Phase 1 exit | **Passed 2026-11-06** | TESTING.md Phase 1 rows; CHANGELOG-DECISIONS Phase 1 |
 | Phase 2 exit | **Passed 2026-11-06**, pending user review | TESTING.md Phase 2 rows; `tests/e2e/workspace.spec.ts`; CHANGELOG-DECISIONS Phase 2; SECURITY §7 items 6–12 |
-| Phases 3–10, OUC-2–OUC-4 | **Built, no gate report recorded** | Code and tests exist (see `tests/`, CHANGELOG-DECISIONS). No per-gate pass was written down at the time; do not read this as a pass. A gate report is still owed for each |
+| Phases 3–10, OUC-2–OUC-4 | **Built, no gate report recorded** | Code and tests exist (see `tests/`, CHANGELOG-DECISIONS). No per-gate pass was written down at the time; do not read this as a pass. Evidence is now compiled per phase in [GATE_REPORTS.md](GATE_REPORTS.md); the pass decision for each is still pending user review |
 | Phase 7 Codex adapter | **Not built** | Only the Claude Code and Antigravity (`agent-cli.ts`) adapters exist |
 | Phase 10 packaged smoke and soak | **Manual only** | `scripts/soak.cjs`; not run by `npm test` or any CI. Installer and fuses verification deferred (CHANGELOG-DECISIONS) |
