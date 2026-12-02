@@ -52,7 +52,7 @@ import { BrowserReadRequest, BrowserReadResult } from '../schemas/browser';
 import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
-import { ProofResult, ProofRunRequest } from '../schemas/proof';
+import { ProofHistoryRequest, ProofResult, ProofRunRequest } from '../schemas/proof';
 import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
 import { SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
@@ -202,6 +202,8 @@ export const CONTRACT = {
   'context:delete': { request: scoped(ContextDeleteRequest), response: OkResult, permission: 'write' },
   // Runs the project's own scripts (code execution), so it is a write: click-only and blocked in safe mode.
   'proof:run': { request: scoped(ProofRunRequest), response: ProofResult, permission: 'write' },
+  // Reads stored results only; nothing runs.
+  'proof:history': { request: scoped(ProofHistoryRequest), response: z.array(ProofResult).max(50), permission: 'read' },
   'skills:list': { request: NoArgs, response: SkillList, permission: 'read' },
   'skills:inspect': { request: SkillInspectRequest, response: SkillPreview, permission: 'write' },
   'skills:install': { request: SkillInstallRequest, response: SkillList, permission: 'write' },

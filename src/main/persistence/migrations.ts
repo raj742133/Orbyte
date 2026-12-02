@@ -173,4 +173,20 @@ export const MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 8,
+    name: 'proof_runs',
+    // Phase 6: Proof Mode results kept across restarts. result_json is already redacted and bounded by proof.ts.
+    // (Another branch also adds a v8 migration: renumber one of them on merge.)
+    sql: `
+      CREATE TABLE proof_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        verdict TEXT NOT NULL,
+        result_json TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX proof_runs_project ON proof_runs (project_id, id);
+    `,
+  },
 ];

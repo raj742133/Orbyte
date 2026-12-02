@@ -7,6 +7,7 @@ import { createTerminalManager, type TerminalManager, type TerminalManagerOption
 import { createTaskRunner, type TaskRunner, type TaskRunnerDeps } from './agent/tasks';
 import { createPreview } from './preview';
 import { createProof } from './proof';
+import type { ProofHistory } from './proof-history';
 
 type Params = {
   /** Stable id for this project (Phase 2 makes it a registry id). */
@@ -15,6 +16,8 @@ type Params = {
   workspace: Parameters<typeof createWorkspaceSession>;
   terminals: Pick<TerminalManagerOptions, 'sink' | 'nextId' | 'canCreate'>;
   runner: Omit<TaskRunnerDeps, 'workspace'>;
+  /** Phase 6: stored Proof Mode results; this context only reads and writes its own project id. */
+  proofHistory?: ProofHistory;
   /** Native, main-process yes/no for attaching the preview to a loopback server Orbyte did not start. Default: refuse. */
   confirmOrigin?: (origin: string) => Promise<boolean>;
 };
@@ -38,7 +41,12 @@ export function createProjectContext(p: Params): ProjectContext {
   const runner = createTaskRunner({ ...p.runner, workspace: () => workspace.workspace() });
   const redact = (s: string) => p.redactor.redact(s);
   const preview = createPreview({ workspace: () => workspace.workspace(), redact, confirmOrigin: p.confirmOrigin ?? (async () => false) });
-  const proof = createProof({ workspace: () => workspace.workspace(), redact });
+  const ph = p.proofHistory;
+  const proof = createProof({
+    workspace: () => workspace.workspace(),
+    redact,
+    history: ph ? { record: (r) => void ph.record(p.id, r), list: (n) => ph.list(p.id, n) } : undefined,
+  });
   return {
     id: p.id,
     workspace,

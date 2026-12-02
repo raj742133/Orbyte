@@ -9,6 +9,8 @@ export type ProofState = z.infer<typeof ProofState>;
 
 export const ProofRunRequest = z.object({ checks: z.array(ProofCheckId).min(1).max(4) }).strict();
 
+export const ProofHistoryRequest = z.object({ limit: z.number().int().min(1).max(50).optional() }).strict();
+
 export const ProofCheckResult = z
   .object({
     id: ProofCheckId,

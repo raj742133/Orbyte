@@ -135,6 +135,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'missions:check': () => ({ ok: true, order: [], layers: [] }), 'missions:list': () => [], 'missions:review': () => ({ patch: '', truncated: false, changed: [] }), 'missions:apply': () => ({ merged: true as const }), 'missions:discard': () => ({ removed: 0 }), 'missions:start': () => ({ missionId: 'm1' }), 'missions:status': () => ({ missionId: 'm1', running: false, nodes: {} }), 'missions:cancel': () => ({ cancelled: false }),
     'scm:draftCommit': () => ({ cancelled: true as const }), 'scm:draftCancel': () => ({ cancelled: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
+    'proof:history': () => [],
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),
@@ -337,6 +338,14 @@ describe('router', () => {
     expect(await router({ handlers: { 'proof:run': proof } })('proof:run', ORIGIN, { checks: [] })).toMatchObject({ ok: false, code: 'VALIDATION' });
     expect(await router({ safe: true, handlers: { 'proof:run': proof } })('proof:run', ORIGIN, { checks: ['lint'] })).toMatchObject({ ok: false, code: 'SAFE_MODE' });
     expect(proof).not.toHaveBeenCalled();
+    // proof:history only reads stored results: allowed in safe mode, but the limit is validated.
+    const hist = vi.fn(() => []);
+    expect(await router({ handlers: { 'proof:history': hist } })('proof:history', ORIGIN, { limit: 0 })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ handlers: { 'proof:history': hist } })('proof:history', ORIGIN, { limit: 999 })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await router({ handlers: { 'proof:history': hist } })('proof:history', ORIGIN, { cmd: 'x' })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(hist).not.toHaveBeenCalled();
+    expect(await router({ safe: true, handlers: { 'proof:history': hist } })('proof:history', ORIGIN, { limit: 5 })).toMatchObject({ ok: true });
+    expect(hist).toHaveBeenCalledTimes(1);
     const idle = { state: 'idle' as const, origin: null, message: null, warnings: [], diagnostics: [], dropped: 0 };
     const start = vi.fn(() => idle);
     expect(await router({ handlers: { 'preview:start': start } })('preview:start', ORIGIN, { url: 'http://evil/' })).toMatchObject({ ok: false, code: 'VALIDATION' });

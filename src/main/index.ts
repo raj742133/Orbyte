@@ -23,6 +23,7 @@ import { createApprovalBroker } from './agent/runtime';
 import { agentHandlers } from './agent/handlers';
 import { previewHandlers } from './preview';
 import { proofHandlers } from './proof';
+import { createProofHistory } from './proof-history';
 import { createLiveChrome } from './live-chrome';
 import { createProjectContext, type ProjectContext } from './project-context';
 import { createPreviewMcp } from './preview-mcp';
@@ -140,6 +141,7 @@ function start(store: OpenResult): void {
   // In safe mode the (read-only) DB still serves history reads; recovery waits for a normal start.
   const recorder = createRecorder(store.db, { redactor });
   const contextService = createContextService({ db: store.db, redactor });
+  const proofHistory = createProofHistory(store.db);
   const approvals = createApprovalBroker();
   if (!store.safeMode) try {
     const rec = recorder.recover();
@@ -293,6 +295,7 @@ The preview will load this local server in an isolated window. Its pages are unt
       },
     },
     runner: runnerDeps,
+    proofHistory,
   });
   return ctx;
   };
@@ -536,7 +539,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
         'scm:draftCancel': () => ({ cancelled: scmDrafts.get(c.id)?.cancel() ?? false }),
       };
     }),
-    ...scopedHandlers(projects, ['proof:run'], (c) => proofHandlers(c.proof)),
+    ...scopedHandlers(projects, ['proof:run', 'proof:history'], (c) => proofHandlers(c.proof)),
     ...skillsHandlers(skills),
     ...voiceHandlers(voice),
     'browser:read': ({ url }) => externalBrowser.read(url),
