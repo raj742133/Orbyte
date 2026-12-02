@@ -274,6 +274,7 @@ The preview will load this local server in an isolated window. Its pages are unt
         fetch: (url, init) => fetch(url, init),
         confirm: async (message, detail) => {
           if (!mainWindow) return false;
+          if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
           const r = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Create and push', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: message.slice(0, 160), detail: detail.slice(0, 600) });
           return r.response === 0;
         },
