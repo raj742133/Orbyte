@@ -177,11 +177,11 @@ Sources: `src/main/context/draft.ts`, `injection.ts`
 |---|---|---|
 | Injection against hostile drafts | `tests/integration/context-ouc3.test.ts` (S10: hostile INBOX becomes a pending proposal, never injected; `draftFromReply`); `tests/unit/draft.test.ts`; `tests/integration/context-injection.test.ts` | Evidenced by test |
 | Secrets in drafts | Redaction is covered by the shared redactor (`tests/unit/redact.test.ts`); no draft-specific secret test was confirmed here | Evidenced by code only |
-| Cost shown before the call | Not confirmed in the tests or sources read | Not found |
+| Cost shown before the call | `src/renderer/src/ContextPanel.tsx` ("Draft update with model": `context:draftInfo` note shown in a confirm before any model turn); no test drives the confirm | Evidenced by code only |
 | Automatic drafts spaced, skipped when pending | `tests/integration/context-live.test.ts` ("automatic draft gate (OUC-3, Q4 c)": spacing and skips; `carryObserved` ignores forged blocks) | Evidenced by test |
 | Never applied without approval | `context-ouc3.test.ts` (proposals stay pending) | Evidenced by test |
 
-**Unverified and flagged:** Q4 was answered (c) automatic on 2026-11-18, a change from the recommendation. Decision D9 still lists OUC-3/4 as waiting on a decision, so the roadmap wording and the recorded decision disagree. No real CLI switch has exercised injection (roadmap "Live memory" note).
+**Unverified and flagged:** Q4 was answered (c) automatic on 2026-11-18, a change from the recommendation. (A subagent claimed a decision "D9" disagrees; no D9 exists in the docs, so that claim was dropped.) No real CLI switch has exercised injection (roadmap "Live memory" note).
 
 ## OUC-4: Hooks
 **Gate:** "Hook failure never blocks the CLI; uninstall restores the prior config exactly."
@@ -200,7 +200,7 @@ Sources: `src/main/context/hooks.ts`
 2. **Phase 10:** budgets, soak and the packaged smoke test are manual only (`scripts/soak.cjs`). No automated test, no CI. The installer was never really installed, and fuses, node-pty packaging and p95 latency are unverified.
 3. **Live paths:** Phases 3, 4, 7, 8 and 9 are tested only against fakes. The real `@gradio/client`, ZeroGPU, the real GitHub tarball and real CLI sessions are verified only where an opt-in `*.live.test.ts` or a `real-*.manual.ts` was run.
 4. **Phase 5:** checkpoints are lost on restart. **Phase 6:** results are not persisted to the Flight Recorder. **Phase 9:** no CHANGELOG-DECISIONS entry.
-5. **OUC-3:** automatic drafting (Q4 c) vs D9 "awaiting decision" disagree in the docs, and "cost shown before the call" has no located evidence.
+5. **OUC-3:** the cost confirm before a manual draft is evidenced by code only (no test). Automatic drafting (Q4 c) is a Settings switch, default on.
 6. SECURITY §7 accepted residuals (R9 worktree is not a sandbox, R10 preview, R12 skills, R15) apply across these phases and are not mitigated by any test here.
 
 Next step: review the Not found and Manual only rows and decide, per phase, whether to accept, add tests, or run the opt-in live and manual checks.

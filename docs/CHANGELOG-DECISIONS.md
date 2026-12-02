@@ -161,6 +161,15 @@ Persistence uses `node:sqlite` (built into Electron 45's Node), not better-sqlit
 ## 2026-11-16 — tsx 4.20.6 added as a pinned devDependency
 Rationale: `npm run test:real` ran `npx tsx ...`, which downloads an unpinned package at run time. Pinning it makes the manual real-CLI scripts reproducible and avoids an unreviewed install on each run. Impact: devDependency only (not shipped); esbuild's postinstall stays unapproved under npm 11 and tsx works without it. No runtime or security surface change.
 
+## Phase 9 — Mission Control (2026-11-18), no new dependency (entry added 2026-12-02 from commits 4bd8c4d, 0b2bde3, ed19674, f73da21, 905caa9)
+- **Isolation.** Each mission step runs one worker at a time in its own git worktree (a worktree is change isolation, not a sandbox: rule 8). A DAG scheduler orders steps; the service never exposes absolute worktree paths in status.
+- **IPC.** `missions:check/start/status/cancel/list/review/apply/discard` and the worktree channels use names, not paths, and Zod validation. Start, apply, discard, worktree removal and branch deletion each need a native confirmation (removal and branch deletion are two-step). Starting is blocked in safe mode; cancelling is not.
+- **Refusals.** The worktree manager refuses locked, running or foreign worktrees and branches it did not name. Worker changes are merged into the checkout uncommitted, only after the user reviews them.
+- **Recovery.** Persisted missions are recovered at startup; missions are cancelled on project close and app quit. Running steps expose a task id that is not persisted.
+- **Memory.** OUC-5: approved project memory is pinned once per mission so all workers see the same text.
+- **Tests.** Real-git unit tests (service, merge/recovery, two-worker pilot with isolation, crash and conflict) and `tests/e2e/mission-panel.spec.ts`. Real Claude runs exist only as manual scripts (`tests/e2e/real-mission*.manual.ts`).
+- **Not verified.** Two-worker behaviour with real providers beyond those manual runs; the occasional `mission-runner` failure under load (F403) has not been reproduced in 9 runs on 2026-12-02.
+
 ## Phase 10 — performance budgets, NSIS target, soak (2026-11-16), no new dependency
 - `package.json`: `build.win.target` is now `nsis` (unsigned; per-user, not one-click, install dir selectable); `npm run dist` builds it (`pack` still produces the `--dir` build). `release/Orbyte Setup 0.1.0.exe` is 155 MB. SmartScreen will warn because it is unsigned. electron-builder fetched its NSIS and 7zip tools into its cache over the network.
 - `scripts/soak.cjs <Orbyte.exe> [minutes]` launches a build with a throwaway `--user-data-dir`, stubs the native folder picker from the test side (packaged builds ignore `ORBYTE_*` test env vars on purpose, and no backdoor was added), runs a terminal smoke, cycles terminals and page reloads, and samples the process tree via `app.getAppMetrics()`.
