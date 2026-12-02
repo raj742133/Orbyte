@@ -1,5 +1,6 @@
 // The single IPC contract table (ARCHITECTURE §3).
 import { z } from 'zod';
+import { ScmDraftOutcome, ScmDraftRequest } from '../schemas/scm';
 import { GithubRepos, GithubListRequest, GithubOpenUrlRequest, GithubOpenUrlResult, GithubCreatePullRequest, GithubIssues, GithubPulls, GithubCloneRequest, GithubCloneResult, GithubPublishCheck, GithubPublishRequest, GithubPublishResult, GithubState } from '../schemas/github';
 import { AppInfo, SecretRef, SecretStoreRequest, Settings, SettingsPatch } from '../schemas/app';
 import {
@@ -191,6 +192,9 @@ export const CONTRACT = {
   // Cost is shown by draftInfo first; draftRun spends one model turn, only on an explicit click, and yields a proposal.
   'context:draftInfo': { request: scoped(DraftInfoRequest), response: DraftInfo, permission: 'read' },
   'context:draftRun': { request: scoped(DraftRunRequest), response: InboxResult, permission: 'write' },
+  // R48: spends one model turn and sends the (redacted, capped) diff to the chosen provider, only on an explicit click; the result is text for the box, never a commit.
+  'scm:draftCommit': { request: scoped(ScmDraftRequest), response: ScmDraftOutcome, permission: 'write' },
+  'scm:draftCancel': { request: scopedNone, response: z.object({ cancelled: z.boolean() }).strict(), permission: 'write' },
   // Edits the user's own ~/.claude/settings.json: status is a read, install/uninstall are click-only writes.
   'context:hooksStatus': { request: scopedNone, response: HookStatus, permission: 'read' },
   'context:hooksInstall': { request: scoped(HookInstallRequest), response: HookStatus, permission: 'write' },
