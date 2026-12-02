@@ -483,6 +483,79 @@ function CloneBox() {
   );
 }
 
+const DRAFT_NOTICE_KEY = 'orbyte:scm-draft-notice-seen';
+
+/** AI commit message (R48). Drafts into the text box only; the diff is sent to the chosen provider on each click. */
+function DraftMessage({ hasChanges, onDraft }: { hasChanges: boolean; onDraft: (message: string) => void }) {
+  const api = useApi();
+  const [provider, setProvider] = useState<{ id: string; label: string } | null | undefined>(undefined);
+  const [running, setRunning] = useState(false);
+  const [note, setNote] = useState('');
+  const [seen, setSeen] = useState(() => {
+    try {
+      return localStorage.getItem(DRAFT_NOTICE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    void api.providers.list().then((r) => {
+      const p = r.ok ? r.data.find((x) => (x.kind === 'agent-cli' || x.kind === 'claude-code') && x.enabled) : undefined;
+      setProvider(p ? { id: p.id, label: p.label } : null);
+    });
+  }, [api]);
+  const draft = async () => {
+    if (!provider || running) return;
+    setRunning(true);
+    setNote('');
+    const r = await api.scm.draftCommit({ providerId: provider.id, confirm: true });
+    setRunning(false);
+    if (!r.ok) return setNote(r.message || 'Could not draft a message.');
+    if (r.data.cancelled) return setNote('Cancelled.');
+    try {
+      localStorage.setItem(DRAFT_NOTICE_KEY, '1');
+    } catch {
+      /* the notice just shows again */
+    }
+    setSeen(true);
+    onDraft(r.data.message);
+    const bits = [`Draft from ${r.data.source} changes (${r.data.files} file${r.data.files === 1 ? '' : 's'}) by ${r.data.providerLabel}. Edit it before committing.`];
+    if (r.data.truncated) bits.push('The diff was cut to fit the size limit.');
+    if (r.data.excluded.length) bits.push(`Not sent: ${r.data.excluded.map((e) => `${e.path} (${e.reason})`).join(', ')}.`);
+    setNote(bits.join(' '));
+  };
+  const reason = provider === null ? 'Add or enable a Claude Code or Antigravity CLI provider in Settings to draft messages.' : !hasChanges ? 'No changes to describe.' : '';
+  return (
+    <div className="scm-more">
+      <button
+        type="button"
+        className="linklike"
+        disabled={running || provider === undefined || provider === null || !hasChanges}
+        title={reason || `Draft a commit message from your changes with ${provider?.label ?? 'your provider'}`}
+        onClick={() => void draft()}
+      >
+        {running ? 'Drafting…' : 'Draft message with AI'}
+      </button>
+      {running && (
+        <button type="button" className="linklike" onClick={() => void api.scm.draftCancel()}>
+          Cancel
+        </button>
+      )}
+      {!seen && provider && (
+        <p className="small" role="note">
+          Sends your staged diff (or unstaged if nothing is staged) to {provider.label}. Secret-looking and binary files are left out.
+        </p>
+      )}
+      {reason && !running && <p className="small">{reason}</p>}
+      {note && (
+        <p className="small" role="status">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
   const git = useWs((s) => s.git);
   useEffect(() => {
@@ -532,6 +605,7 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
           }
         }}
       />
+      <DraftMessage hasChanges={staged.length > 0 || changes.length > 0} onDraft={(m) => { setMessage(m); setNote(''); }} />
       <button type="button" className="scm-commit" disabled={busy || !message.trim() || !staged.length} onClick={() => void submit()}>
         Commit{staged.length ? ` (${staged.length})` : ''}
       </button>
