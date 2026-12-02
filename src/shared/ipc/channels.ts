@@ -104,6 +104,7 @@ export const CHANNELS = [
   'missions:apply',
   'missions:discard',
   'proof:run',
+  'proof:history',
   'skills:list',
   'skills:inspect',
   'skills:install',

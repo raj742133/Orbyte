@@ -16,6 +16,8 @@ const EVIDENCE_CHARS = 3500;
 export interface ProofDeps {
   workspace: () => Workspace | null;
   redact: (s: string) => string;
+  /** Phase 6: where finished runs are kept and read back (per project). Omitted in tests that do not need history. */
+  history?: { record(result: ProofResult): void; list(limit?: number): ProofResult[] };
   timeoutMs?: number;
   /** Tests override how `npm run <script>` is launched. */
   npm?: () => { file: string; args: string[] } | null;
@@ -121,13 +123,23 @@ export function createProof(deps: ProofDeps) {
     shutdown(): void {
       ac.abort();
     },
+    /** Finished runs from this and earlier sessions, newest first. */
+    history(limit?: number): ProofResult[] {
+      return deps.history?.list(limit) ?? [];
+    },
     /** One run at a time: overlapping runs would fight over the same project's build output. */
     async run(checks: readonly ProofCheckId[]): Promise<ProofResult> {
       if (running) throw new AppError('BUSY', 'Checks are already running.');
       running = true;
       ac = new AbortController();
       try {
-        return await runChecks(checks);
+        const result = await runChecks(checks);
+        try {
+          deps.history?.record(result);
+        } catch {
+          /* history is best effort: the run itself succeeded */
+        }
+        return result;
       } finally {
         running = false;
       }
@@ -135,6 +147,6 @@ export function createProof(deps: ProofDeps) {
   };
 }
 
-export function proofHandlers(proof: ReturnType<typeof createProof>): Pick<Handlers, 'proof:run'> {
-  return { 'proof:run': ({ checks }) => proof.run(checks) };
+export function proofHandlers(proof: ReturnType<typeof createProof>): Pick<Handlers, 'proof:run' | 'proof:history'> {
+  return { 'proof:run': ({ checks }) => proof.run(checks), 'proof:history': (req) => proof.history(req?.limit) };
 }
