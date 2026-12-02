@@ -1,6 +1,6 @@
 // The single IPC contract table (ARCHITECTURE §3).
 import { z } from 'zod';
-import { GithubCreatePullRequest, GithubIssues, GithubPulls, GithubCloneRequest, GithubCloneResult, GithubPublishCheck, GithubPublishRequest, GithubPublishResult, GithubState } from '../schemas/github';
+import { GithubRepos, GithubListRequest, GithubOpenUrlRequest, GithubOpenUrlResult, GithubCreatePullRequest, GithubIssues, GithubPulls, GithubCloneRequest, GithubCloneResult, GithubPublishCheck, GithubPublishRequest, GithubPublishResult, GithubState } from '../schemas/github';
 import { AppInfo, SecretRef, SecretStoreRequest, Settings, SettingsPatch } from '../schemas/app';
 import {
   FileContent,
@@ -93,8 +93,10 @@ export const CONTRACT = {
   // Publish creates a repo on GitHub: main shows a native confirmation first; the token never reaches the renderer.
   'github:publishCheck': { request: scopedNone, response: GithubPublishCheck, permission: 'read' },
   'github:clone': { request: GithubCloneRequest, response: GithubCloneResult, permission: 'write' },
-  'github:pulls': { request: scopedNone, response: GithubPulls, permission: 'read' },
-  'github:issues': { request: scopedNone, response: GithubIssues, permission: 'read' },
+  'github:pulls': { request: scoped(GithubListRequest).optional(), response: GithubPulls, permission: 'read' },
+  'github:issues': { request: scoped(GithubListRequest).optional(), response: GithubIssues, permission: 'read' },
+  'github:repos': { request: NoArgs, response: GithubRepos, permission: 'read' },
+  'github:openUrl': { request: GithubOpenUrlRequest, response: GithubOpenUrlResult, permission: 'write' },
   'github:createPull': { request: scoped(GithubCreatePullRequest), response: GithubPublishResult, permission: 'write' },
   'github:publish': { request: scoped(GithubPublishRequest), response: GithubPublishResult, permission: 'write' },
   // Opening a folder only reads; the root comes from the native picker in main, never from the renderer.

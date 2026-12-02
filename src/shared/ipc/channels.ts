@@ -19,6 +19,8 @@ export const CHANNELS = [
   'github:pulls',
   'github:issues',
   'github:createPull',
+  'github:openUrl',
+  'github:repos',
   'github:clone',
   'workspace:open',
   'workspace:current',

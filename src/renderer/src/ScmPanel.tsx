@@ -1,7 +1,7 @@
 // Source control: changes, stage/unstage, commit (amend / undo last), discard, branch picker and Sync/Publish. No force push; pull is fast-forward only.
 // Paths and messages come from git / the user and are rendered as plain text.
 import { useEffect, useState } from 'react';
-import type { GithubIssues, GithubPublishCheck, GithubPulls } from '../../shared/schemas/github';
+import type { GithubIssues, GithubPublishCheck, GithubPulls, GithubRepos } from '../../shared/schemas/github';
 import type { GitCommit, GitCommitDetail, GitStash, GitStatus } from '../../shared/schemas/workspace';
 import { useApi } from './project-api';
 import type { WorkspaceStore } from './workspace-store';
@@ -111,12 +111,15 @@ function SyncBar({ useWs }: { useWs: WorkspaceStore }) {
   const hasUpstream = !!info?.upstream;
   useEffect(() => {
     if (!hasUpstream) return;
-    // Quiet background fetch every 5 minutes while the window is focused; never pulls or pushes.
+    // Quiet background fetch every 5 minutes while the window is focused; never pulls or pushes. Settings → Source control turns it off.
     const id = setInterval(() => {
-      if (document.hasFocus() && useWs.getState().gitBusy === null) void useWs.getState().fetchRemote();
+      if (!document.hasFocus() || useWs.getState().gitBusy !== null) return;
+      void api.settings.get().then((r) => {
+        if (r.ok && r.data.autoFetch) void useWs.getState().fetchRemote();
+      });
     }, 300_000);
     return () => clearInterval(id);
-  }, [useWs, hasUpstream]);
+  }, [api, useWs, hasUpstream]);
   if (!info?.isRepo || !info.branch) return null;
   const { sync, pushBranch, fetchRemote } = useWs.getState();
   const noRemote = info.remotes.length === 0;
@@ -318,6 +321,8 @@ function GithubPanel() {
   const [open, setOpen] = useState(false);
   const [pulls, setPulls] = useState<GithubPulls['items']>([]);
   const [issues, setIssues] = useState<GithubIssues['items']>([]);
+  const [more, setMore] = useState({ pulls: false, issues: false });
+  const [pages, setPages] = useState({ pulls: 1, issues: 1 });
   const [title, setTitle] = useState('');
   const [draft, setDraft] = useState(true);
   const [note, setNote] = useState('');
@@ -327,6 +332,27 @@ function GithubPanel() {
     setNote(!p.ok ? p.message : !i.ok ? i.message : '');
     setPulls(p.ok ? p.data.items : []);
     setIssues(i.ok ? i.data.items : []);
+    setMore({ pulls: p.ok && p.data.more, issues: i.ok && i.data.more });
+    setPages({ pulls: 1, issues: 1 });
+  };
+  const loadMore = async (kind: 'pulls' | 'issues') => {
+    const page = pages[kind] + 1;
+    if (kind === 'pulls') {
+      const r = await api.github.pulls({ page });
+      if (!r.ok) return setNote(r.message);
+      setPulls((v) => [...v, ...r.data.items.filter((x) => !v.some((y) => y.number === x.number))]);
+      setMore((m) => ({ ...m, pulls: r.data.more }));
+    } else {
+      const r = await api.github.issues({ page });
+      if (!r.ok) return setNote(r.message);
+      setIssues((v) => [...v, ...r.data.items.filter((x) => !v.some((y) => y.number === x.number))]);
+      setMore((m) => ({ ...m, issues: r.data.more }));
+    }
+    setPages((p) => ({ ...p, [kind]: page }));
+  };
+  const openItem = async (url: string) => {
+    const r = await api.github.openUrl({ url });
+    if (!r.ok) setNote(r.message);
   };
   useEffect(() => {
     if (open) void load();
@@ -339,7 +365,8 @@ function GithubPanel() {
     if (!r.ok) return setNote(r.message);
     if (r.data.cancelled) return setNote('Cancelled.');
     setTitle('');
-    setNote(`Pull request opened: ${r.data.url}`);
+    setNote('Pull request opened.');
+    if (r.data.url) void openItem(r.data.url);
     void load();
   };
   return (
@@ -362,9 +389,9 @@ function GithubPanel() {
             {pulls.length === 0 && <li className="muted small">No open pull requests.</li>}
             {pulls.map((p) => (
               <li key={p.number} className="scm-row" title={`${p.head} → ${p.base}`}>
-                <span className="scm-name">
+                <button type="button" className="linklike scm-name" aria-label={`Open pull request ${p.number} on GitHub`} onClick={() => void openItem(p.url)}>
                   #{p.number} {p.title}
-                </span>
+                </button>
                 <span className="scm-dir">
                   {p.draft ? 'draft · ' : ''}
                   {p.author}
@@ -372,17 +399,27 @@ function GithubPanel() {
               </li>
             ))}
           </ul>
+          {more.pulls && (
+            <button type="button" className="linklike small" onClick={() => void loadMore('pulls')}>
+              Load more pull requests
+            </button>
+          )}
           <ul className="scm-list" aria-label="Open issues">
             {issues.length === 0 && <li className="muted small">No open issues.</li>}
             {issues.map((i) => (
               <li key={i.number} className="scm-row">
-                <span className="scm-name">
+                <button type="button" className="linklike scm-name" aria-label={`Open issue ${i.number} on GitHub`} onClick={() => void openItem(i.url)}>
                   #{i.number} {i.title}
-                </span>
+                </button>
                 <span className="scm-dir">{i.labels.join(', ') || i.author}</span>
               </li>
             ))}
           </ul>
+          {more.issues && (
+            <button type="button" className="linklike small" onClick={() => void loadMore('issues')}>
+              Load more issues
+            </button>
+          )}
         </>
       )}
       {note && (
@@ -399,6 +436,13 @@ function CloneBox() {
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [repos, setRepos] = useState<GithubRepos['items'] | null>(null);
+  const browse = async () => {
+    const r = await api.github.repos();
+    if (!r.ok) return setNote(r.message);
+    setNote(r.data.items.length ? '' : 'No repositories found on your account.');
+    setRepos(r.data.items);
+  };
   const go = async () => {
     if (!url.trim() || busy) return;
     setBusy(true);
@@ -412,6 +456,20 @@ function CloneBox() {
     <section className="scm" aria-label="Clone repository">
       <h3 className="scm-title">Clone from GitHub</h3>
       <input className="scm-message" aria-label="Repository URL" placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
+      <button type="button" className="linklike small" onClick={() => void browse()}>
+        Browse my repositories
+      </button>
+      {repos && repos.length > 0 && (
+        <select className="scm-message" aria-label="Your repositories" value="" onChange={(e) => e.target.value && setUrl(e.target.value)}>
+          <option value="">Pick a repository…</option>
+          {repos.map((r) => (
+            <option key={r.fullName} value={r.url} title={r.description}>
+              {r.fullName}
+              {r.isPrivate ? ' (private)' : ''}
+            </option>
+          ))}
+        </select>
+      )}
       <p className="muted small">You will pick the parent folder next. Uses your GitHub sign-in for private repositories.</p>
       <button type="button" className="scm-commit" disabled={busy || !url.trim()} onClick={() => void go()}>
         {busy ? 'Cloning…' : 'Clone'}

@@ -1,7 +1,7 @@
 // G5: pull request and issue REST client against a faked fetch. No network, no real token.
 import { describe, expect, it, vi } from 'vitest';
 import type { Git } from '../../src/main/git';
-import { createPull, githubError, listIssues, listPulls, originRepo, parseGithubRemote } from '../../src/main/github/pulls';
+import { createPull, githubError, listIssues, listPulls, listRepos, originRepo, parseGithubRemote } from '../../src/main/github/pulls';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const fakeGit = (o: { branch?: string | null; upstream?: string | null; ahead?: number; url?: string | null } = {}) =>
@@ -32,9 +32,9 @@ describe('lists', () => {
       { number: 4, title: 'bad', html_url: 'javascript:alert(1)' },
     ]));
     const r = await listPulls(f as never, 'tok', { owner: 'me', repo: 'proj' });
-    expect(r).toEqual([{ number: 3, title: 'T', author: 'bob', draft: true, head: 'f', base: 'main', url: 'https://github.com/me/proj/pull/3' }]);
+    expect(r).toEqual({ items: [{ number: 3, title: 'T', author: 'bob', draft: true, head: 'f', base: 'main', url: 'https://github.com/me/proj/pull/3' }], more: false });
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://api.github.com/repos/me/proj/pulls?state=open&per_page=30');
+    expect(url).toBe('https://api.github.com/repos/me/proj/pulls?state=open&per_page=30&page=1');
     expect(url).not.toContain('tok');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
   });
@@ -43,7 +43,14 @@ describe('lists', () => {
       { number: 1, title: 'bug', user: { login: 'a' }, labels: [{ name: 'x' }], html_url: 'https://github.com/me/proj/issues/1' },
       { number: 2, title: 'pr', pull_request: {}, html_url: 'https://github.com/me/proj/pull/2' },
     ]);
-    expect(await listIssues(f as never, 't', { owner: 'me', repo: 'proj' })).toEqual([{ number: 1, title: 'bug', author: 'a', labels: ['x'], url: 'https://github.com/me/proj/issues/1' }]);
+    expect(await listIssues(f as never, 't', { owner: 'me', repo: 'proj' })).toEqual({ items: [{ number: 1, title: 'bug', author: 'a', labels: ['x'], url: 'https://github.com/me/proj/issues/1' }], more: false });
+  });
+  it('pages: requests the given page and reports whether a full page came back', async () => {
+    const full = Array.from({ length: 30 }, (_, n) => ({ number: n + 1, title: 't', html_url: `https://github.com/me/proj/pull/${n + 1}` }));
+    const f = vi.fn(async () => json(200, full));
+    const r = await listPulls(f as never, 'tok', { owner: 'me', repo: 'proj' }, 2);
+    expect(r.more).toBe(true);
+    expect((f.mock.calls[0] as unknown as [string])[0]).toContain('per_page=30&page=2');
   });
   it('maps errors to actionable messages', async () => {
     await expect(listPulls((async () => json(401, {})) as never, 't', { owner: 'a', repo: 'b' })).rejects.toThrow(/Sign out and sign in/);
@@ -91,5 +98,35 @@ describe('createPull', () => {
   it('rejects a non-github link in the response', async () => {
     const f = async (url: string) => (url.endsWith('/pulls') ? json(201, { html_url: 'https://evil.example/x' }) : json(200, { default_branch: 'main' }));
     await expect(createPull(deps(fakeGit(), f), { title: 'x', draft: false })).rejects.toThrow(/unexpected response/);
+  });
+});
+
+describe('openUrl contract', () => {
+  it('accepts only github.com pull request and issue pages', async () => {
+    const { GithubOpenUrlRequest } = await import('../../src/shared/schemas/github');
+    const ok = (url: string) => GithubOpenUrlRequest.safeParse({ url }).success;
+    expect(ok('https://github.com/me/proj/pull/3')).toBe(true);
+    expect(ok('https://github.com/me/proj/issues/12')).toBe(true);
+    expect(ok('https://github.com.evil.io/me/proj/pull/3')).toBe(false);
+    expect(ok('http://github.com/me/proj/pull/3')).toBe(false);
+    expect(ok('https://github.com/me/proj/pull/3?x=1')).toBe(false);
+    expect(ok('file:///c:/windows/system32/calc.exe')).toBe(false);
+  });
+});
+
+describe('listRepos', () => {
+  it('maps repositories, drops non-github links, and keeps the token in the header only', async () => {
+    const f = vi.fn(async () => json(200, [
+      { full_name: 'me/a', html_url: 'https://github.com/me/a', private: true, description: 'desc' },
+      { full_name: 'me/b', html_url: 'https://evil.example/me/b' },
+    ]));
+    const r = await listRepos(f as never, 'tok');
+    expect(r.items).toEqual([{ fullName: 'me/a', url: 'https://github.com/me/a', isPrivate: true, description: 'desc' }]);
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).not.toContain('tok');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+  });
+  it('rejects a non-array response', async () => {
+    await expect(listRepos((async () => json(200, { message: 'x' })) as never, 't')).rejects.toThrow(/unexpected repository list/);
   });
 });

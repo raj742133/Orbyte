@@ -26,7 +26,8 @@ export interface GithubAuth {
 export interface GithubAuthDeps {
   secrets: SecretsService;
   redactor: Redactor;
-  clientId: string | undefined;
+  /** Read on every use so a client ID saved in Settings takes effect without a restart. */
+  clientId: string | undefined | (() => string | undefined);
   fetch: Fetch;
   openUrl: (url: string) => Promise<void> | void;
   sleep?: (ms: number) => Promise<void>;
@@ -40,7 +41,8 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 export function createGithubAuth(d: GithubAuthDeps): GithubAuth {
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = d.now ?? Date.now;
-  const configured = !!d.clientId && CLIENT_ID.test(d.clientId);
+  const clientId = (): string | undefined => (typeof d.clientId === 'function' ? d.clientId() : d.clientId);
+  const isConfigured = (): boolean => { const c = clientId(); return !!c && CLIENT_ID.test(c); };
   let pending: { userCode: string; verificationUri: string; expiresAt: number } | null = null;
   let error: string | null = null;
   let run = 0; // bumps on cancel / new sign-in so a stale poll loop stops quietly
@@ -61,7 +63,7 @@ export function createGithubAuth(d: GithubAuthDeps): GithubAuth {
         if (id !== run) return;
         if (now() >= expiresAt) throw new Error('The code expired. Start sign-in again.');
         const r = await post('https://github.com/login/oauth/access_token', {
-          client_id: d.clientId!,
+          client_id: clientId()!,
           device_code: deviceCode,
           grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
         });
@@ -101,20 +103,20 @@ export function createGithubAuth(d: GithubAuthDeps): GithubAuth {
 
   const state = (): GithubState => {
     const s = saved();
-    if (s) return { configured, phase: 'signedIn', login: loginOf(s.label), userCode: null, verificationUri: null, error: null };
-    if (pending) return { configured, phase: 'pending', login: null, userCode: pending.userCode, verificationUri: pending.verificationUri, error: null };
-    return { configured, phase: 'idle', login: null, userCode: null, verificationUri: null, error };
+    if (s) return { configured: isConfigured(), phase: 'signedIn', login: loginOf(s.label), userCode: null, verificationUri: null, error: null };
+    if (pending) return { configured: isConfigured(), phase: 'pending', login: null, userCode: pending.userCode, verificationUri: pending.verificationUri, error: null };
+    return { configured: isConfigured(), phase: 'idle', login: null, userCode: null, verificationUri: null, error };
   };
 
   return {
     state,
     async signIn() {
-      if (!configured) throw new AppError('VALIDATION', 'GitHub sign-in is not configured: set ORBYTE_GITHUB_CLIENT_ID to your OAuth App client ID and restart.');
+      if (!isConfigured()) throw new AppError('VALIDATION', 'GitHub sign-in is not configured: enter your OAuth App client ID in Settings → Accounts (or set ORBYTE_GITHUB_CLIENT_ID).');
       if (saved()) return state();
       const id = ++run;
       error = null;
       pending = null;
-      const r = await post('https://github.com/login/device/code', { client_id: d.clientId!, scope: SCOPES });
+      const r = await post('https://github.com/login/device/code', { client_id: clientId()!, scope: SCOPES });
       const userCode = str(r.data.user_code);
       const deviceCode = str(r.data.device_code);
       if (!r.ok || !userCode || !deviceCode) {

@@ -7,9 +7,12 @@ export const ACCENTS = ['blue', 'red', 'green', 'purple', 'amber', 'pink', 'teal
 export const Theme = z.enum(THEMES);
 export const Accent = z.enum(ACCENTS);
 
-export const Settings = z.object({ theme: Theme, accent: Accent, autoDraft: z.boolean() }).strict();
+// githubClientId is a public OAuth App client ID (never a secret); empty means "use ORBYTE_GITHUB_CLIENT_ID or stay signed out".
+export const Settings = z
+  .object({ theme: Theme, accent: Accent, autoDraft: z.boolean(), autoFetch: z.boolean(), githubClientId: z.string().regex(/^([A-Za-z0-9._-]{8,64})?$/) })
+  .strict();
 export const SettingsPatch = Settings.partial().strict();
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '' };
 
 export const SecretRef = z
   .object({

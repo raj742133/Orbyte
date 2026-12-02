@@ -13,6 +13,7 @@ import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
 import { createSecretsService } from './secrets';
 import { createGithubAuth } from './github/auth';
+import { listRepos } from './github/pulls';
 import { cloneRepo } from './git';
 import { createProviderRegistry } from './providers/registry';
 import { providerHandlers } from './providers/handlers';
@@ -127,7 +128,7 @@ function start(store: OpenResult): void {
   const github = createGithubAuth({
     secrets,
     redactor,
-    clientId: process.env.ORBYTE_GITHUB_CLIENT_ID,
+    clientId: () => settings.get().githubClientId || process.env.ORBYTE_GITHUB_CLIENT_ID,
     fetch: (url, init) => fetch(url, init),
     openUrl: (url) => shell.openExternal(url),
   });
@@ -454,6 +455,14 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     'github:status': () => github.state(),
     'github:signIn': () => github.signIn(),
     'github:cancelSignIn': () => github.cancel(),
+    'github:repos': async () => {
+      if (github.state().phase !== 'signedIn') throw new AppError('PERMISSION_DENIED', 'Sign in to GitHub in Settings → Accounts to browse your repositories.');
+      return listRepos(globalThis.fetch as never, await github.token());
+    },
+    'github:openUrl': async ({ url }) => {
+      await shell.openExternal(url); // the contract regex limits this to a github.com pull request or issue page
+      return { ok: true as const };
+    },
     'github:signOut': () => github.signOut(),
     'github:clone': async ({ url }) => {
       const m = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(url.trim());

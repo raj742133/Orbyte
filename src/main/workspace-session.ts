@@ -51,8 +51,8 @@ export interface WorkspaceSession {
   gitPush(): Promise<{ ok: true; summary: string }>;
   githubPublishCheck(): Promise<PublishCheck>;
   githubPublish(a: PublishArgs): Promise<{ ok: true; cancelled: boolean; url: string | null }>;
-  githubPulls(): Promise<{ items: PullItem[] }>;
-  githubIssues(): Promise<{ items: IssueItem[] }>;
+  githubPulls(page?: number): Promise<{ items: PullItem[]; more: boolean }>;
+  githubIssues(page?: number): Promise<{ items: IssueItem[]; more: boolean }>;
   githubCreatePull(a: CreatePullArgs): Promise<{ ok: true; cancelled: boolean; url: string | null }>;
   gitDiscard(paths: string[]): Promise<{ ok: true; discarded: number; cancelled: boolean }>;
   gitAmend(message?: string): Promise<{ ok: true }>;
@@ -95,8 +95,9 @@ export function workspaceHandlers(s: WorkspaceSession, pick: () => Promise<strin
     'git:push': () => s.gitPush(),
     'github:publishCheck': () => s.githubPublishCheck(),
     'github:publish': (a: PublishArgs) => s.githubPublish(a),
-    'github:pulls': () => s.githubPulls(),
-    'github:issues': () => s.githubIssues(),
+    // The scoped wrapper passes undefined when projectId was the only field.
+    'github:pulls': (a: { page?: number | undefined } | undefined) => s.githubPulls(a?.page),
+    'github:issues': (a: { page?: number | undefined } | undefined) => s.githubIssues(a?.page),
     'github:createPull': (a: CreatePullArgs) => s.githubCreatePull(a),
     'git:discard': ({ paths }: { paths: string[] }) => s.gitDiscard(paths),
     // The scoped wrapper passes undefined when projectId was the only field, so optional-only requests must tolerate it.
@@ -183,15 +184,15 @@ export function createWorkspaceSession(
       if (!gh || !gh.login()) throw new AppError('PERMISSION_DENIED', 'Sign in to GitHub in Settings first');
       return publish({ git: g, fetch: gh.fetch, token: gh.token, confirm: gh.confirm }, a);
     },
-    async githubPulls() {
+    async githubPulls(page) {
       const g = need().git;
       if (!gh || !gh.login()) throw new AppError('PERMISSION_DENIED', 'Sign in to GitHub in Settings first');
-      return { items: await listPulls(gh.fetch, await gh.token(), await originRepo(g)) };
+      return listPulls(gh.fetch, await gh.token(), await originRepo(g), page);
     },
-    async githubIssues() {
+    async githubIssues(page) {
       const g = need().git;
       if (!gh || !gh.login()) throw new AppError('PERMISSION_DENIED', 'Sign in to GitHub in Settings first');
-      return { items: await listIssues(gh.fetch, await gh.token(), await originRepo(g)) };
+      return listIssues(gh.fetch, await gh.token(), await originRepo(g), page);
     },
     async githubCreatePull(a) {
       const g = need().git;
