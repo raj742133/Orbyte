@@ -6,6 +6,11 @@ import type { GithubState } from '../../shared/schemas/github';
 import type { AppStore } from './store';
 
 export const SETTINGS_PANEL_ID = 'settings-panel';
+const SECTIONS = [
+  ['appearance', 'Appearance'],
+  ['memory', 'Project memory'],
+  ['accounts', 'Accounts'],
+] as const;
 
 interface Props {
   useStore: AppStore;
@@ -31,30 +36,39 @@ function GithubAccount() {
     return () => clearInterval(t);
   }, [gh?.phase]);
   return (
-    <fieldset>
-      <legend>GitHub</legend>
+    <div className="settings-row gh-account">
+      <div className="settings-row-text">
+        <strong>GitHub</strong>
+        <span className="settings-hint">Publish, push, pull and open pull requests from the Source Control panel.</span>
+      </div>
       {gh?.phase === 'signedIn' ? (
-        <p>
-          Signed in as <strong>{gh.login ?? 'GitHub user'}</strong>{' '}
+        <div className="gh-status">
+          <span className="gh-avatar" aria-hidden="true">
+            {(gh.login ?? 'G').slice(0, 1).toUpperCase()}
+          </span>
+          <span>
+            Signed in as <strong>{gh.login ?? 'GitHub user'}</strong>
+          </span>
           <Button variant="ghost" label="Sign out" onClick={() => void call('signOut')} />
-        </p>
+        </div>
       ) : gh?.phase === 'pending' ? (
-        <p role="status">
-          Enter code <strong className="mono">{gh.userCode}</strong> on github.com/login/device (opened in your browser). Waiting for approval…{' '}
+        <div className="gh-status gh-pending" role="status">
+          <span className="gh-code mono">{gh.userCode}</span>
+          <span className="settings-hint">Enter this code at github.com/login/device (opened in your browser). Waiting for approval…</span>
           <Button variant="ghost" label="Cancel" onClick={() => void call('cancelSignIn')} />
-        </p>
+        </div>
       ) : (
-        <p>
+        <div className="gh-status">
           <Button label="Sign in with GitHub" isDisabled={gh !== null && !gh.configured} onClick={() => void call('signIn')} />
-          {gh && !gh.configured && <span className="small"> Set ORBYTE_GITHUB_CLIENT_ID to enable sign-in.</span>}
-        </p>
+          {gh && !gh.configured && <span className="settings-hint">Set ORBYTE_GITHUB_CLIENT_ID to enable sign-in.</span>}
+        </div>
       )}
       {(gh?.error || err) && (
         <p className="error" role="alert">
           {gh?.error || err}
         </p>
       )}
-    </fieldset>
+    </div>
   );
 }
 
@@ -63,6 +77,11 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
   const error = useStore((s) => s.error);
   const update = useStore((s) => s.update);
   const panelRef = useRef<HTMLElement>(null);
+  const [active, setActive] = useState<string>('appearance');
+  const go = (id: string) => {
+    setActive(id);
+    panelRef.current?.querySelector(`#settings-${id}`)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  };
 
   useEffect(() => {
     const trigger = triggerRef.current;
@@ -99,14 +118,17 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
         <aside className="settings-side">
           <h2 id="settings-title">Settings</h2>
           <ul className="settings-nav" aria-label="Settings sections">
-            <li>
-              <button type="button" aria-current="true">
-                Appearance
-              </button>
-            </li>
+            {SECTIONS.map(([id, label]) => (
+              <li key={id}>
+                <button type="button" aria-current={active === id ? 'true' : undefined} onClick={() => go(id)}>
+                  {label}
+                </button>
+              </li>
+            ))}
           </ul>
         </aside>
         <div className="settings-main">
+          <section className="settings-card" id="settings-appearance">
           <h3 className="settings-section">
             <Icon name="palette" /> Appearance
           </h3>
@@ -134,16 +156,21 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
               ))}
             </div>
           </fieldset>
+          </section>
+          <section className="settings-card" id="settings-memory">
           <h3 className="settings-section">Project memory</h3>
-          <fieldset>
-            <legend>Automatic memory drafts</legend>
-            <label className="option">
-              <input type="checkbox" checked={settings.autoDraft} onChange={(e) => void update({ autoDraft: e.target.checked })} />
-              <span>After a run that changed files, ask the model to draft a STATE.md update (uses one turn of your CLI quota, at most every 30 minutes). You still review it before anything is saved.</span>
-            </label>
-          </fieldset>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Automatic memory drafts</strong>
+              <span className="settings-hint">After a run that changed files, ask the model to draft a STATE.md update (uses one turn of your CLI quota, at most every 30 minutes). You still review it before anything is saved.</span>
+            </span>
+            <input type="checkbox" role="switch" className="switch" checked={settings.autoDraft} onChange={(e) => void update({ autoDraft: e.target.checked })} />
+          </label>
+          </section>
+          <section className="settings-card" id="settings-accounts">
           <h3 className="settings-section">Accounts</h3>
           <GithubAccount />
+          </section>
           {error && (
             <p className="error" role="alert">
               {error}
