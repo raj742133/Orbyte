@@ -179,4 +179,24 @@ describe('workspace IPC', () => {
     expect(d).toMatchObject({ ok: true });
     expect((d as { data: { diff: string } }).data.diff).toContain('+edited');
   });
+
+  // scopedHandlers hands handlers `undefined` when projectId was the request's only field.
+  it('optional-only git handlers tolerate an undefined request (stash, log, amend)', async () => {
+    const g = (...a: string[]) => execFileSync(GIT!, ['-C', dir, ...a], { stdio: 'pipe' }).toString();
+    g('init', '-q', '-b', 'main');
+    g('config', 'user.email', 't@example.invalid');
+    g('config', 'user.name', 'T');
+    g('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, 'a.txt'), 'one\n');
+    g('add', '.');
+    g('commit', '-q', '-m', 'init');
+    const session = createWorkspaceSession(undefined, fakeTrash);
+    const h = workspaceHandlers(session, async () => dir) as unknown as Record<string, (r: unknown) => Promise<{ ok: boolean }>>;
+    await h['workspace:open']!(undefined);
+    expect(await h['git:log']!(undefined)).toMatchObject({ commits: [{ subject: 'init' }] });
+    writeFileSync(join(dir, 'a.txt'), 'two\n');
+    expect(await h['git:stashPush']!(undefined)).toMatchObject({ ok: true });
+    expect(g('stash', 'list')).toContain('stash@{0}');
+    expect(await h['git:amend']!(undefined)).toMatchObject({ ok: true });
+  });
 });
