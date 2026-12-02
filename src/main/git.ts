@@ -120,6 +120,7 @@ export function parseBranchHeaders(out: string): {
   let ahead = 0;
   let behind = 0;
   let hasCommits = true;
+  let sawAb = false;
   for (const r of out.split('\0')) {
     if (r.startsWith('# branch.oid ')) hasCommits = r.slice('# branch.oid '.length) !== '(initial)';
     else if (r.startsWith('# branch.head ')) {
@@ -127,6 +128,7 @@ export function parseBranchHeaders(out: string): {
       branch = h === '(detached)' ? null : h;
     } else if (r.startsWith('# branch.upstream ')) upstream = r.slice('# branch.upstream '.length);
     else if (r.startsWith('# branch.ab ')) {
+      sawAb = true;
       const m = /^\+(\d+) -(\d+)$/.exec(r.slice('# branch.ab '.length));
       if (m) {
         ahead = Number(m[1]);
@@ -134,6 +136,8 @@ export function parseBranchHeaders(out: string): {
       }
     }
   }
+  // Git omits branch.ab when the configured upstream no longer exists on the remote ([gone]); treat that as unpublished.
+  if (upstream && !sawAb) upstream = null;
   return { branch, upstream, ahead, behind, hasCommits };
 }
 
