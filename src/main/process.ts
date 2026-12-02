@@ -230,7 +230,8 @@ export function descendants(pid: number, table: Map<number, number>): number[] {
  * Residual risk: PID reuse between snapshot and kill, and a process that detached from a parent outside the
  * snapshot (it never pointed at a known PID).
  */
-const SWEEP_ROUNDS = 3;
+const SWEEP_ROUNDS = 8;
+const SWEEP_QUIET_READS = 2;
 export async function killTree(pid: number, extraSnapshot: readonly number[] = []): Promise<number[]> {
   const read = () => processTable().catch(() => new Map<number, number>());
   const first = await read();
@@ -250,8 +251,8 @@ export async function killTree(pid: number, extraSnapshot: readonly number[] = [
     const now = await read();
     const orphans = [...now].filter(([c, p]) => c !== p && targets.has(p) && !targets.has(c)).map(([c]) => c);
     if (!orphans.length) {
-      // A child created just before its parent died can be missing from one table read on a loaded machine: confirm with a second read.
-      if (quiet++ >= 1) break;
+      // A child created just before its parent died can be missing from a table read on a loaded machine: confirm with more reads.
+      if (++quiet > SWEEP_QUIET_READS) break;
       await new Promise((r) => setTimeout(r, 100));
       continue;
     }
