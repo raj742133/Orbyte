@@ -2,7 +2,7 @@
 
 > A Windows-first AI coding workspace with user-owned model choice, governed agent execution, GitHub skills, and isolated live preview.
 
-**Status:** Product specification, not proof of implementation. Mark features complete only after their acceptance gates pass.
+**Status:** Under active development. The specification leads; a feature counts as complete only after its acceptance gate passes. See `docs/IMPLEMENTATION_PLAN.md` §6 for what has a recorded gate and what does not.
 
 ## Vision and principles
 Orbyte combines a focused desktop coding environment with a trusted agent runtime. The default workbench is Explorer, Monaco Editor, AI Assistant, Terminal, and Live Preview; advanced systems open on demand.

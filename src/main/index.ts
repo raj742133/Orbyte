@@ -8,6 +8,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protoco
 import { CHANNELS } from '../shared/ipc/channels';
 import type { Settings } from '../shared/schemas/app';
 import { createRouter, originOf, type Handlers } from './ipc/router';
+import { isTrustedSender } from './ipc/trust';
 import { openDatabase, scrubBackups, type OpenResult } from './persistence/db';
 import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
@@ -556,7 +557,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
   for (const channel of CHANNELS) {
     ipcMain.handle(channel, (event, payload: unknown) => {
       // Only the main window's top-level frame may call IPC; same-origin subframes or other windows may not.
-      const trusted = mainWindow !== null && event.sender === mainWindow.webContents && event.senderFrame === event.sender.mainFrame;
+      const trusted = isTrustedSender(event, mainWindow ? mainWindow.webContents : null);
       if (!trusted) return { ok: false, code: 'FORBIDDEN_ORIGIN', message: 'Sender not allowed' } as const;
       return dispatch(channel, event.senderFrame?.url, payload);
     });

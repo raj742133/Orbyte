@@ -1,6 +1,7 @@
 // Phase 6 Live Preview contracts. The renderer sends nothing but intent; the main process picks the script,
 // the URL and the window. Status is polled.
 import { z } from 'zod';
+import { WebUrlInput } from './web-url';
 
 export const PreviewEmpty = z.object({}).strict();
 
@@ -45,7 +46,7 @@ export const PreviewInspect = z
   .strict();
 export const PreviewInspectResult = z.object({ untrusted: z.literal(true), action: z.string(), content: z.string().max(40_000), truncated: z.boolean() });
 /** Address bar input. Format is validated against the verified origin in the main process. */
-export const PreviewGo = z.object({ url: z.string().min(1).max(2048) }).strict();
-export const PreviewOpen = z.object({ url: z.string().min(1).max(2048) }).strict();
+export const PreviewGo = z.object({ url: WebUrlInput }).strict();
+export const PreviewOpen = z.object({ url: WebUrlInput }).strict();
 export const PreviewFullscreen = z.object({ on: z.boolean().optional() }).strict();
 export type PreviewStatus = z.infer<typeof PreviewStatus>;

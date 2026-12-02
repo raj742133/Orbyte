@@ -145,9 +145,9 @@ Dark/Light/System; accents Blue, Red, Green, Purple, Orange/Amber, Pink, Teal/Cy
 ```text
 orbyte-ide/
 ├── package.json
-├── electron-builder.yml
+├── electron-builder.yml        (not present: builder config lives in package.json)
 ├── tsconfig*.json
-├── vite.config.ts
+├── vite.config.ts              (actual file: electron.vite.config.ts)
 ├── README.md
 ├── CLAUDE.md
 ├── Orbyte_BUILD_BLUEPRINT.md
@@ -155,7 +155,7 @@ orbyte-ide/
 │        provider-integrations.md,huggingface-zerogpu.md,skills-and-extensions.md}
 ├── src/{main,preload,shared,renderer}/
 ├── tests/{unit,integration,security,e2e,fixtures}/
-└── scripts/benchmarks/
+└── scripts/benchmarks/         (not present: only scripts/soak.cjs exists)
 ```
 Create files incrementally; do not generate empty placeholders for future phases.
 
