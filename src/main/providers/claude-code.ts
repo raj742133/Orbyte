@@ -26,6 +26,8 @@ export interface ClaudeCodeDeps {
   passEnv?: readonly RegExp[];
   /** Returns the --mcp-config JSON that exposes the preview tools (loopback MCP server), or null when unavailable. */
   mcpConfig?: () => Promise<string | null>;
+  /** One-shot text job (commit message drafting): no tools at all, no saved session, no preview MCP. */
+  isolated?: boolean;
   now?: () => number;
   onRun?: (r: RunReport) => void;
   onStep?: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void;
@@ -108,14 +110,14 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       const cli = resolve();
       if (!cli) throw new AppError('PROVIDER_FAILED', 'The Claude CLI (claude) was not found on PATH. Install it and sign in first.');
 
-      const act = target.agentMode === 'act';
+      const act = target.agentMode === 'act' && !deps.isolated;
       const session = taskId ? sessions.get(taskId) : undefined;
       const text = session
         ? `Continue the task. New information:\n${history.slice(session.sent).join('\n\n') || '(none)'}\n\nReply with the same JSON format.`
         : `${act ? ACT_ENVELOPE : ENVELOPE}${workspaceHint(deps.cwd)}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
       if (text.length > MAX_PROMPT_CHARS) throw new AppError('TOO_LARGE', 'The prompt is too large for the CLI');
 
-      const mcp = deps.mcpConfig ? await deps.mcpConfig().catch(() => null) : null;
+      const mcp = deps.mcpConfig && !deps.isolated ? await deps.mcpConfig().catch(() => null) : null;
       if (act && !mcp) throw new AppError('PROVIDER_FAILED', 'Edit and command mode needs the approval channel, which is not available right now.');
       const args = [
         ...cli.prefixArgs,
@@ -126,8 +128,9 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         '--include-partial-messages',
         '--permission-mode',
         act ? 'default' : 'plan',
-        '--allowedTools',
-        mcp ? `Read,Glob,Grep,${PREVIEW_MCP_TOOL_NAMES.join(',')}` : 'Read,Glob,Grep',
+        // Isolated one-shot jobs get no tools at all (the diff is the only input, and a model must not be able to read
+        // .env through Read/Glob/Grep) and leave no saved session behind. Both flags were checked on claude 2.1.325.
+        ...(deps.isolated ? ['--tools', '', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome'] : ['--allowedTools', mcp ? `Read,Glob,Grep,${PREVIEW_MCP_TOOL_NAMES.join(',')}` : 'Read,Glob,Grep']),
         ...(mcp ? ['--mcp-config', mcp] : []),
         ...(act ? ['--permission-prompt-tool', APPROVE_TOOL, '--setting-sources', 'project'] : []),
         ...(target.model ? ['--model', target.model] : []),

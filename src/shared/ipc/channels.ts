@@ -90,6 +90,8 @@ export const CHANNELS = [
   'context:outside',
   'context:draftInfo',
   'context:draftRun',
+  'scm:draftCommit',
+  'scm:draftCancel',
   'context:hooksStatus',
   'context:hooksInstall',
   'context:hooksUninstall',
