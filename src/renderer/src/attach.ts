@@ -31,8 +31,12 @@ export const kindOf = (f: { type: string; name: string }): 'image' | 'video' | n
 /** Where to take frames from a video of `duration` seconds: evenly spread through it, never more than `max`. */
 export function frameTimes(duration: number, max = 8): number[] {
   if (!Number.isFinite(duration) || duration <= 0) return [];
-  const n = Math.max(1, Math.min(max, Math.ceil(duration / 3)));
-  return Array.from({ length: n }, (_, i) => Math.min(duration - 0.05, Math.max(0, ((i + 0.5) / n) * duration)));
+  // About one frame per 3 s, but never fewer than 3 (a short clip can still change a lot), and never more than `max`.
+  const n = Math.max(1, Math.min(max, Math.max(3, Math.ceil(duration / 3))));
+  // Spread from near the start to near the end, so the first and last moments are both seen.
+  const lo = Math.min(0.05, duration / 4);
+  const hi = Math.max(lo, duration - 0.05);
+  return Array.from({ length: n }, (_, i) => (n === 1 ? duration / 2 : lo + ((hi - lo) * i) / (n - 1)));
 }
 
 /** Longest side scaled down to `max`, never up. */
@@ -110,6 +114,20 @@ export async function prepareVideo(file: File, room: number): Promise<Attached> 
       };
       v.src = url;
     });
+    // Browser-recorded clips (MediaRecorder WebM) report duration Infinity until the end is seen: seek far past it to learn the real length.
+    if (v.duration === Infinity) {
+      await new Promise<void>((res) => {
+        const to = setTimeout(res, 10_000);
+        v.ontimeupdate = () => {
+          if (Number.isFinite(v.duration)) {
+            clearTimeout(to);
+            v.ontimeupdate = null;
+            res();
+          }
+        };
+        v.currentTime = 1e101;
+      });
+    }
     const times = frameTimes(v.duration, Math.min(8, room));
     if (!times.length || !v.videoWidth) throw new Error(`"${file.name}" has no readable picture`);
     const items: AttachItem[] = [];

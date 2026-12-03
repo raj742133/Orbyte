@@ -942,7 +942,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <li key={a.id} className="attach-chip" title={a.kind === 'video' ? `${a.name}: ${a.items.length} frames (no sound)` : a.name}>
                   <img src={a.thumb} alt="" />
                   <span className="attach-name small">{a.name}</span>
-                  {a.kind === 'video' && <span className="attach-badge small">{a.items.length} frames</span>}
+                  {a.kind === 'video' && <span className="attach-badge small">{a.items.length} {a.items.length === 1 ? 'frame' : 'frames'}</span>}
                   <button type="button" className="icon-btn" aria-label={`Remove ${a.name}`} onClick={() => removeAttached(a.id)}>
                     <Icon name="x" />
                   </button>

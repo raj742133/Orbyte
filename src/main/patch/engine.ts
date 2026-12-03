@@ -93,6 +93,20 @@ export interface PatchEngine {
   get(id: string): StagedPatch;
 }
 
+/** Creates the missing folders above a new file, one level at a time through the workspace policy (so every level is path-checked). */
+async function ensureParents(ws: Workspace, rel: string): Promise<void> {
+  const parts = rel.split(/[\\/]/).filter(Boolean).slice(0, -1);
+  let cur = '';
+  for (const part of parts) {
+    cur = cur === '' ? part : `${cur}/${part}`;
+    try {
+      await ws.mkdir(cur);
+    } catch (err) {
+      if (!(err instanceof AppError) || err.code !== 'CONFLICT') throw err; // CONFLICT = it already exists
+    }
+  }
+}
+
 export function createPatchEngine(ws: Workspace, newId: () => string = randomUUID): PatchEngine {
   const staged = new Map<string, StagedPatch>();
   const get = (id: string): StagedPatch => {
@@ -148,6 +162,7 @@ export function createPatchEngine(ws: Workspace, newId: () => string = randomUUI
     if (p.state !== 'approved') throw new AppError('PERMISSION_DENIED', `Patch is ${p.state}; it must be approved first`);
     p.state = 'applied'; // claim first so a double apply cannot write twice
     try {
+      if (p.baseHash === null) await ensureParents(ws, p.path); // a new file in a new folder (docs/x.excalidraw) must not fail
       await ws.write(p.path, p.newContent, p.baseHash);
     } catch (err) {
       p.state = 'failed';

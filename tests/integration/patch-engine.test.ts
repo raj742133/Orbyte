@@ -52,6 +52,20 @@ describe('patch engine', () => {
     expect(read(dir, 'f.txt')).toBe('one\n2\n');
   });
 
+  it('a new file in a missing folder creates the folders on apply, and only then (diagram in docs/)', async () => {
+    const { dir, engine } = await setup({});
+    const p = await engine.prepare({ path: 'docs/deep/arch.excalidraw', search: '', replace: '{"type":"excalidraw"}' });
+    expect(() => statSync(join(dir, 'docs'))).toThrow(); // nothing on disk before approval
+    engine.approve(p.id);
+    expect((await engine.apply(p.id)).state).toBe('applied');
+    expect(read(dir, 'docs/deep/arch.excalidraw')).toBe('{"type":"excalidraw"}');
+  });
+
+  it('a new file cannot escape the workspace through created folders', async () => {
+    const { engine } = await setup({});
+    await expect(engine.prepare({ path: '../outside/x.txt', search: '', replace: 'x' })).rejects.toBeDefined();
+  });
+
   it('a rejected patch can never be applied or approved', async () => {
     const { dir, engine } = await setup({ 'f.txt': 'a' });
     const p = await engine.prepare({ path: 'f.txt', search: 'a', replace: 'b' });
