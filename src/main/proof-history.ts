@@ -12,6 +12,8 @@ export interface ProofHistory {
   record(projectId: string, result: ProofResult): boolean;
   /** Newest first. */
   list(projectId: string, limit?: number): ProofResult[];
+  /** Forget a project's runs when it is closed. Never throws; returns how many rows were removed. */
+  clear(projectId: string): number;
 }
 
 export function createProofHistory(db: DatabaseSync | null): ProofHistory {
@@ -53,6 +55,14 @@ export function createProofHistory(db: DatabaseSync | null): ProofHistory {
         }
       }
       return out;
+    },
+    clear(projectId) {
+      if (!db) return 0;
+      try {
+        return Number(db.prepare('DELETE FROM proof_runs WHERE project_id = ?').run(projectId).changes);
+      } catch {
+        return 0;
+      }
     },
   };
 }
