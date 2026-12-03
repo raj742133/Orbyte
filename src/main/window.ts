@@ -28,7 +28,7 @@ export function allowedOrigins(isDevBuild: boolean, devServerUrl: string | undef
  */
 export function devCsp(devOrigin: string): string {
   const ws = devOrigin.replace(/^http/, 'ws');
-  return `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${devOrigin} ${ws}; object-src 'none'; base-uri 'none'`;
+  return `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; connect-src 'self' ${devOrigin} ${ws}; object-src 'none'; base-uri 'none'`;
 }
 
 /** Window colours per theme: first-paint background and native caption-button glyphs (readable on both). */

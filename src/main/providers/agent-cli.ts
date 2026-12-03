@@ -41,6 +41,8 @@ export interface AgentCliDeps {
   /** Where to find the CLI. Defaults to `agy` on PATH. Tests inject a fake. */
   resolve?: () => { file: string; prefixArgs: string[] } | null;
   cwd?: string;
+  /** Extra directories the agent may read (saved attachments). Passed as --add-dir. */
+  addDirs?: readonly string[];
   baseEnv?: NodeJS.ProcessEnv;
   /** Extra variable names to pass through (tests only; the default is the shared allow-list). */
   passEnv?: readonly RegExp[];
@@ -159,6 +161,7 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         ...(target.model ? ['--model', target.model] : []),
         // Slugs like gemini-3.8-flash-low already encode the effort; agy rejects --effort with them.
         ...(deps.effort && !/-(low|medium|high)$/.test(target.model ?? '') ? ['--effort', deps.effort] : []),
+        ...(deps.addDirs?.length ? deps.addDirs.flatMap((d) => ['--add-dir', d]) : []),
         ...(session ? ['--conversation', session.conversationId] : []),
       ];
 

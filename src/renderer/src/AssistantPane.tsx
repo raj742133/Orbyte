@@ -11,6 +11,7 @@ import type { Provider } from '../../shared/schemas/providers';
 import type { SkillList } from '../../shared/schemas/skills';
 import { Icon, type IconName } from './icons';
 import { DictationNotes, VoiceWave } from './DictationNotes';
+import { MAX_ITEMS, prepareFile, type Attached } from './attach';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
 type Pending = { taskId: string; patch: PatchArtifact };
@@ -339,6 +340,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providerId, setProviderId] = useState('');
   const [prompt, setPrompt] = useState('');
+  // Images and videos attached to the next message (videos are already reduced to still frames).
+  const [attached, setAttached] = useState<Attached[]>([]);
+  const [attaching, setAttaching] = useState(0);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attachedRef = useRef<Attached[]>([]);
+  attachedRef.current = attached;
   // Dictation: text already in the box stays; the live fragment follows it until it is final.
   const dictBase = useRef('');
   const dictOrig = useRef('');
@@ -492,14 +501,46 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     if (el) el.scrollTop = el.scrollHeight;
   }, [detail]);
 
+  const canSee = (p: Provider | null) => p?.kind === 'claude-code' || p?.kind === 'agent-cli';
+  const frameCount = attached.reduce((n, a) => n + a.items.length, 0);
+  const addFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setAttachError(null);
+    setAttaching((n) => n + files.length);
+    const problems: string[] = [];
+    for (const f of files) {
+      try {
+        const used = attachedRef.current.reduce((n, a) => n + a.items.length, 0);
+        const a = await prepareFile(f, used);
+        attachedRef.current = [...attachedRef.current, a];
+        setAttached(attachedRef.current);
+      } catch (e) {
+        problems.push(e instanceof Error ? e.message : 'Could not attach the file');
+      } finally {
+        setAttaching((n) => n - 1);
+      }
+    }
+    if (problems.length) setAttachError(problems.join(' '));
+  };
+  const removeAttached = (id: string) => {
+    attachedRef.current = attachedRef.current.filter((a) => a.id !== id);
+    setAttached(attachedRef.current);
+    setAttachError(null);
+  };
+
   const runTask = async () => {
     setBusy(true);
-    const r = await api.tasks.run({ providerId, prompt, ...(open && openTask ? { taskId: open } : {}), ...(model ? { model } : {}), ...(runEffort && !effortFixed ? { effort: runEffort as (typeof EFFORTS)[number] } : {}), ...(autonomous ? { autonomous: true } : {}) });
+    const sent = attached.flatMap((a) => a.items);
+    const text = prompt.trim() || (attached.some((a) => a.kind === 'video') ? 'Look at the attached video and tell me what you see and how to fix or improve it.' : 'Look at the attached image(s) and tell me what you see and how to fix or improve it.');
+    const r = await api.tasks.run({ providerId, prompt: text, ...(sent.length ? { attachments: sent } : {}), ...(open && openTask ? { taskId: open } : {}), ...(model ? { model } : {}), ...(runEffort && !effortFixed ? { effort: runEffort as (typeof EFFORTS)[number] } : {}), ...(autonomous ? { autonomous: true } : {}) });
     setBusy(false);
     setUndoNote(null);
     setError(r.ok ? null : r.message);
     if (r.ok) {
       setPrompt('');
+      attachedRef.current = [];
+      setAttached([]);
+      setAttachError(null);
       setOpen(r.data.id);
     }
     await refresh();
@@ -846,8 +887,22 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               setError('Open a folder first (File > Open Folder). The agent works inside a folder, so Send does nothing without one.');
               return;
             }
-            if (!active && prompt.trim() && providerId) void runTask();
+            if (!active && (prompt.trim() || attached.length) && providerId && !attaching) void runTask();
           }}
+          onDragOver={(e) => {
+            if (canSee(selected) && e.dataTransfer.types.includes('Files')) {
+              e.preventDefault();
+              setDragging(true);
+            }
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            setDragging(false);
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            if (canSee(selected)) void addFiles([...e.dataTransfer.files]);
+          }}
+          data-dragging={dragging || undefined}
         >
           <label className="visually-hidden" htmlFor="asst-prompt">
             Task
@@ -866,6 +921,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             rows={2}
             disabled={providers.length === 0}
             onChange={(e) => setPrompt(e.target.value)}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+              if (files.length && canSee(selected)) {
+                e.preventDefault();
+                void addFiles(files);
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -874,6 +936,35 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             }}
             placeholder={providers.length === 0 ? 'Connect a provider to start.' : 'Describe the change. Enter to send, Shift+Enter for a new line.'}
           />
+          {(attached.length > 0 || attaching > 0) && (
+            <ul className="attach-chips" aria-label="Attachments">
+              {attached.map((a) => (
+                <li key={a.id} className="attach-chip" title={a.kind === 'video' ? `${a.name}: ${a.items.length} frames (no sound)` : a.name}>
+                  <img src={a.thumb} alt="" />
+                  <span className="attach-name small">{a.name}</span>
+                  {a.kind === 'video' && <span className="attach-badge small">{a.items.length} frames</span>}
+                  <button type="button" className="icon-btn" aria-label={`Remove ${a.name}`} onClick={() => removeAttached(a.id)}>
+                    <Icon name="x" />
+                  </button>
+                </li>
+              ))}
+              {attaching > 0 && (
+                <li className="attach-chip muted small" role="status">
+                  Preparing…
+                </li>
+              )}
+            </ul>
+          )}
+          {attachError && (
+            <p className="composer-note" role="alert">
+              {attachError}
+            </p>
+          )}
+          {attached.length > 0 && !canSee(selected) && (
+            <p className="composer-note" role="alert">
+              {selected?.label ?? 'This provider'} cannot view images. Pick Claude Code or Antigravity to send them.
+            </p>
+          )}
           <div className="composer-bar">
             {providerSelect('provider-composer')}
             {isLoginCli(selected) && (
@@ -953,6 +1044,29 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </span>
             )}
             <span className="composer-spacer" />
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              hidden
+              aria-label="Attach images or videos"
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = '';
+                void addFiles(files);
+              }}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Attach images or videos"
+              title={canSee(selected) ? `Attach images or videos (up to ${MAX_ITEMS} pictures; a video is sent as still frames, without sound). You can also paste or drop them.` : 'This provider cannot view images. Pick Claude Code or Antigravity.'}
+              disabled={providers.length === 0 || !canSee(selected) || frameCount >= MAX_ITEMS}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Icon name="paperclip" />
+            </button>
             {api.voice && (
               <button
                 type="button"
@@ -972,7 +1086,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             {active ? (
               <Button variant="secondary" label={`Cancel task ${short(active.id)}`} icon={<Icon name="square" />} onClick={() => void cancelTask(active.id)} />
             ) : (
-              <button type="submit" className="icon-btn primary send" aria-label="Run" title="Run" disabled={busy || !prompt.trim() || !providerId}>
+              <button type="submit" className="icon-btn primary send" aria-label="Run" title="Run" disabled={busy || (!prompt.trim() && !attached.length) || !providerId || attaching > 0 || (attached.length > 0 && !canSee(selected))}>
                 <Icon name="send" />
               </button>
             )}

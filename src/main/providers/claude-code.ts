@@ -28,6 +28,8 @@ export interface ClaudeCodeDeps {
   mcpConfig?: () => Promise<string | null>;
   /** One-shot text job (commit message drafting): no tools at all, no saved session, no preview MCP. */
   isolated?: boolean;
+  /** Extra directories the agent may read (saved attachments). Passed as --add-dir; read tools only. */
+  addDirs?: readonly string[];
   now?: () => number;
   onRun?: (r: RunReport) => void;
   onStep?: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void;
@@ -135,6 +137,7 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         ...(act ? ['--permission-prompt-tool', APPROVE_TOOL, '--setting-sources', 'project'] : []),
         ...(target.model ? ['--model', target.model] : []),
         ...(deps.effort ? ['--effort', deps.effort] : []),
+        ...(deps.addDirs?.length && !deps.isolated ? deps.addDirs.flatMap((d) => ['--add-dir', d]) : []),
         ...(session ? ['--resume', session.sessionId] : []),
       ];
 

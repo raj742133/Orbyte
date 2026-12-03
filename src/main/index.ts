@@ -33,6 +33,7 @@ import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
 import { createSkills, skillsHandlers } from './skills/installer';
 import { createTaskRunner, taskRunHandlers, type TaskRunnerDeps } from './agent/tasks';
+import { purgeAttachments } from './agent/attachments';
 import { createMissionService, type MissionService } from './mission/service';
 import { createWorkspace } from './workspace';
 import { createWorkspacePolicy, openWorkspaceRoot } from './fs-policy';
@@ -195,6 +196,7 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
   };
   const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction });
   const runnerDeps: Omit<TaskRunnerDeps, 'workspace'> = {
+      attachmentsDir: join(app.getPath('userData'), 'attachments'),
       limiter: agentSlots,
       checkpoints: createCheckpointStore(store.db),
       recorder,
@@ -307,6 +309,7 @@ The preview will load this local server in an isolated window. Its pages are unt
   return ctx;
   };
   const project = makeProject(DEFAULT_PROJECT_ID);
+  void purgeAttachments(join(app.getPath('userData'), 'attachments'));
   const hookManager = createHookManager({ settingsPath: join(homedir(), '.claude', 'settings.json'), dataDir: join(app.getPath('userData'), 'hooks') });
   const { workspace } = project;
   projects.add(project);
