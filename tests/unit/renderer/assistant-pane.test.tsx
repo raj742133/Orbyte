@@ -217,7 +217,7 @@ describe('AssistantPane attachments', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement).disabled).toBe(false));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Run' })));
     expect(mocks.tasks.run).toHaveBeenCalledTimes(1);
-    const req = mocks.tasks.run.mock.calls[0]![0] as { prompt: string; attachments: unknown[] };
+    const req = (mocks.tasks.run.mock.calls as unknown as unknown[][])[0]![0] as { prompt: string; attachments: unknown[] };
     expect(req.attachments).toEqual(picked.items);
     expect(req.prompt).toMatch(/attached image/);
     await waitFor(() => expect(screen.queryByText('shot.png')).toBeNull());
