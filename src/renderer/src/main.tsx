@@ -28,6 +28,7 @@ import '../styles/app.css';
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));
+import { NotepadPanel } from './NotepadPanel';
 const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
 
 const useStore = createAppStore(window.orbyte);
@@ -83,6 +84,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
                   <SkillsPanel />
                 </>
               ),
+              notes: <NotepadPanel useWs={useWs} />,
               editor: (
                 <Suspense fallback={loading}>
                   <EditorPane useWs={useWs} />

@@ -10,6 +10,7 @@ import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/ag
 import type { Provider } from '../../shared/schemas/providers';
 import type { SkillList } from '../../shared/schemas/skills';
 import { Icon, type IconName } from './icons';
+import { DictationNotes, VoiceWave } from './DictationNotes';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
 type Pending = { taskId: string; patch: PatchArtifact };
@@ -231,45 +232,6 @@ function CopyButton({ text }: { text: string }) {
       }}
     />
   );
-}
-
-/** Live microphone bars for the composer; one canvas redrawn each frame from a ref, so React never re-renders for audio. */
-function VoiceWave({ level }: { level: { current: number } }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const c = ref.current;
-    const g = c?.getContext('2d');
-    if (!c || !g) return;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const N = 28;
-    const hist = new Array<number>(N).fill(0);
-    let raf = 0;
-    let last = 0;
-    const draw = (t: number) => {
-      raf = requestAnimationFrame(draw);
-      if (t - last < 45) return; // ~22 fps is plenty for a level meter
-      last = t;
-      const w = c.clientWidth;
-      const h = c.clientHeight;
-      if (c.width !== w * 2) { c.width = w * 2; c.height = h * 2; }
-      hist.push(level.current);
-      hist.shift();
-      g.clearRect(0, 0, c.width, c.height);
-      g.fillStyle = getComputedStyle(c).color;
-      const step = c.width / N;
-      for (let i = 0; i < N; i++) {
-        const v = still ? 0.15 : hist[i]!;
-        const bh = Math.max(8, v * c.height);
-        g.globalAlpha = 0.35 + 0.65 * (i / N);
-        g.beginPath();
-        g.roundRect(i * step + step * 0.15, (c.height - bh) / 2, step * 0.7, bh, step * 0.35);
-        g.fill();
-      }
-    };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [level]);
-  return <canvas ref={ref} className="voice-wave" aria-hidden="true" />;
 }
 
 function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject') => void }) {
@@ -1015,32 +977,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </button>
             )}
           </div>
-          {dictation.download && (
-            <div className="composer-note dl-progress" role="group" aria-label="Downloading speech models">
-              <progress
-                max={dictation.download.total || 1}
-                value={dictation.download.received}
-                aria-valuetext={`${Math.round((dictation.download.received / (dictation.download.total || 1)) * 100)} percent`}
-              />
-              <span className="muted small">
-                {Math.round((dictation.download.received / (dictation.download.total || 1)) * 100)}% · {(dictation.download.received / 1e6).toFixed(1)} / {(dictation.download.total / 1e6).toFixed(0)} MB
-                {dictation.download.file ? ` · ${dictation.download.file}` : ''}
-              </span>
-              <button type="button" className="btn small" disabled={dictation.download.cancelling} onClick={dictation.cancelDownload}>
-                {dictation.download.cancelling ? 'Cancelling…' : 'Cancel'}
-              </button>
-            </div>
-          )}
-          {dictation.error && (
-            <p className="composer-note" role="alert">
-              {dictation.error}{' '}
-              {dictation.failed && (
-                <button type="button" className="btn small" onClick={dictation.toggle}>
-                  Retry
-                </button>
-              )}
-            </p>
-          )}
+          <DictationNotes dictation={dictation} />
           <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
           {open && !active && chat && canUndo(chat.events) && (
             <p className="muted small composer-note">

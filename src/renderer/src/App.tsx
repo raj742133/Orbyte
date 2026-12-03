@@ -13,12 +13,13 @@ const PANELS = [
   { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'No terminal running.' },
   { name: 'Preview', area: 'preview', icon: 'preview', hint: 'Nothing to preview.' },
   { name: 'Skills', area: 'skills', icon: 'puzzle', hint: 'No skills installed.' },
+  { name: 'Notes', area: 'notes', icon: 'fileText', hint: 'Open a folder to keep notes.' },
 ] as const;
 
 type Area = (typeof PANELS)[number]['area'];
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
-type View = 'workspace' | 'assistant' | 'preview' | 'skills';
-const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'skills' ? a : 'workspace');
+type View = 'workspace' | 'assistant' | 'preview' | 'skills' | 'notes';
+const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'skills' || a === 'notes' ? a : 'workspace');
 
 // Draggable dividers. Each one owns a CSS size variable on the workbench; defaults stay in tokens.css.
 const SPLITS = [
@@ -61,7 +62,10 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [active, setActive] = useState<Area>('editor');
   const [view, setView] = useState<View>('workspace');
+  // The notepad is only mounted once it has been opened, so projects that never use it pay nothing.
+  const [notesSeen, setNotesSeen] = useState(false);
   const goTo = (area: Area) => {
+    if (area === 'notes') setNotesSeen(true);
     setView(viewOf(area));
     setActive(area);
     // Focus after the view switch has rendered the region visible.
@@ -189,7 +193,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
               <Icon name={p.icon} />
               {p.name}
             </h2>
-            {slots[p.area] ? (
+            {slots[p.area] && (p.area !== 'notes' || notesSeen) ? (
               <div className="panel-body panel-body-fill">{slots[p.area]}</div>
             ) : (
               <div className="panel-body empty">

@@ -48,10 +48,14 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
   const level = useRef(0);
   const cb = useRef(onText);
   cb.current = onText;
+  // The speech worker is shared and its events go to every listener, so each hook only acts on a session it started itself
+  // (the task composer and the notepad can both be mounted; text dictated into one must never land in the other).
+  const owns = useRef(false);
 
   useEffect(
     () =>
       events?.on('voice:progress', (p) => {
+        if (!owns.current) return;
         if (p.state === 'downloading') setDownload({ received: p.received, total: p.total, file: p.file, cancelling: cancelling.current });
         else setDownload(null);
       }),
@@ -61,7 +65,11 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
   useEffect(
     () =>
       events?.on('voice:text', (e) => {
-        if (e.kind === 'refined' || e.kind === 'done') setRefining(false);
+        if (!owns.current) return;
+        if (e.kind === 'refined' || e.kind === 'done') {
+          setRefining(false);
+          owns.current = false;
+        }
         if (e.kind === 'notice') setError(e.text);
         else if (e.kind !== 'done') cb.current(e.kind, e.text);
       }),
@@ -85,7 +93,10 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
     setListening(false);
     if (was) {
       setRefining(true);
-      setTimeout(() => setRefining(false), 120_000);
+      setTimeout(() => {
+        setRefining(false);
+        owns.current = false;
+      }, 120_000);
     }
     await voice?.stop({});
   }, [release, voice]);
@@ -122,8 +133,10 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
         }
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      owns.current = true;
       const s = await voice.start({});
       if (!s.ok) {
+        owns.current = false;
         stream.getTracks().forEach((t) => t.stop());
         throw new Error(s.message);
       }
@@ -149,6 +162,7 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
       rig.current = { ctx, stream, node };
       setListening(true);
     } catch (e) {
+      owns.current = false;
       setDownload(null);
       release();
       setError(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone access was denied.' : e instanceof Error ? e.message.slice(0, 160) : 'Dictation failed');
