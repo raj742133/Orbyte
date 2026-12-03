@@ -100,6 +100,21 @@ describe('empty reply and prompt', () => {
   });
 });
 
+describe('attachment directories', () => {
+  it('passes each attachment directory to agy with --add-dir, and nothing when there are none', async () => {
+    const s = setup('ok');
+    const withDirs = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], addDirs: ['/tmp/att-1', '/tmp/att-2'] });
+    await withDirs.next({ taskId: 'ta', prompt: 'look', history: [], signal: live() });
+    const a = s.calls()[0]!.args;
+    expect(a.filter((x) => x === '--add-dir')).toHaveLength(2);
+    expect(a[a.indexOf('--add-dir') + 1]).toBe('/tmp/att-1');
+    const s2 = setup('ok');
+    const none = createAgentCliClient({ target: target(), resolve: s2.resolve, baseEnv: s2.baseEnv, passEnv: [/^FAKE_/] });
+    await none.next({ taskId: 'tb', prompt: 'look', history: [], signal: live() });
+    expect(s2.calls()[0]!.args).not.toContain('--add-dir');
+  });
+});
+
 describe('extractTurn', () => {
   it('reads fenced JSON, embedded JSON, and falls back to a final message', () => {
     expect(extractTurn('```json\n{"type":"final","message":"a"}\n```')).toEqual({ type: 'final', message: 'a' });

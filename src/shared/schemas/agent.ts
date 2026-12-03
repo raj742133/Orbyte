@@ -22,6 +22,7 @@ export const EventType = z.enum([
   'patch.expired',
   'provider.run',
   'skills.used',
+  'attachments.added',
   'agent.direct-edit',
   'context.supplied',
   'context.external-change',
@@ -61,8 +62,22 @@ export type ModelTurn = z.infer<typeof ModelTurn>;
 export const TaskIdRequest = z.object({ taskId: z.string().uuid() }).strict();
 /** Starts a task with a stored provider. The renderer names the provider by id only; never a command or path. */
 export const TaskEffort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+/** One image attached to a message (a video arrives as still frames with `source`). Main re-checks the bytes; `mime` is only a hint. */
+export const TaskAttachment = z
+  .object({
+    name: z.string().min(1).max(120),
+    mime: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+    /** Base64 of the encoded image (no data: prefix). */
+    data: z.string().min(8).max(9_000_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+    /** The video this frame was taken from, and where (seconds). */
+    source: z.string().min(1).max(120).optional(),
+    at: z.number().min(0).max(86_400).optional(),
+  })
+  .strict();
 export const TaskRunRequest = z
   .object({
+    /** Images the agent should look at (at most 12; main validates them again and saves them to the app's data folder). */
+    attachments: z.array(TaskAttachment).max(12).optional(),
     providerId: z.string().uuid(),
     prompt: z.string().trim().min(1).max(8000),
     /** Continue this existing chat (a follow-up) instead of starting a new one. */

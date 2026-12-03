@@ -2251,3 +2251,11 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .notepad-text:focus-visible { outline: 2px solid var(--accent-solid, currentColor); outline-offset: 1px; }
 .notepad-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .notepad-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); flex: 1; padding: var(--space-6, 32px); text-align: center; }
+
+/* Attachments in the composer */
+.attach-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; margin: 0; padding: var(--space-1) 0 0; }
+.attach-chip { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 2px var(--space-1); border: 1px solid var(--border, rgba(127, 127, 127, 0.3)); border-radius: var(--radius-lg, 10px); }
+.attach-chip img { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; }
+.attach-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-badge { color: var(--text-secondary, inherit); opacity: 0.8; }
+.composer[data-dragging] { outline: 2px dashed var(--accent, #c8203c); outline-offset: 2px; }

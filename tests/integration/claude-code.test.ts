@@ -101,6 +101,20 @@ describe('act mode', () => {
   });
 });
 
+describe('attachment directories', () => {
+  it('adds each directory with --add-dir, but never in isolated mode', async () => {
+    const s = setup('ok');
+    const dirs = ['/tmp/att-1'];
+    const c = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], addDirs: dirs });
+    await c.next({ taskId: 'a', prompt: 'look', history: [], signal: live() });
+    const a = s.calls()[0]!.args;
+    expect(a[a.indexOf('--add-dir') + 1]).toBe('/tmp/att-1');
+    const iso = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], addDirs: dirs, isolated: true });
+    await iso.next({ prompt: 'x', history: [], signal: live() });
+    expect(s.calls()[1]!.args).not.toContain('--add-dir');
+  });
+});
+
 describe('isolated mode (AI commit message)', () => {
   const MCP = JSON.stringify({ mcpServers: { 'orbyte-preview': { type: 'http', url: 'http://127.0.0.1:1/mcp' } } });
   it('runs with no tools, no MCP of any kind, no saved session and never in act mode', async () => {

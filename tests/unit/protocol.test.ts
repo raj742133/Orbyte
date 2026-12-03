@@ -51,7 +51,10 @@ describe('protocol handler', () => {
     expect(PRODUCTION_CSP).not.toContain('unsafe-eval');
     expect(PRODUCTION_CSP).toContain("object-src 'none'");
     expect(PRODUCTION_CSP).not.toMatch(/https?:/);
-    expect(PRODUCTION_CSP).not.toMatch(/blob:|\*/); // workers are same-origin bundles only
+    expect(PRODUCTION_CSP).not.toMatch(/\*/);
+    // blob: is allowed for video decoding only (attaching a video samples frames from a blob URL); never for scripts, workers or frames.
+    expect(PRODUCTION_CSP.match(/[^;]*blob:[^;]*/g)?.map((d) => d.trim())).toEqual(['media-src blob:']);
+    expect(PRODUCTION_CSP.replace('media-src blob:', '')).not.toContain('blob:');
     expect(PRODUCTION_CSP).toContain("worker-src 'self';");
   });
 });

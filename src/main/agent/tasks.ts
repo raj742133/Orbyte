@@ -1,6 +1,9 @@
 // Task runner: starts an agent run with a stored provider and keeps one AbortController per task for cancel.
 // Main process only. The renderer sends a provider id and a prompt; the command, auth mode and key never cross IPC.
 import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { AppError } from '../errors';
 import { createPatchEngine } from '../patch/engine';
 import type { Workspace } from '../workspace';
@@ -15,6 +18,7 @@ import { createCheckpointStore, revertCheckpoint, type CheckpointStore } from '.
 import type { Limiter } from '../limiter';
 import { changedPaths, snapshotTree } from './snapshot';
 import { buildHandoff, observedFacts } from '../context/injection';
+import { attachmentLines, insideRoot, saveAttachments, type AttachmentInput, type SavedAttachment } from './attachments';
 import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY, type ContextInjection } from '../../shared/schemas/context';
 
 export type PinnedContext = Pick<ContextInjection, 'text' | 'parts' | 'dropped' | 'flags'> & { missionId: string };
@@ -27,8 +31,10 @@ export interface TaskRunnerDeps {
   /** Builds the model client for a provider. Throws for kinds that cannot run tasks. */
   clientFor: (
     p: Provider,
-    ctx: { cwd: string; onRun: (r: RunReport) => void; onStep: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void; model?: string; effort?: string },
+    ctx: { cwd: string; addDirs?: string[]; onRun: (r: RunReport) => void; onStep: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void; model?: string; effort?: string },
   ) => Promise<ModelClient>;
+  /** Where attachments are saved (`<userData>/attachments`). Without it a run with attachments is refused. */
+  attachmentsDir?: string;
   /** Live progress sink (main -> renderer event). Failures here never affect the run. */
   onProgress?: (e: { taskId: string; text: string; at: number }) => void;
   /** Usage a CLI reported after a run (main -> renderer event). Best-effort. */
@@ -60,7 +66,7 @@ export interface TaskRunnerDeps {
 
 export interface TaskRunner {
   /** `pinnedContext` (OUC-5): memory approved once for a whole mission; used as is, nothing is read from this workspace. */
-  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string; autonomous?: boolean; pinnedContext?: PinnedContext }): Promise<TaskRun>;
+  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string; autonomous?: boolean; pinnedContext?: PinnedContext; attachments?: AttachmentInput[] }): Promise<TaskRun>;
   /** Reverts the chat's applied patches, newest first. Files edited since are left alone and counted as skipped. */
   undo(taskId: string): Promise<{ undone: number; skipped: number }>;
   cancel(taskId: string): { cancelled: boolean };
@@ -178,12 +184,13 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   };
 
   return {
-    async start({ providerId, prompt, taskId, model: modelOverride, effort, autonomous, pinnedContext }) {
+    async start({ providerId, prompt, taskId, model: modelOverride, effort, autonomous, pinnedContext, attachments }) {
       const ws = deps.workspace();
       if (!ws) throw new AppError('NO_WORKSPACE', 'Open a folder before running a task');
       // One run at a time: approvals and the CLI's own conversation state are per run, and the machine is small.
       if (active.size > 0 || starting) throw new AppError('BUSY', 'A task is already running. Cancel it or wait for it to finish.');
       starting = true;
+      let savedDir: string | undefined;
       try {
         const provider = deps.provider(providerId);
         if (!provider.enabled) throw new AppError('PROVIDER_FAILED', 'This provider is disabled');
@@ -193,7 +200,36 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           confirmedRoots.add(rootKey);
         }
         if (!pinnedContext && (provider.kind === 'claude-code' || provider.kind === 'agent-cli')) await deps.ensureMemory?.(ws).catch((e: unknown) => console.warn('[orbyte] memory setup skipped:', e instanceof Error ? e.message : String(e)));
-        const model = await deps.clientFor(provider, { cwd: ws.root, onRun, onStep, model: modelOverride, effort });
+        // Attachments (images, or frames taken from a video): only CLI agents can look at files, so others are refused up front.
+        let saved: SavedAttachment[] = [];
+        const addDirs: string[] = [];
+        if (attachments?.length) {
+          if (provider.kind !== 'claude-code' && provider.kind !== 'agent-cli') throw new AppError('VALIDATION', 'This provider cannot look at images. Choose Claude Code or Antigravity to attach images.');
+          if (!deps.attachmentsDir) throw new AppError('VALIDATION', 'Attachments are not available in this build');
+          const set = await saveAttachments(deps.attachmentsDir, attachments);
+          savedDir = set.dir;
+          saved = set.files;
+          addDirs.push(set.dir);
+        }
+        // Earlier attachments of this chat that are still on disk stay readable for follow-ups ("what about the second screenshot?").
+        let earlierFiles: SavedAttachment[] = [];
+        if (taskId && deps.attachmentsDir) {
+          try {
+            for (const e of recorder.events(taskId)) {
+              if (e.type !== 'attachments.added') continue;
+              const files = (JSON.parse(e.redactedPayloadJson) as { files?: SavedAttachment[] }).files ?? [];
+              for (const f of files) if (typeof f.path === 'string' && insideRoot(deps.attachmentsDir, f.path) && existsSync(f.path)) earlierFiles.push(f);
+            }
+            earlierFiles = earlierFiles.slice(-24);
+            for (const f of earlierFiles) {
+              const d = dirname(f.path);
+              if (!addDirs.includes(d)) addDirs.push(d);
+            }
+          } catch {
+            earlierFiles = [];
+          }
+        }
+        const model = await deps.clientFor(provider, { cwd: ws.root, onRun, onStep, model: modelOverride, effort, ...(addDirs.length ? { addDirs } : {}) });
 
         let task: TaskRun;
         let seed: string[] | undefined;
@@ -207,6 +243,11 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         } else {
           task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt, ...(autonomous ? { mode: 'autonomous' as const } : {}) });
         }
+        if (saved.length) {
+          recorder.append(task.id, { type: 'attachments.added', summary: `Attached ${saved.length} image${saved.length === 1 ? '' : 's'}`, payload: { files: saved.map((f) => ({ name: f.name, path: f.path, ...(f.source ? { source: f.source } : {}), ...(f.at !== undefined ? { at: f.at } : {}) })) } });
+          seed = [...attachmentLines(saved), ...(seed ?? [])];
+        }
+        if (earlierFiles.length) seed = [...(seed ?? []), ...attachmentLines(earlierFiles, { earlier: true })];
         try {
           const sc = await deps.skillContext?.(prompt);
           if (sc?.names.length) {
@@ -371,6 +412,9 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           });
         active.set(task.id, { ac, done });
         return recorder.getTask(task.id);
+      } catch (e) {
+        if (savedDir) void rm(savedDir, { recursive: true, force: true }).catch(() => undefined);
+        throw e;
       } finally {
         starting = false;
       }

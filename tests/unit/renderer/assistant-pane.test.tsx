@@ -7,6 +7,9 @@ import type { OrbyteBridge } from '../../../src/shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../../src/shared/schemas/agent';
 import { AssistantPane } from '../../../src/renderer/src/AssistantPane';
 
+const prepareFileMock = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/renderer/src/attach', async (orig) => ({ ...(await orig<typeof import('../../../src/renderer/src/attach')>()), prepareFile: prepareFileMock }));
+
 const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data });
 const fail = (message: string) => Promise.resolve({ ok: false as const, code: 'INTERNAL' as const, message });
 
@@ -191,5 +194,56 @@ describe('AssistantPane no-folder banner', () => {
     await screen.findByLabelText('Task');
     expect(screen.queryByText(/No folder is open/)).toBeNull();
     expect(screen.getByText('C:\\proj')).toBeTruthy();
+  });
+});
+
+describe('AssistantPane attachments', () => {
+  const picked = { id: 'a1', name: 'shot.png', kind: 'image' as const, thumb: 'data:image/jpeg;base64,AAAA', items: [{ name: 'shot.png', mime: 'image/png' as const, data: 'iVBORw0KGgo=' }] };
+  const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+  const choose = async () => {
+    const f = new File(['x'], 'shot.png', { type: 'image/png' });
+    await act(async () => fireEvent.change(fileInput(), { target: { files: [f] } }));
+  };
+
+  it('shows a chip, lets Run go with an empty prompt, and sends the images with a default prompt', async () => {
+    prepareFileMock.mockResolvedValueOnce(picked);
+    const { api, mocks } = fakeApi({ pending: [], tasks: [] });
+    render(<AssistantPane api={api} context={{ project: 'C:\proj' }} />);
+    await screen.findByLabelText('Task');
+    await waitFor(() => expect(mocks.providers.list).toHaveBeenCalled());
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Attach images or videos' }) as HTMLButtonElement).disabled).toBe(false));
+    await choose();
+    expect(await screen.findByText('shot.png')).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Run' })));
+    expect(mocks.tasks.run).toHaveBeenCalledTimes(1);
+    const req = mocks.tasks.run.mock.calls[0]![0] as { prompt: string; attachments: unknown[] };
+    expect(req.attachments).toEqual(picked.items);
+    expect(req.prompt).toMatch(/attached image/);
+    await waitFor(() => expect(screen.queryByText('shot.png')).toBeNull());
+  });
+
+  it('removes a chip, and shows a problem when a file cannot be read', async () => {
+    prepareFileMock.mockResolvedValueOnce(picked).mockRejectedValueOnce(new Error('"bad.mov" could not be opened as a video'));
+    const { api, mocks } = fakeApi({ pending: [], tasks: [] });
+    render(<AssistantPane api={api} context={{ project: 'C:\proj' }} />);
+    await screen.findByLabelText('Task');
+    await waitFor(() => expect(mocks.providers.list).toHaveBeenCalled());
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Attach images or videos' }) as HTMLButtonElement).disabled).toBe(false));
+    await choose();
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Remove shot.png' })));
+    expect(screen.queryByText('shot.png')).toBeNull();
+    await choose();
+    expect((await screen.findByText(/could not be opened as a video/)).textContent).toContain('bad.mov');
+    expect(mocks.tasks.run).not.toHaveBeenCalled();
+  });
+
+  it('cannot attach when the chosen provider cannot view images', async () => {
+    const { api, mocks } = fakeApi({ pending: [], tasks: [] });
+    (mocks.providers.list as Fn).mockImplementation(() => ok([{ ...provider, kind: 'gradio', label: 'A Space' }]));
+    render(<AssistantPane api={api} context={{ project: 'C:\proj' }} />);
+    await screen.findByLabelText('Task');
+    await waitFor(() => expect(mocks.providers.list).toHaveBeenCalled());
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Attach images or videos' }) as HTMLButtonElement).disabled).toBe(true));
   });
 });
