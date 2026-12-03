@@ -13,7 +13,8 @@ describe('attach helpers', () => {
   it('spreads video frames through the clip and never exceeds the limit', () => {
     expect(frameTimes(0)).toEqual([]);
     expect(frameTimes(NaN)).toEqual([]);
-    expect(frameTimes(2)).toHaveLength(1);
+    expect(frameTimes(2)).toHaveLength(3);
+    expect(frameTimes(2, 2)).toHaveLength(2);
     const t = frameTimes(120, 8);
     expect(t).toHaveLength(8);
     expect(t.every((x, i) => x >= 0 && x < 120 && (i === 0 || x > t[i - 1]!))).toBe(true);
