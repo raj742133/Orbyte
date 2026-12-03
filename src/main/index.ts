@@ -19,6 +19,7 @@ import { cloneRepo } from './git';
 import { createProviderRegistry } from './providers/registry';
 import { providerHandlers } from './providers/handlers';
 import { createRecorder } from './agent/recorder';
+import { createCheckpointStore } from './patch/checkpoints';
 import { createApprovalBroker } from './agent/runtime';
 import { agentHandlers } from './agent/handlers';
 import { previewHandlers } from './preview';
@@ -194,6 +195,7 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
   const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction });
   const runnerDeps: Omit<TaskRunnerDeps, 'workspace'> = {
       limiter: agentSlots,
+      checkpoints: createCheckpointStore(store.db),
       recorder,
       broker: approvals,
       provider: (id) => providers.get(id),
