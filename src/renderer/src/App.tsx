@@ -14,12 +14,14 @@ const PANELS = [
   { name: 'Preview', area: 'preview', icon: 'preview', hint: 'Nothing to preview.' },
   { name: 'Skills', area: 'skills', icon: 'puzzle', hint: 'No skills installed.' },
   { name: 'Notes', area: 'notes', icon: 'fileText', hint: 'Open a folder to keep notes.' },
+  { name: 'Draw', area: 'draw', icon: 'pencil', hint: 'Open a folder to keep drawings.' },
+  { name: 'Browser', area: 'browser', icon: 'globe', hint: 'Browse the web.' },
 ] as const;
 
 type Area = (typeof PANELS)[number]['area'];
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
-type View = 'workspace' | 'assistant' | 'preview' | 'skills' | 'notes';
-const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'skills' || a === 'notes' ? a : 'workspace');
+type View = 'workspace' | 'assistant' | 'preview' | 'skills' | 'notes' | 'draw' | 'browser';
+const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'skills' || a === 'notes' || a === 'draw' || a === 'browser' ? a : 'workspace');
 
 // Draggable dividers. Each one owns a CSS size variable on the workbench; defaults stay in tokens.css.
 const SPLITS = [
@@ -64,8 +66,12 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   const [view, setView] = useState<View>('workspace');
   // The notepad is only mounted once it has been opened, so projects that never use it pay nothing.
   const [notesSeen, setNotesSeen] = useState(false);
+  const [drawSeen, setDrawSeen] = useState(false); // same for the drawing board (a large bundle)
+  const [browserSeen, setBrowserSeen] = useState(false); // and the browser (no web view is created until it is opened)
   const goTo = (area: Area) => {
     if (area === 'notes') setNotesSeen(true);
+    if (area === 'draw') setDrawSeen(true);
+    if (area === 'browser') setBrowserSeen(true);
     setView(viewOf(area));
     setActive(area);
     // Focus after the view switch has rendered the region visible.
@@ -193,7 +199,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
               <Icon name={p.icon} />
               {p.name}
             </h2>
-            {slots[p.area] && (p.area !== 'notes' || notesSeen) ? (
+            {slots[p.area] && (p.area !== 'notes' || notesSeen) && (p.area !== 'draw' || drawSeen) && (p.area !== 'browser' || browserSeen) ? (
               <div className="panel-body panel-body-fill">{slots[p.area]}</div>
             ) : (
               <div className="panel-body empty">

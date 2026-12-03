@@ -49,6 +49,7 @@ import {
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
 import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
 import { BrowserReadRequest, BrowserReadResult } from '../schemas/browser';
+import { WebBounds, WebEmpty, WebGo, WebNav, WebState, WebTabAction } from '../schemas/web';
 import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
@@ -236,6 +237,13 @@ export const CONTRACT = {
   'chrome:nav': { request: ChromeNav, response: ChromeState, permission: 'write' },
   'chrome:input': { request: ChromeInput, response: ChromeEmpty, permission: 'write' },
   'chrome:stop': { request: ChromeEmpty, response: ChromeState, permission: 'write' },
+  // The Browser tab: the user's own signed-in browser (native views in the main process); never reachable by the agent.
+  'web:state': { request: WebEmpty, response: WebState, permission: 'read' },
+  'web:go': { request: WebGo, response: WebState, permission: 'write' },
+  'web:tab': { request: WebTabAction, response: WebState, permission: 'write' },
+  'web:nav': { request: WebNav, response: WebState, permission: 'write' },
+  'web:bounds': { request: WebBounds, response: WebEmpty, permission: 'read' },
+  'web:clear': { request: WebEmpty, response: WebState, permission: 'write' },
   'browser:read': { request: BrowserReadRequest, response: BrowserReadResult, permission: 'write' },
   'preview:open': { request: scoped(PreviewOpen), response: PreviewStatus, permission: 'write' },
   'preview:fullscreen': { request: scoped(PreviewFullscreen), response: PreviewStatus, permission: 'read' },

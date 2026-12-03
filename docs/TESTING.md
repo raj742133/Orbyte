@@ -22,7 +22,7 @@ Derived from blueprint §16–§17. Each phase runs its own tests plus regressio
 1. **Launch:** the packaged-dev app starts, the main window loads, and the title and workbench shell render (E2E).
 2. **Renderer isolation:** in the renderer, `typeof require`, `typeof process` and `typeof module` are all `undefined`; `window.orbyte` exposes only the contract keys (E2E).
 3. **Window options:** the factory produces `contextIsolation`, `sandbox`, `!nodeIntegration` and `webSecurity` (unit).
-4. **Navigation and popups:** `window.open` is denied and navigation to another origin is blocked (E2E).
+4. **Navigation and popups:** `window.open` is denied and navigation to another origin is blocked (E2E). The Browser tab is the exception: web pages open in tab views, popups become tabs, non-web schemes and downloads are refused (`tests/e2e/browser-tab.spec.ts`, `tests/unit/browser-policy.test.ts`).
 5. **CSP:** the production CSP header or meta is present, and inline script execution is blocked (E2E).
 6. **IPC:**
    - unknown channel → rejected;

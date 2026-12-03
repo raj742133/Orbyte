@@ -5,6 +5,7 @@ import { CONTEXT_KEYS } from '../../src/main/context/handlers';
 import { AppError } from '../../src/main/errors';
 import { createRedactor } from '../../src/main/redact';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
+const WEB = { tabs: [], activeTab: null, notice: null };
 const GH = () => ({ configured: false, phase: 'idle' as const, login: null, userCode: null, verificationUri: null, error: null });
 
 const ORIGIN = 'app://orbyte/index.html';
@@ -132,6 +133,12 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'chrome:nav': () => ({ running: false, tabs: [], active: null, message: null }),
     'chrome:input': () => ({}),
     'chrome:stop': () => ({ running: false, tabs: [], active: null, message: null }),
+    'web:state': () => WEB,
+    'web:go': () => WEB,
+    'web:tab': () => WEB,
+    'web:nav': () => WEB,
+    'web:bounds': () => ({}),
+    'web:clear': () => WEB,
     'missions:check': () => ({ ok: true, order: [], layers: [] }), 'missions:list': () => [], 'missions:review': () => ({ patch: '', truncated: false, changed: [] }), 'missions:apply': () => ({ merged: true as const }), 'missions:discard': () => ({ removed: 0 }), 'missions:start': () => ({ missionId: 'm1' }), 'missions:status': () => ({ missionId: 'm1', running: false, nodes: {} }), 'missions:cancel': () => ({ cancelled: false }),
     'scm:draftCommit': () => ({ cancelled: true as const }), 'scm:draftCancel': () => ({ cancelled: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
