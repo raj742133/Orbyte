@@ -64,7 +64,7 @@ Sources: `src/main/agent/runtime.ts` (`DEFAULT_AUTONOMY`, `isSensitivePath`), `t
 | Auto-apply is recorded | `autonomy.test.ts` (auto-approved events; approval-first still waits) | Evidenced by test |
 
 **Unverified:** autonomous runs with a real model.
-**Residual risks:** on this branch, checkpoints are in memory and lost on restart (the recorder keeps the diffs, but Undo is gone). Persistence is built on the separate branch `claude/phase5-checkpoints-4d3f91` (`task_checkpoints`, migration v8) and is not merged here. Autonomy covers file patches only, not commands. The sensitive-path list is a deny-by-name list.
+**Residual risks:** checkpoints are persisted in `task_checkpoints` (migration v8, merged from `claude/phase5-checkpoints-4d3f91` on 2026-12-03), so Undo survives a restart; `tests/integration/checkpoints.test.ts` covers it. Autonomy covers file patches only, not commands. The sensitive-path list is a deny-by-name list.
 
 ## Phase 6: Preview and Proof Mode
 **Gate:** "Isolation verified; diagnostics captured; evidence states accurate"
@@ -79,7 +79,7 @@ Sources: `src/main/{proof,preview,preview-core,preview-mcp}.ts`; rationale in `d
 | MCP surface | `tests/unit/preview-mcp.test.ts` | Evidenced by test |
 | Later live-Chrome extension | `tests/e2e/live-chrome.spec.ts`, `browser-read.spec.ts` (both skip without Chrome/Edge); `tests/unit/live-chrome.test.ts`, `external-browser.test.ts` | Evidenced by test (when Chrome present) |
 
-**Unverified:** diagnostics use `webContents` events, not CDP. The port-ownership check on non-Windows platforms. Proof results are now kept across restarts in `proof_runs` (migration v8, `src/main/proof-history.ts`, channel `proof:history`; test `tests/integration/proof-history.test.ts` on real SQLite). They are stored in their own table, not as Flight Recorder events, because a proof run belongs to a project, not to a chat. No renderer panel reads the history yet.
+**Unverified:** diagnostics use `webContents` events, not CDP. The port-ownership check on non-Windows platforms. Proof results are now kept across restarts in `proof_runs` (migration v9, `src/main/proof-history.ts`, channel `proof:history`; test `tests/integration/proof-history.test.ts` on real SQLite). They are stored in their own table, not as Flight Recorder events, because a proof run belongs to a project, not to a chat. No renderer panel reads the history yet.
 **Residual risks:** SECURITY §7 R10. PID reuse. A server listening beyond loopback is warned, not blocked. Attach-to-loopback does not verify port ownership.
 
 ## Phase 7: External CLI adapters
@@ -205,7 +205,7 @@ Sources: `src/main/context/hooks.ts`
 1. **Phase 7:** the Codex adapter is not built. "Verified CLI capabilities" rests on an opt-in live test plus manual runs.
 2. **Phase 10:** budgets, soak and the packaged smoke test are manual only (`scripts/soak.cjs`). No automated test, no CI. The installer was never really installed, and fuses, node-pty packaging and p95 latency are unverified.
 3. **Live paths:** Phases 3, 4, 7, 8 and 9 are tested only against fakes. The real `@gradio/client`, ZeroGPU, the real GitHub tarball and real CLI sessions are verified only where an opt-in `*.live.test.ts` or a `real-*.manual.ts` was run.
-4. **Phase 5:** checkpoints are lost on restart on this branch (fixed on `claude/phase5-checkpoints-4d3f91`, not merged). **Phase 6:** results are now persisted (`proof_runs`), with no UI yet. Both add a v8 migration: renumber one on merge. **Phase 9:** CHANGELOG-DECISIONS entry added.
+4. **Phase 5:** checkpoints persist across restart (branch merged 2026-12-03; `task_checkpoints` v8). **Phase 6:** results persist (`proof_runs`, v9). **Phase 9:** CHANGELOG-DECISIONS entry added.
 5. **OUC-3:** the cost confirm before a manual draft is evidenced by code only (no test). Automatic drafting (Q4 c) is a Settings switch, default on.
 6. SECURITY §7 accepted residuals (R9 worktree is not a sandbox, R10 preview, R12 skills, R15) apply across these phases and are not mitigated by any test here.
 

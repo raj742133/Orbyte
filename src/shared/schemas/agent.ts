@@ -8,6 +8,7 @@ export const EventType = z.enum([
   'task.created',
   'user.message',
   'task.undone',
+  'checkpoint.not-persisted',
   'task.status',
   'task.interrupted',
   'model.response',

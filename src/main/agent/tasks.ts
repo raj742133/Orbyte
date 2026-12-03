@@ -11,7 +11,7 @@ import type { RunReport } from '../providers/agent-cli';
 import type { UsageEvent } from '../../shared/ipc/api';
 import type { Recorder } from './recorder';
 import { createAgentRuntime, DEFAULT_AUTONOMY, type ApprovalBroker, type Autonomy, type ModelClient } from './runtime';
-import type { PatchEngine } from '../patch/engine';
+import { createCheckpointStore, revertCheckpoint, type CheckpointStore } from '../patch/checkpoints';
 import type { Limiter } from '../limiter';
 import { changedPaths, snapshotTree } from './snapshot';
 import { buildHandoff, observedFacts } from '../context/injection';
@@ -47,6 +47,8 @@ export interface TaskRunnerDeps {
   /** OUC-3 (Q4 c): after a completed run that changed files, may ask for an automatic memory draft. Fire-and-forget; the result is only ever a pending proposal. */
   autoDraft?: (ws: Workspace, e: { providerId: string; taskId: string; prompt: string }) => void;
   context?: (ws: Workspace, opts: { budget: number; handoff: { text: string; from: string } | null }) => Promise<ContextInjection>;
+  /** Persisted undo checkpoints. Defaults to an in-memory store (tests). */
+  checkpoints?: CheckpointStore;
   /** App-wide limit on concurrent runs across projects. A run waits here (queued) until a slot is free. */
   limiter?: Limiter;
   /** A run ended. Structured fields only (never model text), for notifications. Failures here never affect the run. */
@@ -144,8 +146,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   let starting = false;
   const undoing = new Set<string>();
   const confirmedRoots = new Set<string>();
-  /** Checkpoints per chat: the engine that holds each applied patch's prior content. In memory only. */
-  const checkpoints = new Map<string, Array<{ engine: PatchEngine; id: string }>>();
+  const checkpoints = deps.checkpoints ?? createCheckpointStore(null);
 
   const onRun = (r: RunReport) => {
     if (r.usage) {
@@ -270,8 +271,6 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         }
         const ac = new AbortController();
         const engine = createPatchEngine(ws);
-        const cps = checkpoints.get(task.id) ?? [];
-        checkpoints.set(task.id, cps);
         const runtime = createAgentRuntime({
           engine,
           recorder,
@@ -279,7 +278,17 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           broker: deps.broker,
           maxSteps: deps.maxSteps,
           ...(autonomous ? { autonomy: deps.autonomy ?? DEFAULT_AUTONOMY } : {}),
-          onApplied: (id) => cps.push({ engine, id }),
+          onApplied: (id) => {
+            const p = engine.get(id);
+            const persisted = checkpoints.add(task.id, { path: p.path, before: p.before, newHash: p.newHash });
+            if (!persisted) {
+              try {
+                recorder.append(task.id, { type: 'checkpoint.not-persisted', summary: `Undo for ${p.path} lasts until the app restarts`, payload: { path: p.path } });
+              } catch {
+                /* informational */
+              }
+            }
+          },
         });
         const lim = deps.limiter;
         const queued = Boolean(lim && lim.running >= lim.max);
@@ -369,27 +378,26 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     async undo(taskId) {
       if (active.has(taskId)) throw new AppError('BUSY', 'Wait for the run to finish or cancel it before undoing');
       if (undoing.has(taskId)) throw new AppError('BUSY', 'An undo is already in progress for this chat');
-      recorder.getTask(taskId); // NOT_FOUND for an unknown chat
+      const task = recorder.getTask(taskId); // NOT_FOUND for an unknown chat
+      const ws = deps.workspace();
+      if (!ws) throw new AppError('NO_WORKSPACE', 'Open the folder of this chat before undoing');
+      if (task.workspaceId !== workspaceKey(ws.root)) throw new AppError('VALIDATION', 'That chat belongs to a different folder');
       undoing.add(taskId);
       try {
-      let undone = 0;
-      let skipped = 0;
-      const kept: { engine: PatchEngine; id: string }[] = [];
-      for (const cp of [...(checkpoints.get(taskId) ?? [])].reverse()) {
-        const { engine, id } = cp;
-        try {
-          const p = await engine.revert(id);
-          recorder.append(taskId, { type: 'task.undone', summary: `Reverted ${p.path}`, payload: { path: p.path } });
-          undone++;
-        } catch (e) {
-          skipped++;
-          kept.unshift(cp); // not reverted: keep it so a later undo can retry
-          recorder.append(taskId, { type: 'task.undone', summary: `Left ${engine.get(id).path}: ${e instanceof Error ? e.message : String(e)}`, payload: { skipped: true } });
+        let undone = 0;
+        let skipped = 0;
+        for (const cp of checkpoints.list(taskId)) {
+          try {
+            await revertCheckpoint(ws, cp);
+            checkpoints.remove(cp.id);
+            recorder.append(taskId, { type: 'task.undone', summary: `Reverted ${cp.path}`, payload: { path: cp.path } });
+            undone++;
+          } catch (e) {
+            skipped++; // not reverted: keep it so a later undo can retry
+            recorder.append(taskId, { type: 'task.undone', summary: `Left ${cp.path}: ${e instanceof Error ? e.message : String(e)}`, payload: { skipped: true } });
+          }
         }
-      }
-      if (kept.length) checkpoints.set(taskId, kept);
-      else checkpoints.delete(taskId);
-      return { undone, skipped };
+        return { undone, skipped };
       } finally {
         undoing.delete(taskId);
       }
