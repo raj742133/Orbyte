@@ -1,5 +1,5 @@
 // Manual: real claude CLI. (1) attach an image and a video through the real composer, (2) ask for a whole-project architecture diagram.
-// Throwaway fixture project only. Run: npm run build && npx tsx tests/e2e/real-attach.manual.ts
+// Throwaway fixture project only. PROVIDER=agy runs it on Antigravity; ONLY=diagram skips the attachment steps; CLIP=mp4 uses a real MP4 clip (needs ffmpeg). Run: npm run build && npx tsx tests/e2e/real-attach.manual.ts
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,7 +34,7 @@ const done = (page: Page, n: number, t = 120000) =>
   await page.waitForSelector('.workbench');
   await page.getByRole('button', { name: 'Open folder' }).click();
   await page.waitForSelector('.explorer-root');
-  await page.evaluate(() => (window as any).orbyte.providers.add({ label: 'Claude Code', kind: 'claude-code', target: JSON.stringify({ command: 'claude', loginTermsAcknowledged: true }) }));
+  await page.evaluate((agy) => (window as any).orbyte.providers.add(agy ? { label: 'Antigravity CLI', kind: 'agent-cli', target: JSON.stringify({ command: 'agy', mode: 'login', loginTermsAcknowledged: true }) } : { label: 'Claude Code', kind: 'claude-code', target: JSON.stringify({ command: 'claude', loginTermsAcknowledged: true }) }), process.env['PROVIDER'] === 'agy');
   await page.reload();
   await page.waitForSelector('.workbench');
   await page.getByRole('button', { name: 'Open folder' }).click();
@@ -43,7 +43,7 @@ const done = (page: Page, n: number, t = 120000) =>
 
   await page.evaluate('window.__name = (f) => f');
   // Make a PNG and a WebM in the page itself (no extra tools): the PNG shows a word, the video shows two words over time.
-  const media = await page.evaluate(async () => {
+  const media = await page.evaluate(async (wantMp4) => {
     const c = document.createElement('canvas');
     c.width = 900; c.height = 300;
     const g = c.getContext('2d')!;
@@ -52,7 +52,8 @@ const done = (page: Page, n: number, t = 120000) =>
     const png = c.toDataURL('image/png').split(',')[1]!;
     draw('FIRST-LLAMA', '#ff0');
     const stream = c.captureStream(15);
-    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const mime = (wantMp4 ? ['video/mp4;codecs=avc1', 'video/mp4'] : []).find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
+    const rec = new MediaRecorder(stream, { mimeType: mime });
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => chunks.push(e.data);
     const stopped = new Promise((r) => (rec.onstop = r));
@@ -67,10 +68,12 @@ const done = (page: Page, n: number, t = 120000) =>
     await stopped;
     const buf = new Uint8Array(await new Blob(chunks).arrayBuffer());
     let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    return { png, webm: btoa(s) };
-  });
+    return { png, webm: btoa(s), mime };
+  }, process.env['CLIP'] === 'mp4');
+  const ext = media.mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+  console.log('clip container:', media.mime);
   writeFileSync(join(base, 'word.png'), Buffer.from(media.png, 'base64'));
-  writeFileSync(join(base, 'clip.webm'), Buffer.from(media.webm, 'base64'));
+  writeFileSync(join(base, `clip.${ext}`), Buffer.from(media.webm, 'base64'));
   console.log('made media', Buffer.from(media.png, 'base64').length, 'png bytes,', Buffer.from(media.webm, 'base64').length, 'webm bytes');
 
   const send = async (t: string) => {
@@ -97,7 +100,7 @@ const done = (page: Page, n: number, t = 120000) =>
 
   // 2) video
   await newChat();
-  await attach('clip.webm');
+  await attach(`clip.${ext}`);
   const chip = await page.locator('.attach-chips').innerText();
   console.log('video chip:', chip.replace(/\s+/g, ' '));
   await send('This is a short video. List the words shown, in the order they appear.');

@@ -48,7 +48,7 @@ tests/{unit,integration,security,e2e,fixtures}/
 
 ## 4. Window security baseline (Phase 1)
 - `BrowserWindow` settings: `contextIsolation:true`, `nodeIntegration:false`, `sandbox:true`, `webSecurity:true`, `allowRunningInsecureContent:false`, and a preload path that is absolute and comes from the app bundle.
-- The renderer loads from a custom `app://` protocol in production and the Vite dev server in development. Navigation is restricted to that origin.
+- The renderer loads from a custom `app://` protocol in production and the Vite dev server in development. Navigation is restricted to that origin. The one exception is the user-directed Browser tab (`src/main/browser.ts`): sandboxed web views with no preload in a separate persistent partition, kept out of this allow-list by the `creating` flag (see docs/CHANGELOG-DECISIONS.md, 2026-12-03).
 - `setWindowOpenHandler` returns deny. A `will-navigate` guard and `setPermissionRequestHandler` deny everything by default.
 - CSP (production): see `src/main/protocol.ts` (source of truth). Key points: `script-src 'self'`; `style-src 'self' 'unsafe-inline'` (Monaco injects styles); `worker-src 'self'` (no `blob:`, verified in Phase 2); `object-src 'none'`; `form-action 'none'`; `frame-ancestors 'none'`.
 - In dev mode the CSP is relaxed only for responses from a loopback Vite origin, and that relaxation never ships.

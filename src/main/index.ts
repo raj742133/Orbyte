@@ -27,6 +27,7 @@ import { previewHandlers } from './preview';
 import { proofHandlers } from './proof';
 import { createProofHistory } from './proof-history';
 import { createLiveChrome } from './live-chrome';
+import { createWebBrowser, type WebBrowser } from './browser';
 import { createProjectContext, type ProjectContext } from './project-context';
 import { createPreviewMcp } from './preview-mcp';
 import { createLimiter } from './limiter';
@@ -64,6 +65,8 @@ const userDataOverride = app.isPackaged ? undefined : process.env['ORBYTE_USER_D
 if (userDataOverride) app.setPath('userData', resolve(userDataOverride));
 
 let mainWindow: BrowserWindow | null = null;
+/** The Browser tab's tabs (created in start()); read by the app-wide hardening so its views are not locked to the app origin. */
+let webBrowser: WebBrowser | null = null;
 let startupMs: number | null = null;
 const projects = createProjectRegistry();
 const missionServices = new Map<string, MissionService>();
@@ -374,6 +377,26 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
     onState: (st) => mainWindow?.webContents.send('chrome:state-changed', st),
   });
   app.on('will-quit', () => liveChrome.dispose());
+  // Browser tab: the user's own signed-in browser. Clearing its saved profile is a native yes/no, like the other approvals.
+  webBrowser = createWebBrowser({
+    window: () => mainWindow,
+    onState: (st) => mainWindow?.webContents.send('web:state-changed', st),
+    confirmClear: async () => {
+      if (!mainWindow) return false;
+      const r = await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        buttons: ['Clear browsing data', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        message: "Clear the Browser tab's saved data?",
+        detail: 'This signs you out of every site in the Browser tab and deletes its cookies and cache. Open tabs are closed. It cannot be undone.',
+      });
+      return r.response === 0;
+    },
+  });
+  const web = webBrowser;
+  app.on('will-quit', () => web.dispose());
   // Mission Control (Phase 9): one service per project, created on first use. Workers are task runners over git worktrees.
   const missionFor = (c: ProjectContext): MissionService => {
     let m = missionServices.get(c.id);
@@ -564,6 +587,15 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       return {};
     },
     'chrome:stop': () => liveChrome.stop(),
+    'web:state': () => web.state(),
+    'web:go': ({ input }) => web.go(input),
+    'web:tab': ({ action, id }) => web.tab(action, id),
+    'web:nav': ({ action }) => web.nav(action),
+    'web:bounds': (b) => {
+      web.setBounds(b);
+      return {};
+    },
+    'web:clear': () => web.clear(),
     ...scopedHandlers(projects, WORKSPACE_KEYS, (c) => workspaceHandlers(c.workspace, pickFolder)),
     ...scopedHandlers(projects, ['terminal:create', 'terminal:write', 'terminal:resize', 'terminal:kill'], (c) => terminalHandlers(c.terminals)),
   };
@@ -592,7 +624,7 @@ if (!app.requestSingleInstanceLock()) {
 
   // The preview hardens its own contents (its own origin only); the app-wide allow-list would block them.
   app.on('web-contents-created', (_e, contents) => {
-    if (!projects.list().some((c) => c.preview.creating)) hardenWebContents(contents, ALLOWED);
+    if (!webBrowser?.creating && !projects.list().some((c) => c.preview.creating)) hardenWebContents(contents, ALLOWED);
   });
 
   app.whenReady().then(() => {

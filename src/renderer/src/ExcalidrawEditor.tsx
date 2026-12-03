@@ -32,9 +32,11 @@ interface Props {
   text: string;
   onChange(text: string): void;
   onSave(): void;
+  /** The Draw tab: the full Excalidraw menu (Open, command palette) instead of the trimmed one used inside the editor. */
+  standalone?: boolean;
 }
 
-export default function ExcalidrawEditor({ text, onChange, onSave }: Props) {
+export default function ExcalidrawEditor({ text, onChange, onSave, standalone = false }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
   // The text this editor last produced or loaded, and the scene version it belongs to. Only a real change in the drawing is reported.
@@ -116,14 +118,16 @@ export default function ExcalidrawEditor({ text, onChange, onSave }: Props) {
         initialData={initialData as never}
         onChange={handleChange as never}
         theme={theme}
-        UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
+        UIOptions={{ canvasActions: { loadScene: standalone, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
         detectScroll={false}
         handleKeyboardGlobally={false}
         autoFocus
       >
         <MainMenu>
+          {standalone && <MainMenu.DefaultItems.LoadScene />}
           <MainMenu.DefaultItems.SaveAsImage />
           <MainMenu.DefaultItems.Export />
+          {standalone && <MainMenu.DefaultItems.CommandPalette />}
           <MainMenu.DefaultItems.SearchMenu />
           <MainMenu.DefaultItems.Help />
           <MainMenu.DefaultItems.ClearCanvas />
