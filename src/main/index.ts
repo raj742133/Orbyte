@@ -18,6 +18,7 @@ import { listRepos } from './github/pulls';
 import { cloneRepo } from './git';
 import { createProviderRegistry } from './providers/registry';
 import { providerHandlers } from './providers/handlers';
+import { diagramContext } from './agent/diagram-hint';
 import { createRecorder } from './agent/recorder';
 import { createCheckpointStore } from './patch/checkpoints';
 import { createApprovalBroker } from './agent/runtime';
@@ -225,7 +226,11 @@ The agent may read files here and propose changes. Each change still needs your 
         if (e.status !== 'completed' && e.status !== 'failed') return;
         new Notification({ title: 'Orbyte', body: e.status === 'completed' ? 'An agent run finished.' : 'An agent run failed.' }).show();
       },
-      skillContext: async (prompt) => (skillContext ? skillContext(prompt) : { lines: [], names: [] }),
+      skillContext: async (prompt) => {
+        const skills = skillContext ? await skillContext(prompt) : { lines: [], names: [] };
+        const diagram = diagramContext(prompt);
+        return { lines: [...skills.lines, ...diagram.lines], names: [...skills.names, ...diagram.names] };
+      },
       context: (w, o) => contextService.buildInjection(w, o),
       writeHandoff: (w, t) => contextService.handoffWrite(w, t),
       // First run in a folder without project memory: create PROJECT.md and STATE.md (Orbyte's own setup templates) so every provider shares them.
@@ -439,6 +444,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       await missionServices.get(id)?.shutdown();
       missionServices.delete(id);
       const closed = await projects.remove(id);
+      if (closed) proofHistory.clear(id);
       mainWindow?.webContents.send('projects:changed', { at: Date.now() });
       return { closed };
     },

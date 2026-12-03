@@ -20,6 +20,7 @@
   "dependencies": {
     "@astryxdesign/core": "^0.7.11",
     "@astryxdesign/theme-neutral": "^0.7.11",
+    "@excalidraw/excalidraw": "0.18.1",
     "@gradio/client": "2.7.2",
     "@stylexjs/stylex": "^0.19.1",
     "@xterm/addon-fit": "0.11.0",
@@ -77,6 +78,14 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "grantFileProtocolExtraPrivileges": false,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true
+    }
   }
 }

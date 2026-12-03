@@ -1,0 +1,137 @@
+// Excalidraw drawing board for `.excalidraw` files. Loaded lazily (it is a large bundle), so it costs nothing until a diagram is opened.
+// The scene text lives in the workspace store like any other file: edits become the draft, Save writes it to disk.
+// Everything runs from the app itself: fonts are served from /excalidraw-assets, and no network host is contacted.
+import './excalidraw-assets';
+import '@excalidraw/excalidraw/index.css';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Excalidraw, MainMenu, getSceneVersion, restore, serializeAsJSON, useHandleLibrary } from '@excalidraw/excalidraw';
+import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types';
+import { parseScene } from './excalidraw-scene';
+
+const LIBRARY_KEY = 'orbyte.excalidraw.library';
+const libraryAdapter = {
+  async load(): Promise<{ libraryItems: LibraryItems } | null> {
+    try {
+      const raw = localStorage.getItem(LIBRARY_KEY);
+      return raw ? { libraryItems: JSON.parse(raw) as LibraryItems } : null;
+    } catch {
+      return null;
+    }
+  },
+  async save({ libraryItems }: { libraryItems: LibraryItems }): Promise<void> {
+    try {
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify(libraryItems));
+    } catch {
+      /* a full or blocked store only means the library is not remembered */
+    }
+  },
+};
+
+interface Props {
+  /** The file's current text (the draft). */
+  text: string;
+  onChange(text: string): void;
+  onSave(): void;
+}
+
+export default function ExcalidrawEditor({ text, onChange, onSave }: Props) {
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
+  // The text this editor last produced or loaded, and the scene version it belongs to. Only a real change in the drawing is reported.
+  const lastText = useRef(text);
+  const lastVersion = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const initial = useRef(parseScene(text));
+  useHandleLibrary({ excalidrawAPI: api as ExcalidrawImperativeAPI, adapter: libraryAdapter });
+
+  useEffect(() => {
+    const obs = new MutationObserver(() => setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  // The file changed from outside (an agent wrote the diagram, or it was reloaded): show the new text without remounting.
+  useEffect(() => {
+    if (!api || text === lastText.current) return;
+    const p = parseScene(text);
+    if (!p.ok) return;
+    lastText.current = text;
+    const r = restore({ elements: p.scene.elements, appState: p.scene.appState, files: p.scene.files } as never, null, null, { refreshDimensions: true });
+    lastVersion.current = getSceneVersion(r.elements);
+    api.addFiles(Object.values(r.files ?? {}) as never);
+    api.updateScene({ elements: r.elements, appState: r.appState as never, captureUpdate: 'NEVER' as never });
+    api.scrollToContent(r.elements, { fitToViewport: true, animate: false });
+  }, [text, api]);
+
+  const handleChange = useCallback(
+    (elements: readonly unknown[], appState: unknown, files: unknown) => {
+      const version = getSceneVersion(elements as never);
+      if (lastVersion.current === null) {
+        lastVersion.current = version; // the first callback is the scene just loaded, not an edit
+        return;
+      }
+      if (version === lastVersion.current) return;
+      lastVersion.current = version;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        const out = serializeAsJSON(elements as never, appState as never, files as never, 'local');
+        lastText.current = out;
+        onChange(out);
+      }, 250);
+    },
+    [onChange],
+  );
+
+  const init = initial.current;
+  const initialData = init.ok
+    ? (() => {
+        const r = restore({ elements: init.scene.elements, appState: init.scene.appState, files: init.scene.files } as never, null, null, { refreshDimensions: true });
+        return { elements: r.elements, appState: { ...r.appState, openSidebar: null }, files: r.files, scrollToContent: true };
+      })()
+    : null;
+
+  return (
+    <div
+      className="excalidraw-host"
+      data-testid="excalidraw-host"
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          clearTimeout(timer.current);
+          // Flush any pending edit first so Save writes what is on screen.
+          if (api) {
+            const out = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), 'local');
+            if (out !== lastText.current) {
+              lastText.current = out;
+              onChange(out);
+            }
+          }
+          setTimeout(onSave, 0);
+        }
+      }}
+    >
+      <Excalidraw
+        excalidrawAPI={(a) => setApi(a)}
+        initialData={initialData as never}
+        onChange={handleChange as never}
+        theme={theme}
+        UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
+        detectScroll={false}
+        handleKeyboardGlobally={false}
+        autoFocus
+      >
+        <MainMenu>
+          <MainMenu.DefaultItems.SaveAsImage />
+          <MainMenu.DefaultItems.Export />
+          <MainMenu.DefaultItems.SearchMenu />
+          <MainMenu.DefaultItems.Help />
+          <MainMenu.DefaultItems.ClearCanvas />
+          <MainMenu.Separator />
+          <MainMenu.DefaultItems.ToggleTheme />
+          <MainMenu.DefaultItems.ChangeCanvasBackground />
+        </MainMenu>
+      </Excalidraw>
+    </div>
+  );
+}

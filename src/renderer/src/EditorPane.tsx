@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import * as monaco from './monaco';
 import { Icon } from './icons';
 import { confirmDialog } from './ConfirmDialog';
 import { toast } from './Toast';
 import type { WorkspaceStore } from './workspace-store';
+import { isExcalidrawPath, parseScene } from './excalidraw-scene';
+
+// The drawing board is a large bundle: it is only fetched the first time a .excalidraw file is opened.
+const ExcalidrawEditor = lazy(() => import('./ExcalidrawEditor'));
 
 const LANG_BY_EXT: Record<string, string> = {
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
@@ -41,6 +45,13 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const path = useWs((s) => s.file?.path);
   const tabs = useWs((s) => s.tabs);
   const fileHash = useWs((s) => s.file?.hash);
+  const draft = useWs((s) => s.file?.draft);
+  const [asText, setAsText] = useState(false);
+  useEffect(() => setAsText(false), [path]);
+  // A .excalidraw file opens on the drawing board; one that is not a valid scene (or the user's choice) falls back to the text editor.
+  const isBoardFile = isExcalidrawPath(path);
+  const sceneOk = useMemo(() => (isBoardFile && draft !== undefined ? parseScene(draft).ok : false), [isBoardFile, draft === undefined, path, asText]); // eslint-disable-line react-hooks/exhaustive-deps
+  const board = isBoardFile && sceneOk && !asText;
   const dirty = useWs((s) => !!s.file && s.file.draft !== s.file.content);
   const busy = useWs((s) => s.busy);
   const error = useWs((s) => s.error);
@@ -190,6 +201,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         ) : null}
         {path && (
           <span className="toolbar-actions">
+            {isBoardFile && sceneOk ? <Button variant="ghost" label={asText ? 'Show board' : 'Show source'} aria-pressed={asText} onClick={() => setAsText((v) => !v)} /> : null}
             <Button variant="ghost" label="Save" isDisabled={!dirty || busy} onClick={() => void save()} />
             <Button
               variant="ghost"
@@ -215,7 +227,12 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
           {error}
         </p>
       )}
-      <div ref={host} className="editor-host" data-testid="editor-host" />
+      {board && path && draft !== undefined ? (
+        <Suspense fallback={<p className="muted editor-loading">Loading drawing board…</p>}>
+          <ExcalidrawEditor key={path} text={draft} onChange={edit} onSave={() => void save()} />
+        </Suspense>
+      ) : null}
+      <div ref={host} className="editor-host" data-testid="editor-host" hidden={board} />
       {!path && (
         <div className="editor-empty">
           <Icon name="logo" />

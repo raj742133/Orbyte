@@ -87,6 +87,18 @@ describe('proof history', () => {
     expect(h.list('other')).toHaveLength(1);
   });
 
+  it('clear removes only the given project runs, and is safe without a database', () => {
+    const h = createProofHistory(open(tmp()));
+    h.record('a', result(1));
+    h.record('a', result(2));
+    h.record('b', result(3));
+    expect(h.clear('a')).toBe(2);
+    expect(h.list('a')).toEqual([]);
+    expect(h.list('b')).toHaveLength(1);
+    expect(h.clear('a')).toBe(0);
+    expect(createProofHistory(null).clear('a')).toBe(0);
+  });
+
   it('skips a damaged or tampered row instead of returning it', () => {
     const db = open(tmp());
     const h = createProofHistory(db);

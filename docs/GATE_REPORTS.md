@@ -79,7 +79,7 @@ Sources: `src/main/{proof,preview,preview-core,preview-mcp}.ts`; rationale in `d
 | MCP surface | `tests/unit/preview-mcp.test.ts` | Evidenced by test |
 | Later live-Chrome extension | `tests/e2e/live-chrome.spec.ts`, `browser-read.spec.ts` (both skip without Chrome/Edge); `tests/unit/live-chrome.test.ts`, `external-browser.test.ts` | Evidenced by test (when Chrome present) |
 
-**Unverified:** diagnostics use `webContents` events, not CDP. The port-ownership check on non-Windows platforms. Proof results are now kept across restarts in `proof_runs` (migration v9, `src/main/proof-history.ts`, channel `proof:history`; test `tests/integration/proof-history.test.ts` on real SQLite). They are stored in their own table, not as Flight Recorder events, because a proof run belongs to a project, not to a chat. No renderer panel reads the history yet.
+**Unverified:** diagnostics use `webContents` events, not CDP. The port-ownership check on non-Windows platforms. Proof results are now kept across restarts in `proof_runs` (migration v9, `src/main/proof-history.ts`, channel `proof:history`; test `tests/integration/proof-history.test.ts` on real SQLite). They are stored in their own table, not as Flight Recorder events, because a proof run belongs to a project, not to a chat. The Proof panel now shows the stored history (`tests/unit/renderer/proof-panel.test.tsx`), and closing a project removes its rows (`proofHistory.clear`; the `projects:close` call is not covered by an automated test).
 **Residual risks:** SECURITY §7 R10. PID reuse. A server listening beyond loopback is warned, not blocked. Attach-to-loopback does not verify port ownership.
 
 ## Phase 7: External CLI adapters
@@ -141,8 +141,10 @@ Sources: `package.json` (`pack`, `dist`, `build.win.target: nsis`), `scripts/soa
 | Measured budgets | CHANGELOG-DECISIONS, one machine (i5-11260H, noisy): startup 580 ms dev and 1595 ms packaged vs the 3 s target; idle CPU 0.25-0.6% (max 1.48%) vs 2%; working set 92-251 MB over the soak and 468-474 MB in smoke vs 600 MB | Manual only |
 | 30-minute soak | CHANGELOG-DECISIONS: 30-minute soak with 45 terminal cycles and no crash; 60-minute heap-tracking soak, 107 cycles, no crash; driven by `scripts/soak.cjs`, which `npm test` and CI do not run Re-run 2026-12-02: see "Phase 10 re-run" below. | Manual only |
 | Packaged-app smoke test | CHANGELOG-DECISIONS: packaged build launched and exercised; installer extracted with 7za and run from a temp folder | Manual only |
-| Installer, fuses, packaged `node-pty` | Deferred (IMPLEMENTATION_PLAN §6; CHANGELOG-DECISIONS) | Not found |
-| p95 interaction latency (<100 ms) | No measurement located | Not found |
+| Fuses | Read back from the packaged exe with `@electron/fuses` on 2026-12-03. Before: RunAsNode, NodeOptions env var, `--inspect` args and file-protocol privileges were all ENABLED (Electron defaults). Now `build.electronFuses` in `package.json` disables those four and enables OnlyLoadAppFromAsar and EmbeddedAsarIntegrityValidation; read back after `npm run pack`: all six as set. The hardened exe starts (window ready in 560 ms). EnableCookieEncryption left off (changes stored cookies). | Evidenced by run (manual) |
+| Packaged `node-pty` | The unpacked build has `node-pty` under `app.asar.unpacked` (conpty). From the packaged exe a terminal was created, 60 commands echoed and killed (see below). | Evidenced by run (manual) |
+| Installer | `npm run dist` builds `release/Orbyte Setup 0.1.0.exe` (230 MB, unsigned). Not installed or uninstalled: that writes registry and shortcut entries and is waiting for the user's go-ahead. | Built, not run |
+| p95 interaction latency (<100 ms) | 2026-12-03, packaged exe: terminal write to echoed output round trip over IPC, 60 samples: p50 32 ms, p95 51 ms, max 116 ms. One machine, one interaction type (typing latency); not UI render latency. | Manual only |
 
 **Phase 10 re-run (2026-12-02, same machine, `npm run pack` then `scripts/soak.cjs`):**
 - Packaged smoke: exit 0, `smoke ok`, startupMs 1234 (target 3 s).
@@ -150,10 +152,12 @@ Sources: `package.json` (`pack`, `dist`, `build.win.target: nsis`), `scripts/soa
 - **The soak exited 1 despite `crashed: false`; cause found.** The script's own `app.close()` fired its `close` listener, which set `crashed = true`, so every clean run exited 1. This was a script bug, not an app failure. Fixed in `scripts/soak.cjs` (a `closing` flag). Re-runs after the fix: 1-minute soak exit 0, stderr empty. The earlier 2-minute run reproduced exit 1 with empty stderr. The exit-0 path is verified; that a real mid-run crash still exits 1 was not tested.
 - One run on one machine; it says nothing about longer runs.
 
+**Phase 10 fuses and latency (2026-12-03):** Playwright attaches to Electron through the Node inspector, which the new `enableNodeCliInspectArguments: false` fuse disables. So `scripts/soak.cjs` and any Playwright driving of the packaged exe now need a build with that one fuse re-enabled. The latency and packaged-Excalidraw checks were run on a copy of the packaged build with only that fuse flipped back on; the shipped build keeps it off. The soak was not re-run on the hardened build.
+
 **Unverified:**
-- The installer was never run through a real install and uninstall.
+- The installer was never run through a real install and uninstall (it builds).
 - It is unsigned (SmartScreen warns).
-- Electron fuses and packaged `node-pty` are unverified.
+- The soak was not re-run after the fuse change.
 - A slow-leak trend is not proven.
 - The 92 MB vs 470 MB working-set difference is unexplained.
 - There is no pre-change baseline.
@@ -203,10 +207,11 @@ Sources: `src/main/context/hooks.ts`
 
 ## Cross-phase gaps
 1. **Phase 7:** the Codex adapter is not built. "Verified CLI capabilities" rests on an opt-in live test plus manual runs.
-2. **Phase 10:** budgets, soak and the packaged smoke test are manual only (`scripts/soak.cjs`). No automated test, no CI. The installer was never really installed, and fuses, node-pty packaging and p95 latency are unverified.
+2. **Phase 10:** budgets, soak and the packaged smoke test are manual only (`scripts/soak.cjs`). No automated test, no CI. Fuses are now set and read back, packaged node-pty works, and terminal p95 is 51 ms (2026-12-03); the installer builds but was never really installed.
 3. **Live paths:** Phases 3, 4, 7, 8 and 9 are tested only against fakes. The real `@gradio/client`, ZeroGPU, the real GitHub tarball and real CLI sessions are verified only where an opt-in `*.live.test.ts` or a `real-*.manual.ts` was run.
-4. **Phase 5:** checkpoints persist across restart (branch merged 2026-12-03; `task_checkpoints` v8). **Phase 6:** results persist (`proof_runs`, v9). **Phase 9:** CHANGELOG-DECISIONS entry added.
-5. **OUC-3:** the cost confirm before a manual draft is evidenced by code only (no test). Automatic drafting (Q4 c) is a Settings switch, default on.
-6. SECURITY §7 accepted residuals (R9 worktree is not a sandbox, R10 preview, R12 skills, R15) apply across these phases and are not mitigated by any test here.
+4. **Phase 5:** checkpoints persist across restart (branch merged 2026-12-03; `task_checkpoints` v8). **Phase 6:** results persist (`proof_runs`, v9) and the Proof panel shows them. **Phase 9:** CHANGELOG-DECISIONS entry added.
+5. **OUC-3:** the cost confirm before a manual draft is now tested in the renderer (`tests/unit/renderer/context-draft-confirm.test.tsx`: declining sends no `draftRun`; confirming sends `confirm: true` after the dialog). The main side already rejects a missing `confirm` (`tests/unit/ipc-router.test.ts`). Not tested: a real provider turn. Automatic drafting (Q4 c) is a Settings switch, default on.
+6. **Live tests that need no credentials (2026-12-03):** `claude-flags.live.test.ts` and `skills-github.live.test.ts` run with `ORBYTE_LIVE=1`: 2 passed. Not run: `zz-act-real.live.test.ts` and the `real-*.manual.ts` files, which drive a signed-in Claude Code or Antigravity and spend quota. Full run the same day: typecheck clean, vitest 997 passed and 4 skipped, Playwright 66 passed.
+7. SECURITY §7 accepted residuals (R9 worktree is not a sandbox, R10 preview, R12 skills, R15) apply across these phases and are not mitigated by any test here. They are accepted risks, so no test can show them gone.
 
 Next step: review the Not found and Manual only rows and decide, per phase, whether to accept, add tests, or run the opt-in live and manual checks.
