@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { ScmDraftOutcome, ScmDraftRequest } from '../schemas/scm';
 import { GithubRepos, GithubListRequest, GithubOpenUrlRequest, GithubOpenUrlResult, GithubCreatePullRequest, GithubIssues, GithubPulls, GithubCloneRequest, GithubCloneResult, GithubPublishCheck, GithubPublishRequest, GithubPublishResult, GithubState } from '../schemas/github';
+import { NotionConnectRequest, NotionLinkRequest, NotionStatus, NotionSyncRequest, NotionSyncResult } from '../schemas/notion';
 import { AppInfo, SecretRef, SecretStoreRequest, Settings, SettingsPatch } from '../schemas/app';
 import {
   FileContent,
@@ -95,6 +96,13 @@ export const CONTRACT = {
   // Publish creates a repo on GitHub: main shows a native confirmation first; the token never reaches the renderer.
   'github:publishCheck': { request: scopedNone, response: GithubPublishCheck, permission: 'read' },
   'github:clone': { request: GithubCloneRequest, response: GithubCloneResult, permission: 'write' },
+  // Optional Notion to-do sync. The integration token goes in once via connect and never comes back; status is name only.
+  'notion:status': { request: scopedNone, response: NotionStatus, permission: 'read' },
+  'notion:connect': { request: NotionConnectRequest, response: NotionStatus, permission: 'write' },
+  'notion:disconnect': { request: NoArgs, response: NotionStatus, permission: 'write' },
+  'notion:link': { request: scoped(NotionLinkRequest), response: NotionStatus, permission: 'write' },
+  'notion:unlink': { request: scopedNone, response: NotionStatus, permission: 'write' },
+  'notion:sync': { request: scoped(NotionSyncRequest), response: NotionSyncResult, permission: 'write' },
   'github:pulls': { request: scoped(GithubListRequest).optional(), response: GithubPulls, permission: 'read' },
   'github:issues': { request: scoped(GithubListRequest).optional(), response: GithubIssues, permission: 'read' },
   'github:repos': { request: NoArgs, response: GithubRepos, permission: 'read' },
@@ -154,7 +162,7 @@ export const CONTRACT = {
   },
   'providers:route': { request: RouteRequest, response: RouteDecision, permission: 'read' },
   // Flight Recorder reads are allowed in safe mode (they fail with SAFE_MODE when there is no DB at all).
-  'tasks:list': { request: NoArgs, response: z.array(TaskRun), permission: 'read' },
+  'tasks:list': { request: scopedNone, response: z.array(TaskRun), permission: 'read' },
   'tasks:events': { request: TaskIdRequest, response: z.array(AgentEvent), permission: 'read' },
   'tasks:export': { request: TaskIdRequest, response: TaskExport, permission: 'read' },
   // Deleting history is a write: blocked in safe mode, refused for open tasks.

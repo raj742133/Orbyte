@@ -17,6 +17,8 @@ const LANG_BY_EXT: Record<string, string> = {
   py: 'python', rs: 'rust', go: 'go', java: 'java', c: 'c', h: 'c', cpp: 'cpp', cs: 'csharp',
   sh: 'shell', ps1: 'powershell', yml: 'yaml', yaml: 'yaml', xml: 'xml', sql: 'sql', toml: 'ini', ini: 'ini',
 };
+/** How long a live-edit highlight stays on screen. */
+const LIVE_MS = 12_000;
 const langFor = (path: string) => LANG_BY_EXT[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext';
 
 // Monaco keeps its syntax colours; the background is the opaque --surface-0 token (resolved, since Monaco needs hex).
@@ -57,6 +59,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const error = useWs((s) => s.error);
   const diff = useWs((s) => s.diff);
   const reveal = useWs((s) => s.reveal);
+  const live = useWs((s) => s.live);
   const { save, edit, showDiff, closeDiff, activate, closeTab, setCursor } = useWs.getState();
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   useEffect(() => {
@@ -153,6 +156,25 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     ed.focus();
   }, [reveal, path]);
 
+  // Live edit: mark the lines the assistant just changed in this file, scroll to the first one, and fade the marks after a while.
+  const [liveNote, setLiveNote] = useState<{ added: number; removed: number } | null>(null);
+  useEffect(() => {
+    const ed = editor.current;
+    const model = ed?.getModel();
+    if (!ed || !model || !live || live.path !== path || Date.now() - live.n > LIVE_MS) return setLiveNote(null);
+    const max = model.getLineCount();
+    const marks: monaco.editor.IModelDeltaDecoration[] = [
+      ...live.changes.added.filter((l) => l <= max).map((l) => ({ range: new monaco.Range(l, 1, l, 1), options: { isWholeLine: true, className: 'live-added-line', linesDecorationsClassName: 'live-added-gutter' } })),
+      ...live.changes.removed.filter((l) => l <= max).map((l) => ({ range: new monaco.Range(l, 1, l, 1), options: { linesDecorationsClassName: 'live-removed-gutter' } })),
+    ];
+    const col = ed.createDecorationsCollection(marks);
+    setLiveNote({ added: live.changes.added.length, removed: live.changes.removed.length });
+    const first = live.changes.added[0] ?? live.changes.removed[0];
+    if (first && first <= max) ed.revealLineInCenterIfOutsideViewport(first);
+    const t = setTimeout(() => { col.clear(); setLiveNote(null); }, Math.max(500, LIVE_MS - (Date.now() - live.n)));
+    return () => { clearTimeout(t); col.clear(); };
+  }, [live, path, fileHash]);
+
   return (
     <div className="editor-pane">
       <div className="editor-toolbar">
@@ -231,6 +253,14 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         <Suspense fallback={<p className="muted editor-loading">Loading drawing board…</p>}>
           <ExcalidrawEditor key={path} text={draft} onChange={edit} onSave={() => void save()} />
         </Suspense>
+      ) : null}
+      {liveNote && !board ? (
+        <div className="live-edit-pill" role="status" data-testid="live-edit-pill">
+          <span className="live-edit-dot" aria-hidden="true" /> Assistant edited this file
+          <span className="live-plus">+{liveNote.added}</span>
+          {liveNote.removed ? <span className="live-minus">−{liveNote.removed}</span> : null}
+          <button type="button" className="link-btn" onClick={() => void showDiff(path ?? '')}>Show diff</button>
+        </div>
       ) : null}
       <div ref={host} className="editor-host" data-testid="editor-host" hidden={board} />
       {!path && (

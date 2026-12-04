@@ -1,6 +1,7 @@
 // File / Edit / View menu bar. Every entry is a fixed built-in action (the same ones the command palette and the
 // keyboard shortcuts run); nothing here executes user or model supplied text.
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { TOGGLE_LAYOUT_EVENT } from './layout-mode';
 import type { WorkspaceStore } from './workspace-store';
 
 interface Item {
@@ -47,6 +48,7 @@ export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: '
       { label: 'Skills', run: () => goTo('skills') },
       { label: 'Draw', run: () => goTo('draw') },
       { label: 'Browser', run: () => goTo('browser') },
+      { label: 'Toggle Chat Layout', hint: 'Ctrl+Alt+L', run: () => window.dispatchEvent(new CustomEvent(TOGGLE_LAYOUT_EVENT)) },
     ],
   };
   const names = Object.keys(menus);

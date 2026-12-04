@@ -199,4 +199,17 @@ describe('workspace IPC', () => {
     expect(g('stash', 'list')).toContain('stash@{0}');
     expect(await h['git:amend']!(undefined)).toMatchObject({ ok: true });
   });
+
+  it('close() forgets the open folder so file calls fail until one is opened again', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    const session = createWorkspaceSession(undefined, fakeTrash);
+    const h = workspaceHandlers(session, async () => dir) as unknown as Record<string, (r: unknown) => Promise<unknown>>;
+    await h['workspace:open']!(undefined);
+    expect(session.workspace()).not.toBeNull();
+    session.close();
+    expect(session.workspace()).toBeNull();
+    expect(await h['workspace:current']!(undefined)).toBeNull();
+    await h['workspace:open']!(undefined);
+    expect(session.workspace()).not.toBeNull();
+  });
 });

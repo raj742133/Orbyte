@@ -164,6 +164,7 @@
   --sidebar-width: 256px;
   --context-width: 300px;
   --dock-width: 380px;
+  --side-width: 560px; /* docked side pane in the chat layout */
   --bottom-panel-height: 260px;
   --settings-width: 720px;
   --settings-height: 520px;

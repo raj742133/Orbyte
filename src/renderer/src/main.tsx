@@ -1,4 +1,4 @@
-import { lazy, memo, StrictMode, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, memo, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
@@ -9,14 +9,18 @@ import { Finder } from './Finder';
 import { CommandPalette } from './CommandPalette';
 import { MenuBar } from './MenuBar';
 import { ConfirmHost, confirmDialog } from './ConfirmDialog';
-import { ToastHost } from './Toast';
+import { ToastHost, toast } from './Toast';
 import { PreviewPane } from './PreviewPane';
 import { SkillsPanel } from './SkillsPanel';
 import { ContextPanel } from './ContextPanel';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
 import type { OrbyteBridge } from '../../shared/ipc/api';
-import { ActiveContext, ApiContext, scopedApi } from './project-api';
+import { ActiveContext, ApiContext, ProjectIdContext, scopedApi } from './project-api';
+import { ProjectsContext, type ProjectsValue } from './projects-context';
+import { getModePrefs, subscribeModePrefs } from './layout-mode';
+import { loadAliases, projectLabel, saveAliases, withAlias } from './project-names';
+import type { TaskRun } from '../../shared/schemas/agent';
 import { ProjectTabs } from './ProjectTabs';
 import type { ProjectSummary } from '../../shared/schemas/projects';
 import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
@@ -28,7 +32,7 @@ import '../styles/app.css';
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));
-import { NotepadPanel } from './NotepadPanel';
+import { NotesArea } from './NotesArea';
 import { DrawPanel } from './DrawPanel';
 import { BrowserPanel } from './BrowserPanel';
 const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
@@ -52,22 +56,48 @@ function Themed({ children }: { children: ReactNode }) {
 function ProjectAssistant({ api, useWs }: { api: OrbyteBridge; useWs: ReturnType<typeof createWorkspaceStore> }) {
   const file = useWs((s) => s.file?.path ?? null);
   const project = useWs((s) => s.info?.name ?? null);
-  const revealChange = useWs((s) => s.revealChange);
-  const context = useMemo(() => ({ file, project, onApplied: (p: string) => void revealChange(p) }), [file, project, revealChange]);
+  const followChange = useWs((s) => s.followChange);
+  const setAgentRun = useWs((s) => s.setAgentRun);
+  const context = useMemo(() => ({ file, project, onApplied: (p: string) => void followChange(p), onRunning: setAgentRun }), [file, project, followChange, setAgentRun]);
   return <AssistantPane api={api} context={context} />;
 }
 
+function ProjectContext({ useWs }: { useWs: ReturnType<typeof createWorkspaceStore> }) {
+  const folder = useWs((s) => s.info?.name ?? null);
+  return <ContextPanel folder={folder} />;
+}
+
+// One workspace store per project, created on first use so the app root can also open a project's folder
+// (the picker's result has to land in the same store the project's Explorer reads).
+const wsStores = new Map<string, ReturnType<typeof createWorkspaceStore>>();
+const storeFor = (id: string) => {
+  let s = wsStores.get(id);
+  if (!s) {
+    s = createWorkspaceStore(scopedApi(window.orbyte, id));
+    wsStores.set(id, s);
+  }
+  return s;
+};
+
 const ProjectView = memo(function ProjectView({ id, active }: { id: string; active: boolean }) {
   const api = useMemo(() => scopedApi(window.orbyte, id), [id]);
-  const useWs = useMemo(() => createWorkspaceStore(api), [api]);
+  const useWs = useMemo(() => storeFor(id), [id]);
   useEffect(
     () => window.orbyte.events?.on('workspace:changed', (e) => {
       if ((e.projectId ?? 'default') === id) void useWs.getState().syncFromDisk();
     }),
     [id, useWs],
   );
+  // A folder opened or closed from the Explorer (not the project strip) must update the project list right away.
+  useEffect(
+    () => useWs.subscribe((s, prev) => {
+      if ((s.info?.name ?? null) !== (prev.info?.name ?? null)) window.dispatchEvent(new Event('orbyte:folder-changed'));
+    }),
+    [useWs],
+  );
   return (
     <ApiContext.Provider value={api}>
+      <ProjectIdContext.Provider value={id}>
       <ActiveContext.Provider value={active}>
         <div className="project-view" hidden={!active}>
           <App
@@ -82,11 +112,11 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
               preview: <PreviewPane useWs={useWs} />,
               skills: (
                 <>
-                  <ContextPanel />
+                  <ProjectContext useWs={useWs} />
                   <SkillsPanel />
                 </>
               ),
-              notes: <NotepadPanel useWs={useWs} />,
+              notes: <NotesArea useWs={useWs} />,
               draw: <DrawPanel useWs={useWs} />,
               browser: <BrowserPanel />,
               editor: (
@@ -109,6 +139,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
           ) : null}
         </div>
       </ActiveContext.Provider>
+      </ProjectIdContext.Provider>
     </ApiContext.Provider>
   );
 });
@@ -124,40 +155,143 @@ function Root() {
     void refresh();
     const off = window.orbyte.events?.on('projects:changed', () => void refresh());
     const t = setInterval(() => void refresh(), 4000);
+    const onFolder = () => void refresh();
+    window.addEventListener('orbyte:folder-changed', onFolder);
     return () => {
       off?.();
       clearInterval(t);
+      window.removeEventListener('orbyte:folder-changed', onFolder);
     };
   }, [refresh]);
   const shown = list.some((p) => p.id === current) ? current : 'default';
-  const add = async () => {
-    const r = await window.orbyte.projects.open();
-    if (r.ok) {
+  // Each folder's own chats for the Chat layout's tree (main filters tasks:list to the project's folder).
+  const [chats, setChats] = useState<Record<string, TaskRun[] | null>>({});
+  const listIds = list.map((p) => p.id).join(',');
+  const refreshChats = useCallback(async () => {
+    const ids = listIds.split(',');
+    const entries = await Promise.all(
+      ids.map(async (pid): Promise<[string, TaskRun[] | null]> => {
+        try {
+          const r = await scopedApi(window.orbyte, pid).tasks.list();
+          return [pid, r.ok ? r.data : null];
+        } catch {
+          return [pid, null];
+        }
+      }),
+    );
+    setChats((prev) => {
+      const next: Record<string, TaskRun[] | null> = {};
+      for (const [pid, rows] of entries) next[pid] = rows ?? prev[pid] ?? null;
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+    });
+  }, [listIds]);
+  useEffect(() => {
+    void refreshChats();
+    const t = setInterval(() => void refreshChats(), 4000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = window.orbyte.events?.on('tasks:progress', (e) => {
+      if (e.partial || timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        void refreshChats();
+      }, 800);
+    });
+    return () => {
+      clearInterval(t);
+      off?.();
+      if (timer) clearTimeout(timer);
+    };
+  }, [refreshChats]);
+  const listRef = useRef(list);
+  listRef.current = list;
+  const [aliases, setAliases] = useState(loadAliases);
+  const layout = useSyncExternalStore(subscribeModePrefs, getModePrefs).layout;
+  // Open a folder in a project that has none yet, or in a new project. Cancelling the picker leaves nothing behind.
+  const add = useCallback(async () => {
+    const empty = listRef.current.find((p) => p.name === null);
+    let id = empty?.id;
+    let created = false;
+    if (!id) {
+      const r = await window.orbyte.projects.open();
+      if (!r.ok) {
+        toast(r.message || 'No more projects can be opened.', 'error');
+        return;
+      }
+      id = r.data.id;
+      created = true;
+    }
+    const store = storeFor(id);
+    await store.getState().openFolder();
+    if (!store.getState().info) {
+      if (created) {
+        wsStores.delete(id);
+        await window.orbyte.projects.close({ id });
+      }
       await refresh();
-      setCurrent(r.data.id);
+      return;
     }
-  };
-  const close = async (p: ProjectSummary) => {
-    if (p.agents > 0 || p.terminals > 0) {
-      if (!(await confirmDialog('Close this project? Its running agents and terminals will be stopped.', 'Close project'))) return;
-    }
-    const r = await window.orbyte.projects.close({ id: p.id });
-    if (r.ok) {
-      setCurrent('default');
+    await refresh();
+    setCurrent(id);
+  }, [refresh]);
+  const remove = useCallback(
+    async (id: string) => {
+      const p = listRef.current.find((x) => x.id === id);
+      if (!p) return;
+      if (p.agents > 0 || p.terminals > 0) {
+        if (!(await confirmDialog('Remove this project? Its running agents and terminals will be stopped.', 'Remove project'))) return;
+      }
+      const r = await window.orbyte.projects.close({ id });
+      if (!r.ok) {
+        toast(r.message || 'The project could not be removed.', 'error');
+        return;
+      }
+      if (id === 'default') storeFor(id).getState().folderClosed();
+      else wsStores.delete(id);
+      setCurrent((cur) => (cur === id ? 'default' : cur));
       await refresh();
-    }
-  };
+    },
+    [refresh],
+  );
+  const rename = useCallback((id: string, name: string) => {
+    const folder = listRef.current.find((x) => x.id === id)?.name;
+    if (!folder) return;
+    setAliases((cur) => {
+      const next = withAlias(cur, folder, name);
+      saveAliases(next);
+      return next;
+    });
+  }, []);
+  const close = (p: ProjectSummary) => remove(p.id);
+  const projectsValue = useMemo<ProjectsValue>(
+    () => ({
+      list,
+      current: shown,
+      chats,
+      select: setCurrent,
+      add,
+      remove,
+      rename,
+      labelOf: (id) => {
+        const i = list.findIndex((x) => x.id === id);
+        return i < 0 ? 'Project' : projectLabel(list[i]!, i, aliases);
+      },
+      refreshChats,
+    }),
+    [list, shown, chats, refreshChats, add, remove, rename, aliases],
+  );
   return (
-    <div className="projects-root">
-      <ProjectTabs list={list} current={shown} onSelect={setCurrent} onAdd={add} onClose={close} />
-      <div className="project-views">
-        {list.map((p) => (
-          <ProjectView key={p.id} id={p.id} active={p.id === shown} />
-        ))}
+    <ProjectsContext.Provider value={projectsValue}>
+      <div className="projects-root">
+        {layout === 'ide' ? <ProjectTabs list={list} current={shown} labelOf={projectsValue.labelOf} onSelect={setCurrent} onAdd={add} onClose={close} /> : null}
+        <div className="project-views">
+          {list.map((p) => (
+            <ProjectView key={p.id} id={p.id} active={p.id === shown} />
+          ))}
+        </div>
+        <ConfirmHost />
+        <ToastHost />
       </div>
-      <ConfirmHost />
-      <ToastHost />
-    </div>
+    </ProjectsContext.Provider>
   );
 }
 

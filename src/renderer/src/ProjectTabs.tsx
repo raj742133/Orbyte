@@ -9,12 +9,14 @@ interface Props {
   onSelect(id: string): void;
   onAdd(): void;
   onClose(p: ProjectSummary): void;
+  /** Display name (folder name or the user's rename). */
+  labelOf?(id: string): string;
 }
 
-const label = (p: ProjectSummary, i: number) => p.name ?? (i === 0 ? 'Project' : `Project ${i + 1}`);
 
-export function ProjectTabs({ list, current, onSelect, onAdd, onClose }: Props) {
+export function ProjectTabs({ list, current, onSelect, onAdd, onClose, labelOf }: Props) {
   const [open, setOpen] = useState(false);
+  const label = (p: ProjectSummary, i: number) => labelOf?.(p.id) ?? p.name ?? (i === 0 ? 'Project' : `Project ${i + 1}`);
   const running = list.filter((p) => p.agents > 0);
   return (
     <nav className="project-tabs" aria-label="Open projects">
@@ -26,7 +28,7 @@ export function ProjectTabs({ list, current, onSelect, onAdd, onClose }: Props) 
               <span className="project-tab-name">{label(p, i)}</span>
               {p.agents > 0 ? <span className="project-tab-count">{p.agents} running</span> : null}
             </button>
-            {p.id !== 'default' ? (
+            {p.id !== 'default' || p.name ? (
               <button type="button" className="project-tab-close" aria-label={`Close ${label(p, i)}`} onClick={() => onClose(p)}>
                 ×
               </button>

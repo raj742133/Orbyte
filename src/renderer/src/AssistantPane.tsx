@@ -12,11 +12,15 @@ import type { SkillList } from '../../shared/schemas/skills';
 import { Icon, type IconName } from './icons';
 import { DictationNotes, VoiceWave } from './DictationNotes';
 import { MAX_ITEMS, prepareFile, type Attached } from './attach';
+import { ChatTree } from './ChatTree';
+import { UsageMeters, kfmt, reset } from './UsageMeters';
+import { CHAT_DELETED_EVENT, OPEN_CHAT_EVENT, type OpenChatDetail } from './projects-context';
+import { useProjectId } from './project-api';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
 type Pending = { taskId: string; patch: PatchArtifact };
 type Detail = { taskId: string; events: AgentEvent[]; artifacts: PatchArtifact[] };
-export type AssistantContext = { file?: string | null; project?: string | null; onApplied?: (path: string) => void };
+export type AssistantContext = { file?: string | null; project?: string | null; onApplied?: (path: string) => void; onRunning?: (running: boolean) => void };
 
 const POLL_MS = 2000;
 const OPEN: readonly TaskRun['status'][] = ['queued', 'running', 'awaiting-approval'];
@@ -267,15 +271,6 @@ function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; p
 /** Asks the shell to open the Terminal and run `agy`, which does its own browser sign-in. Orbyte never sees the credentials. */
 export const SIGN_IN_EVENT = 'orbyte:agy-sign-in';
 /** The Terminal may not be mounted while the Assistant is shown, so the request is also remembered until it is. */
-const kfmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
-const reset = (s?: number) => {
-  if (!s) return '';
-  const ms = s * 1000 - Date.now();
-  if (ms <= 0) return 'resets now';
-  const h = Math.floor(ms / 3.6e6);
-  return h >= 24 ? `resets in ${Math.floor(h / 24)}d ${h % 24}h` : `resets in ${h}h ${Math.floor((ms % 3.6e6) / 6e4)}m`;
-};
-
 /** Usage a CLI reported on its last run. Shows only what the CLI exposes; plain text. */
 function UsageLine({ usage, cli }: { usage?: UsageEvent; cli: 'claude' | 'agy' }) {
   if (!usage) return <p className="muted small composer-note">{cli === 'claude' ? 'Usage shows here after the first run.' : 'Antigravity does not expose its limits; token use shows here after a run.'}</p>;
@@ -334,6 +329,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [chatQuery, setChatQuery] = useState(''); // chat layout: filters the conversation list
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hasFolder = Boolean(context.project);
@@ -434,6 +430,27 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     const id = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(id);
   }, [refresh]);
+
+  // Chat layout's folder tree: it can ask this pane (the one for its own folder) to show a chat or start a fresh one,
+  // and tells every pane when a chat was deleted so one showing it goes back to the empty state.
+  const myProjectId = useProjectId();
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const d = (e as CustomEvent<OpenChatDetail>).detail;
+      if (d.projectId === myProjectId) setOpen(d.taskId);
+    };
+    const onDeleted = (e: Event) => {
+      const id = (e as CustomEvent<{ taskId: string }>).detail.taskId;
+      setOpen((cur) => (cur === id ? null : cur));
+      void refresh();
+    };
+    window.addEventListener(OPEN_CHAT_EVENT, onOpen);
+    window.addEventListener(CHAT_DELETED_EVENT, onDeleted);
+    return () => {
+      window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
+      window.removeEventListener(CHAT_DELETED_EVENT, onDeleted);
+    };
+  }, [myProjectId, refresh]);
 
   // Live steps pushed by the main process while the CLI works. Plain text only; the last few are kept per task.
   useEffect(
@@ -605,6 +622,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   // Tell the workspace when a patch lands on disk, once per patch, so the Explorer and Editor show it.
   const appliedSeen = useRef(new Set<string>());
   const onApplied = context.onApplied;
+  const onRunning = context.onRunning;
+  const working = !!active;
+  useEffect(() => {
+    onRunning?.(working);
+    return () => onRunning?.(false);
+  }, [working, onRunning]);
   useEffect(() => {
     for (const p of chat?.artifacts ?? []) {
       if (p.state === 'applied' && !appliedSeen.current.has(p.id)) {
@@ -1104,6 +1127,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
       <aside className="asst-side" aria-label="Context">
         <Button variant="primary" width="100%" label="New Chat" icon={<Icon name="plus" />} onClick={() => setOpen(null)} />
+        {/* Chat layout only (hidden by CSS in the IDE layout): search the conversations, start a new one. */}
+        <div className="side-search">
+          <Icon name="search" />
+          <input type="search" value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} placeholder="Search conversations…" aria-label="Search conversations" />
+          <button type="button" className="icon-btn ghost" aria-label="New chat" title="New chat" onClick={() => setOpen(null)}>
+            <Icon name="plus" />
+          </button>
+        </div>
 
         <section className="card side-card" aria-labelledby="ctx-h">
           <h3 id="ctx-h" className="side-h">
@@ -1141,7 +1172,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           </ul>
         </section>
 
-        <section className="card side-card" aria-labelledby="approvals-h">
+        <section className="card side-card" aria-labelledby="approvals-h" data-empty={pending.length === 0 ? '' : undefined}>
           <h3 id="approvals-h" className="side-h">
             Waiting for approval {pending.length > 0 && <span className="count">{pending.length}</span>}
           </h3>
@@ -1165,13 +1196,16 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           <h3 id="history-h" className="side-h">
             <Icon name="history" /> Chats
           </h3>
+          {/* Chat layout: every open folder with only its own chats. The flat list below is for the other layouts. */}
+          <ChatTree openId={open} query={chatQuery} />
+          <div className="hist-flat">
           {tasks === null ? (
             <p className="muted small">Loading…</p>
           ) : tasks.length === 0 ? (
             <p className="muted small">No agent tasks yet.</p>
           ) : (
             <ul className="side-list">
-              {tasks.map((t) => {
+              {tasks.filter((t) => !chatQuery.trim() || titleOf(t).toLowerCase().includes(chatQuery.trim().toLowerCase())).map((t) => {
                 const isOpen = OPEN.includes(t.status);
                 return (
                   <li key={t.id} className="history-row" aria-current={open === t.id ? 'true' : undefined}>
@@ -1199,7 +1233,11 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               })}
             </ul>
           )}
+          </div>
         </section>
+
+        {/* Chat layout only (hidden by CSS elsewhere). */}
+        <UsageMeters usage={usage} />
       </aside>
     </div>
   );
