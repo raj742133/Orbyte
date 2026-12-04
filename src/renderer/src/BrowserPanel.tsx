@@ -8,7 +8,8 @@ import { Icon } from './icons';
 import type { WebState } from '../../shared/schemas/web';
 
 const EMPTY: WebState = { tabs: [], activeTab: null, notice: null };
-const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], .finder, .confirm, .ctx-menu';
+// [data-resizing]: while a layout divider is dragged the native view would swallow the pointer events, so it steps aside.
+const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], .finder, .confirm, .ctx-menu, [data-resizing]';
 const START_LINKS = [
   { label: 'Google', input: 'https://www.google.com/' },
   { label: 'YouTube', input: 'https://www.youtube.com/' },
@@ -28,6 +29,15 @@ export function BrowserPanel() {
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const editing = useRef(false);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('orbyte:browser-rail') === 'collapsed'; } catch { return false; }
+  });
+  const toggleRail = () => {
+    setRailCollapsed((v) => {
+      try { localStorage.setItem('orbyte:browser-rail', v ? 'open' : 'collapsed'); } catch { /* storage can be blocked */ }
+      return !v;
+    });
+  };
   const me = useRef(Symbol('browser-panel'));
   const startOpen = useRef(true);
   const activeRef = useRef(projectActive);
@@ -80,7 +90,7 @@ export function BrowserPanel() {
       shown = on;
       if (on) {
         mo = new MutationObserver(schedule); // menus and dialogs open and close anywhere in the document
-        mo.observe(document.body, { childList: true, subtree: true });
+        mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-resizing'] });
       } else {
         mo?.disconnect();
         mo = null;
@@ -120,21 +130,37 @@ export function BrowserPanel() {
 
   return (
     <section className="browser-panel" aria-label="Browser">
-      <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
-        {st.tabs.map((t) => (
-          <span key={t.id} className="preview-tab" data-active={t.id === st.activeTab}>
-            <button type="button" role="tab" aria-selected={t.id === st.activeTab} className="ghost small" title={t.url} onClick={() => { editing.current = false; void run(api.web.tab({ action: 'select', id: t.id })); }}>
-              {t.loading ? '… ' : ''}{t.url === 'about:blank' ? 'New tab' : t.title}
-            </button>
-            <button type="button" className="icon-btn ghost" aria-label={`Close tab ${t.title}`} title="Close tab" onClick={() => void run(api.web.tab({ action: 'close', id: t.id }))}>
-              <Icon name="x" />
-            </button>
-          </span>
-        ))}
-        <button type="button" className="icon-btn ghost" aria-label="New browser tab" title="New tab" onClick={() => void run(api.web.tab({ action: 'new' }))}>
-          <Icon name="plus" />
-        </button>
-      </div>
+      <nav className="browser-rail" data-collapsed={railCollapsed} aria-label="Browser tabs">
+        <div className="browser-rail-head">
+          <button type="button" className="icon-btn ghost" aria-label={railCollapsed ? 'Expand tab list' : 'Collapse tab list'} title={railCollapsed ? 'Expand tab list' : 'Collapse tab list'} onClick={toggleRail}>
+            <Icon name="sidebar" />
+          </button>
+          <button type="button" className="browser-newtab" aria-label="New browser tab" title="New tab" onClick={() => void run(api.web.tab({ action: 'new' }))}>
+            <Icon name="plus" />
+            {railCollapsed ? null : <span>New tab</span>}
+          </button>
+        </div>
+        <div className="browser-tabs" role="tablist" aria-label="Open tabs" aria-orientation="vertical">
+          {st.tabs.map((t) => {
+            const label = t.url === 'about:blank' ? 'New tab' : t.title || t.url;
+            return (
+              <span key={t.id} className="browser-tab" data-active={t.id === st.activeTab}>
+                <button type="button" role="tab" aria-selected={t.id === st.activeTab} className="browser-tab-main" title={`${label}
+${t.url}`} onClick={() => { editing.current = false; void run(api.web.tab({ action: 'select', id: t.id })); }}>
+                  <span className="browser-fav" aria-hidden="true" data-loading={t.loading}>{t.loading ? '' : (label.trim()[0] ?? '·').toUpperCase()}</span>
+                  {railCollapsed ? null : <span className="browser-tab-title">{label}</span>}
+                </button>
+                {railCollapsed ? null : (
+                  <button type="button" className="icon-btn ghost browser-tab-close" aria-label={`Close tab ${label}`} title="Close tab" onClick={() => void run(api.web.tab({ action: 'close', id: t.id }))}>
+                    <Icon name="x" />
+                  </button>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      </nav>
+      <div className="browser-main">
       <form className="browser-bar" aria-label="Browser address" onSubmit={(e) => { e.preventDefault(); go(addr); }}>
         <button type="button" className="icon-btn ghost" aria-label="Browser back" title="Back" disabled={!tab?.canGoBack} onClick={() => void run(api.web.nav({ action: 'back' }))}>
           <Icon name="chevronLeft" />
@@ -171,6 +197,7 @@ export function BrowserPanel() {
             </div>
           </div>
         ) : null}
+      </div>
       </div>
     </section>
   );

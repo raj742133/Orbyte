@@ -83,13 +83,16 @@ test('opens the fixture, edits and saves a file, and shows its Git diff', async 
   await expect(diff).toContainText('src/hello.ts');
 });
 
-test('Open folder works in a second project tab and turns its dot green', async () => {
+test('+ in the project strip opens the folder picker, names the tab after the folder and turns its dot green', async () => {
+  // The + reuses the empty project (here the first one), then shows the picker (auto-resolved by ORBYTE_E2E_WORKSPACE).
   await page.getByRole('button', { name: 'Open another project' }).click();
-  await expect(page.getByRole('tab', { name: 'Project 2' })).toHaveAttribute('aria-selected', 'true');
-  const second = page.locator('.project-view:not([hidden])');
-  await second.getByRole('button', { name: 'Open folder' }).click();
-  await expect(second.getByText('hello.ts').or(second.getByText('src'))).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'fixture' })).toHaveAttribute('aria-selected', 'true');
+  const view = page.locator('.project-view:not([hidden])');
+  await expect(view.getByText('hello.ts').or(view.getByText('src'))).toBeVisible();
   await expect(page.locator('.project-dot[data-open]')).toHaveCount(1);
+  // The same + now has no empty project to reuse, so it opens a second project and its picker.
+  await page.getByRole('button', { name: 'Open another project' }).click();
+  await expect(page.locator('.project-dot[data-open]')).toHaveCount(2);
 });
 
 test('Assistant provider and model choices survive the periodic project refresh', async () => {
@@ -443,7 +446,7 @@ test('file watcher: files changed outside the app appear in the tree and refresh
 test('Preview renders the open HTML file in a fully sandboxed frame', async () => {
   writeFileSync(join(ws, 'page.html'), '<h1>Hello preview</h1><script>document.title="ran"</script>');
   await page.getByRole('button', { name: 'Open folder' }).click();
-  await page.getByRole('button', { name: /^page\.html/ }).click();
+  await page.locator('.explorer .tree-row[title="page.html"]').click();
   const bar = page.getByRole('menubar', { name: 'Application menu' });
   await bar.getByRole('menuitem', { name: 'View' }).click();
   await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();

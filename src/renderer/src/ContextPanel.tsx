@@ -13,7 +13,7 @@ type Preview = { parts: { name: string; chars: number }[]; dropped: string[]; fl
 const FILES: ContextFileName[] = ['PROJECT.md', 'DECISIONS.md', 'STATE.md'];
 const STATE_LABEL = { approved: 'Approved', 'changed-outside': 'Changed outside Orbyte', missing: 'Missing' } as const;
 
-export function ContextPanel() {
+export function ContextPanel({ folder = null }: { /** The project's open folder name; a change re-reads the memory status. */ folder?: string | null }) {
   const api = useApi();
   const [open, setOpen] = useState(true);
   const [status, setStatus] = useState<ContextStatus | null>(null);
@@ -63,7 +63,7 @@ export function ContextPanel() {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, folder]);
 
   const act = async (fn: () => Promise<{ ok: true } | { ok: false; message: string }>, done?: string) => {
     setBusy(true);
@@ -92,8 +92,8 @@ export function ContextPanel() {
             <>
               <p className="small muted">{status?.message ?? 'Keep what this project is, what was decided and where it stands, in three short files under .orbyte/context/. Nothing is used until you approve it.'}</p>
               <div className="ctx-row">
-                <Button variant="ghost" label="Set up" isDisabled={busy} onClick={() => void act(() => api.context.init({}), 'Review the starter files below')} />
-                <Button variant="ghost" label="Set up from AGENTS.md / CLAUDE.md" isDisabled={busy} tooltip="Reads (never writes) those files for a starting draft." onClick={() => void act(() => api.context.init({ seedFromExisting: true }), 'Review the starter files below')} />
+                <Button variant="primary" label="Set up" isDisabled={busy} onClick={() => void act(() => api.context.init({}), 'Review the starter files below')} />
+                <Button variant="secondary" label="Set up from AGENTS.md / CLAUDE.md" isDisabled={busy} tooltip="Reads (never writes) those files for a starting draft." onClick={() => void act(() => api.context.init({ seedFromExisting: true }), 'Review the starter files below')} />
               </div>
             </>
           ) : mode === 'invalid' ? (

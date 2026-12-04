@@ -24,6 +24,8 @@ export interface WorkspaceSession {
   /** Opens the folder chosen by `pick` (null = cancelled, keeps the current workspace). */
   open(pick: () => Promise<string | null>): Promise<WorkspaceInfo>;
   current(): WorkspaceInfo;
+  /** Closes the open folder (no folder afterwards). Used when the first project is removed from the Chat sidebar. */
+  close(): void;
   /** Absolute root for main-process use (terminal cwd). */
   root(): string | null;
   /** The open workspace for main-process services (patch engine). Never exposed over IPC. */
@@ -147,6 +149,12 @@ export function createWorkspaceSession(
       return info();
     },
     current: info,
+    close() {
+      watcher?.close();
+      watcher = null;
+      ws = null;
+      git = null;
+    },
     root: () => ws?.root ?? null,
     workspace: () => ws,
     list: (rel) => need().ws.list(rel),

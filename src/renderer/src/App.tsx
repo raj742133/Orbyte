@@ -1,7 +1,8 @@
-import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useIsActive } from './project-api';
 import { SIGN_IN_EVENT } from './AssistantPane';
 import { Icon } from './icons';
+import { type LayoutMode, type SideArea, SIDE_AREAS, TOGGLE_LAYOUT_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
 import { applyAppearance } from './theme';
@@ -28,6 +29,8 @@ const SPLITS = [
   { key: 'sidebar', cssVar: '--sidebar-width', area: 'explorer', axis: 'x', sign: 1, min: 180, max: 520, label: 'Resize Explorer' },
   { key: 'dock', cssVar: '--dock-width', area: 'assistant', axis: 'x', sign: -1, min: 300, max: 720, label: 'Resize Assistant' },
   { key: 'bottom', cssVar: '--bottom-panel-height', area: 'terminal', axis: 'y', sign: -1, min: 120, max: 640, label: 'Resize Terminal' },
+  // Chat layout: the docked side pane. `area` is a placeholder; the pane shown at the moment is measured instead.
+  { key: 'side', cssVar: '--side-width', area: 'draw', axis: 'x', sign: -1, min: 320, max: 1200, label: 'Resize side pane' },
 ] as const;
 type Split = (typeof SPLITS)[number];
 type Sizes = Partial<Record<Split['key'], number>>;
@@ -68,10 +71,65 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   const [notesSeen, setNotesSeen] = useState(false);
   const [drawSeen, setDrawSeen] = useState(false); // same for the drawing board (a large bundle)
   const [browserSeen, setBrowserSeen] = useState(false); // and the browser (no web view is created until it is opened)
-  const goTo = (area: Area) => {
+  const prefs = useSyncExternalStore(subscribeModePrefs, getModePrefs);
+  const [sideFull, setSideFull] = useState(false); // chat layout: the side pane takes the whole width
+  const [sideOpen, setSideOpen] = useState(true); // chat layout: the side pane is shown (the top-right tabs open and close it)
+  const { layout, side } = prefs;
+  const markSeen = (area: Area) => {
     if (area === 'notes') setNotesSeen(true);
     if (area === 'draw') setDrawSeen(true);
     if (area === 'browser') setBrowserSeen(true);
+  };
+  // The layout is shared by every project (see layout-mode.ts); a flip made elsewhere is followed by the effect below.
+  const seenLayout = useRef(layout);
+  const applyLayout = (next: LayoutMode) => {
+    setSideFull(false);
+    setSideOpen(true);
+    if (next === 'chat') markSeen(side);
+    setActive(next === 'chat' ? 'assistant' : view === 'workspace' ? 'editor' : view);
+  };
+  const setLayout = (next: LayoutMode) => {
+    if (next === layout) return;
+    seenLayout.current = next;
+    setModePrefs({ layout: next, side });
+    applyLayout(next);
+  };
+  useEffect(() => {
+    if (seenLayout.current === layout) return;
+    seenLayout.current = layout;
+    applyLayout(layout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a layout change made by another project should re-run this
+  }, [layout]);
+  const setSide = (area: SideArea) => {
+    markSeen(area);
+    setModePrefs({ layout, side: area });
+    setSideOpen(true);
+    setActive(area);
+  };
+  // A top-right tab: the pane that is showing closes, any other one opens.
+  const toggleSide = (area: SideArea) => {
+    if (side === area && sideOpen) {
+      setSideOpen(false);
+      setSideFull(false);
+      setActive('assistant');
+    } else setSide(area);
+  };
+  const goTo = (area: Area) => {
+    if (layout === 'chat' && (area === 'assistant' || isSideArea(area))) {
+      // Both panes are already on screen: choose what the side pane shows and focus.
+      if (isSideArea(area)) setSide(area);
+      else setSideFull(false);
+      setActive(area);
+      requestAnimationFrame(() => document.getElementById(`region-${area}`)?.focus());
+      return;
+    }
+    if (layout === 'chat') {
+      // Explorer, Editor and Terminal only exist in the IDE layout.
+      seenLayout.current = 'ide';
+      setModePrefs({ layout: 'ide', side });
+      setSideFull(false);
+    }
+    markSeen(area);
     setView(viewOf(area));
     setActive(area);
     // Focus after the view switch has rendered the region visible.
@@ -94,7 +152,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       return next;
     });
   const measure = (s: Split) => {
-    const r = document.getElementById(`region-${s.area}`)?.getBoundingClientRect();
+    const r = document.getElementById(`region-${s.key === 'side' ? side : s.area}`)?.getBoundingClientRect();
     return r ? (s.axis === 'x' ? r.width : r.height) : s.min;
   };
   const onSplitDown = (s: Split) => (e: PointerEvent<HTMLDivElement>) => {
@@ -134,6 +192,27 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   useEffect(() => {
     performance.mark('orbyte:shell-rendered');
   }, []);
+  // A layout restored as "chat" mounts its side pane straight away.
+  useEffect(() => {
+    if (layout === 'chat') markSeen(side);
+  }, [layout, side]);
+  // View menu entry and Ctrl+Alt+L flip between the two layouts (only the project on screen listens).
+  useEffect(() => {
+    if (!isActive) return;
+    const flip = () => setLayout(layout === 'chat' ? 'ide' : 'chat');
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        flip();
+      }
+    };
+    window.addEventListener(TOGGLE_LAYOUT_EVENT, flip);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener(TOGGLE_LAYOUT_EVENT, flip);
+      window.removeEventListener('keydown', key);
+    };
+  });
 
   // The rail highlights the panel that holds focus.
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
@@ -143,7 +222,17 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
 
   return (
     <>
-    <div className="workbench" data-view={view} data-resizing={dragging ? '' : undefined} style={sizeStyle as CSSProperties} onFocus={onFocus}>
+    <div
+      className="workbench"
+      data-view={layout === 'chat' ? 'chat' : view}
+      data-layout={layout}
+      data-side={layout === 'chat' ? side : undefined}
+      data-sidefull={layout === 'chat' && sideOpen && sideFull ? '' : undefined}
+      data-sideclosed={layout === 'chat' && !sideOpen ? '' : undefined}
+      data-resizing={dragging ? '' : undefined}
+      style={sizeStyle as CSSProperties}
+      onFocus={onFocus}
+    >
       <header className="topbar">
         <div className="brand-row">
           <h1 className="brand">
@@ -153,7 +242,53 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
           {menu?.(goTo)}
         </div>
         <div className="topbar-title">{title}</div>
+        <div className="topbar-right">
+          {layout === 'chat' && (
+            <div role="tablist" aria-label="Side pane" className="side-tablist">
+              {SIDE_AREAS.map((a) => {
+                const p = PANELS.find((x) => x.area === a)!;
+                return (
+                  <button
+                    key={a}
+                    type="button"
+                    role="tab"
+                    className="side-tab"
+                    aria-selected={sideOpen && side === a}
+                    title={sideOpen && side === a ? `Close ${p.name}` : `Open ${p.name}`}
+                    onClick={() => toggleSide(a)}
+                  >
+                    <Icon name={p.icon} />
+                    {p.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="layout-toggle" role="group" aria-label="Layout" title="Switch layout (Ctrl+Alt+L)">
+            {(['ide', 'chat'] as const).map((m) => (
+              <button key={m} type="button" className="layout-btn" aria-pressed={layout === m} onClick={() => setLayout(m)}>
+                {m === 'ide' ? 'IDE' : 'Chat'}
+              </button>
+            ))}
+          </div>
+          {layout === 'chat' && (
+            <button
+              ref={triggerRef}
+              type="button"
+              className="icon-btn ghost"
+              aria-label="Settings"
+              title="Settings"
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              aria-controls={SETTINGS_PANEL_ID}
+              onClick={() => setSettingsOpen((o) => !o)}
+            >
+              <Icon name="settings" />
+            </button>
+          )}
+        </div>
       </header>
+      {layout !== 'chat' && (
       <nav className="rail" aria-label="Panels" style={{ '--rail-index': Math.max(0, PANELS.findIndex((p) => p.area === active)) } as CSSProperties}>
         <span className="rail-indicator" aria-hidden="true" />
         {PANELS.map((p) => (
@@ -184,6 +319,23 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
           <Icon name="settings" />
         </button>
       </nav>
+      )}
+      {layout === 'chat' && sideOpen && (
+        <div className="side-tabs">
+          <span className="side-title">
+            <Icon name={PANELS.find((x) => x.area === side)!.icon} />
+            {PANELS.find((x) => x.area === side)!.name}
+          </span>
+          <span className="side-actions">
+            <button type="button" className="side-full" aria-pressed={sideFull} onClick={() => setSideFull((f) => !f)}>
+              {sideFull ? 'Split view' : 'Full width'}
+            </button>
+            <button type="button" className="icon-btn ghost" aria-label="Close side pane" title="Close" onClick={() => toggleSide(side)}>
+              <Icon name="x" />
+            </button>
+          </span>
+        </div>
+      )}
       {PANELS.map((p) => {
         const Tag = p.area === 'editor' ? 'main' : 'section';
         return (

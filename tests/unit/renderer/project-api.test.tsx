@@ -24,7 +24,7 @@ describe('scopedApi', () => {
     await s.providers.list();
     expect(calls['workspace.read']).toEqual({ path: 'a', projectId: 'p2' });
     expect(calls['tasks.run']).toMatchObject({ projectId: 'p2' });
-    expect(calls['tasks.list']).toBeUndefined();
+    expect(calls['tasks.list']).toEqual({ projectId: 'p2' });
     expect(calls['providers.list']).toBeUndefined();
   });
   it('works on a frozen bridge like the one the preload exposes', async () => {

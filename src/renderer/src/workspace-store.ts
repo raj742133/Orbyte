@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import type { OrbyteApi } from '../../shared/ipc/api';
 import type { GithubPublishCheck } from '../../shared/schemas/github';
+import { allLines, changedLines, hasChanges, unifiedChanges, type LineChanges } from './line-diff';
 import type { DirEntry, FileContent, GitBranch, GitDiff, GitInfo, GitStatus, WorkspaceInfo } from '../../shared/schemas/workspace';
 
 export interface OpenFile extends FileContent {
@@ -37,6 +38,8 @@ interface WorkspaceState {
   busy: boolean;
   error: string | null;
   openFolder(): Promise<void>;
+  /** The main process closed this project's folder (the first project was removed): forget everything about it. */
+  folderClosed(): void;
   toggle(path: string): Promise<void>;
   openFile(path: string): Promise<void>;
   /** Creates a new empty file (path relative to the workspace), refreshes its folder and opens it. */
@@ -60,6 +63,13 @@ interface WorkspaceState {
   syncFromDisk(): Promise<void>;
   /** After the assistant writes a file: re-list its folders, refresh git, and open it unless another file is open. */
   revealChange(path: string): Promise<void>;
+  /** True while the assistant is working on this project: file changes on disk are then followed in the editor. */
+  agentRun: boolean;
+  setAgentRun(running: boolean): void;
+  /** The last change an agent (or anything outside the editor) made to an open file, for the live highlight. */
+  live: { path: string; changes: LineChanges; n: number } | null;
+  /** Opens the file the assistant just changed, brings it forward and marks the lines that changed. */
+  followChange(path: string): Promise<void>;
   showDiff(path: string, staged?: boolean): Promise<void>;
   stage(paths: string[]): Promise<void>;
   unstage(paths: string[]): Promise<void>;
@@ -120,6 +130,8 @@ export function createWorkspaceStore(api: OrbyteApi) {
       file: null,
       cursor: null,
       reveal: null,
+      agentRun: false,
+      live: null,
       git: null,
       gitInfo: null,
       branches: [],
@@ -135,6 +147,10 @@ export function createWorkspaceStore(api: OrbyteApi) {
         if (!r.data) return; // picker cancelled
         set({ info: r.data, dirs: {}, expanded: {}, ...withTabs([], null), diff: null, error: null });
         await Promise.all([list(''), get().refreshGit()]);
+      },
+
+      folderClosed() {
+        set({ info: null, dirs: {}, expanded: {}, ...withTabs([], null), git: null, gitInfo: null, branches: [], diff: null, error: null });
       },
 
       async toggle(path) {
@@ -311,6 +327,7 @@ export function createWorkspaceStore(api: OrbyteApi) {
 
       async syncFromDisk() {
         if (!get().info) return;
+        const before = new Set((get().git?.files ?? []).map((f) => f.path));
         const paths = Object.keys(get().dirs);
         const results = await Promise.all(paths.map(async (p) => [p, await api.workspace.list({ path: p })] as const));
         set((s) => {
@@ -328,8 +345,41 @@ export function createWorkspaceStore(api: OrbyteApi) {
           const cur = get().tabs.find((x) => x.path === t.path);
           if (!r.ok || !cur || isDirty(cur) || r.data.hash === cur.hash) continue;
           const next: OpenFile = { ...r.data, draft: r.data.content };
-          set((s) => ({ ...withTabs(s.tabs.map((x) => (x.path === t.path ? next : x)), s.file?.path ?? null) }));
+          const changes = changedLines(cur.content, r.data.content);
+          const follow = get().agentRun && hasChanges(changes);
+          set((s) => ({
+            ...withTabs(s.tabs.map((x) => (x.path === t.path ? next : x)), follow ? t.path : (s.file?.path ?? null)),
+            ...(hasChanges(changes) ? { live: { path: t.path, changes, n: Date.now() } } : {}),
+          }));
         }
+        // While the assistant works, a file that newly shows up as changed is opened so the edit can be watched.
+        if (get().agentRun) {
+          const fresh = (get().git?.files ?? []).filter((f) => !before.has(f.path) && f.worktree !== 'D' && f.index !== 'D' && !get().tabs.some((t) => t.path === f.path));
+          for (const f of fresh.slice(0, 2)) await get().followChange(f.path);
+        }
+      },
+
+      setAgentRun(running) {
+        if (get().agentRun !== running) set({ agentRun: running });
+      },
+
+      async followChange(path) {
+        if (!get().info) return;
+        const prev = get().tabs.find((t) => t.path === path);
+        const prevText = prev && !isDirty(prev) ? prev.content : null;
+        const r = await api.workspace.read({ path });
+        if (!r.ok) return;
+        let changes: LineChanges;
+        if (prevText !== null) changes = changedLines(prevText, r.data.content);
+        else {
+          const d = await api.git.diff({ path });
+          changes = d.ok && d.data.diff ? unifiedChanges(d.data.diff) : allLines(r.data.content);
+        }
+        await get().revealChange(path); // refresh the Explorer and Git
+        await get().openFile(path);
+        get().activate(path);
+        const keep = get().live;
+        if (hasChanges(changes) || !keep || keep.path !== path) set({ live: { path, changes, n: Date.now() } });
       },
 
       async refreshGit() {

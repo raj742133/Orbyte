@@ -14,6 +14,7 @@ import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
 import { createSecretsService } from './secrets';
 import { createGithubAuth } from './github/auth';
+import { createNotion } from './notion/notion';
 import { listRepos } from './github/pulls';
 import { cloneRepo } from './git';
 import { createProviderRegistry } from './providers/registry';
@@ -22,7 +23,7 @@ import { diagramContext } from './agent/diagram-hint';
 import { createRecorder } from './agent/recorder';
 import { createCheckpointStore } from './patch/checkpoints';
 import { createApprovalBroker } from './agent/runtime';
-import { agentHandlers } from './agent/handlers';
+import { agentHandlers, taskListHandlers } from './agent/handlers';
 import { previewHandlers } from './preview';
 import { proofHandlers } from './proof';
 import { createProofHistory } from './proof-history';
@@ -142,6 +143,8 @@ function start(store: OpenResult): void {
     fetch: (url, init) => fetch(url, init),
     openUrl: (url) => shell.openExternal(url),
   });
+  // Optional Notion to-do sync: the only host it can reach is api.notion.com, and redirects are refused.
+  const notion = createNotion({ secrets, redactor, fetch: (url, init) => fetch(url, init) });
   const providers = createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id));
   // Flight Recorder: work left open by a previous run is recorded as interrupted, never resumed.
   // In safe mode the (read-only) DB still serves history reads; recovery waits for a normal start.
@@ -466,8 +469,15 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       return { id: c.id, name: null, agents: 0, terminals: 0, previewActive: false };
     },
     'projects:close': async ({ id }) => {
-      if (id === DEFAULT_PROJECT_ID) throw new AppError('VALIDATION', 'The first project cannot be closed');
       await missionServices.get(id)?.shutdown();
+      if (id === DEFAULT_PROJECT_ID) {
+        // The first project stays registered (the app always has one); removing it stops its processes and closes its folder.
+        const c = projects.get(id);
+        await c.shutdown();
+        c.workspace.close();
+        mainWindow?.webContents.send('projects:changed', { at: Date.now() });
+        return { closed: true };
+      }
       missionServices.delete(id);
       const closed = await projects.remove(id);
       if (closed) proofHistory.clear(id);
@@ -514,9 +524,18 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       await cloneRepo(url.trim().replace(/\/$/, ''), dest, token);
       return { ok: true as const, cancelled: false, path: dest };
     },
+    'notion:connect': ({ token }) => notion.connect(token),
+    'notion:disconnect': () => notion.disconnect(),
+    ...scopedHandlers(projects, ['notion:status', 'notion:link', 'notion:unlink', 'notion:sync'], (c) => ({
+      'notion:status': () => notion.status(c.workspace.workspace()),
+      'notion:link': ({ database }) => notion.link(c.workspace.workspace(), database),
+      'notion:unlink': () => notion.unlink(c.workspace.workspace()),
+      'notion:sync': ({ todos }) => notion.sync(c.workspace.workspace(), todos),
+    })),
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
     ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),
+    ...scopedHandlers(projects, ['tasks:list'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
     ...scopedHandlers(projects, CONTEXT_KEYS, (c) => contextHandlers(contextService, () => c.workspace.workspace(), {
       info: (id) => {
         const p = providers.get(id);

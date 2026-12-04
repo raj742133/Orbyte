@@ -12,7 +12,7 @@ import { createSecretsService, type Encryptor } from '../../src/main/secrets';
 import { providerHandlers } from '../../src/main/providers/handlers';
 import { createProviderRegistry } from '../../src/main/providers/registry';
 import { createSettingsService } from '../../src/main/settings';
-import { agentHandlers } from '../../src/main/agent/handlers';
+import { agentHandlers, taskListHandlers } from '../../src/main/agent/handlers';
 import { createRecorder } from '../../src/main/agent/recorder';
 import { createApprovalBroker } from '../../src/main/agent/runtime';
 import { createWorkspaceSession, workspaceHandlers } from '../../src/main/workspace-session';
@@ -72,8 +72,15 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'github:repos': () => ({ items: [] }),
     'github:openUrl': () => ({ ok: true as const }),
     'github:clone': () => ({ ok: true as const, cancelled: true, path: null }),
+    'notion:status': () => ({ connected: false }),
+    'notion:connect': () => ({ connected: false }),
+    'notion:disconnect': () => ({ connected: false }),
+    'notion:link': () => ({ connected: false }),
+    'notion:unlink': () => ({ connected: false }),
+    'notion:sync': () => ({ todos: [], created: 0, updated: 0, pulled: 0, skipped: 0 }),
     ...providerHandlers(createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id))),
     ...agentHandlers(createRecorder(store.db, { redactor }), createApprovalBroker()),
+    ...taskListHandlers(createRecorder(store.db, { redactor }), () => null),
     'tasks:run': () => {
       throw new Error('unused');
     },

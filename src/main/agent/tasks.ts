@@ -1,6 +1,6 @@
 // Task runner: starts an agent run with a stored provider and keeps one AbortController per task for cancel.
 // Main process only. The renderer sends a provider id and a prompt; the command, auth mode and key never cross IPC.
-import { createHash } from 'node:crypto';
+import { workspaceKey } from './workspace-key';
 import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -78,7 +78,6 @@ export interface TaskRunner {
 }
 
 /** The recorder keys tasks by workspace without storing the local path. */
-const workspaceKey = (root: string) => createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0, 16);
 
 const MAX_SEED_CHARS = 12_000;
 
