@@ -29,7 +29,7 @@ import '@astryxdesign/core/astryx.css';
 import '@astryxdesign/theme-neutral/theme.css';
 import '../styles/tokens.css';
 import '../styles/app.css';
-import '../styles/design-v2.css';
+import '../styles/design.css';
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));

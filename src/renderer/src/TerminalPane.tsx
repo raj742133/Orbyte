@@ -19,6 +19,22 @@ function xtermTheme() {
     cursor: v('--accent-solid'),
     cursorAccent: v('--surface-0'),
     selectionBackground: v('--border-strong'),
+    black: v('--term-black'),
+    red: v('--term-red'),
+    green: v('--term-green'),
+    yellow: v('--term-yellow'),
+    blue: v('--term-blue'),
+    magenta: v('--term-magenta'),
+    cyan: v('--term-cyan'),
+    white: v('--term-white'),
+    brightBlack: v('--text-faint'),
+    brightRed: v('--term-red'),
+    brightGreen: v('--term-green'),
+    brightYellow: v('--term-yellow'),
+    brightBlue: v('--term-blue'),
+    brightMagenta: v('--term-magenta'),
+    brightCyan: v('--term-cyan'),
+    brightWhite: v('--text-primary'),
   };
 }
 
