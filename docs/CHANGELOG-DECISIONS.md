@@ -320,3 +320,26 @@ Optional, per-project sync between the project to-do list (`TODO.md`) and one No
 - **Restyle scope.** The existing token set already gave both layouts a consistent look, so this round polished instead of rebuilding: the To-do list (Notion-like rows, completed group, progress bar), the Notes/To-do segmented tabs, and the Browser rail. Layout positions were kept so the user's saved mode and side-area choice keep working.
 - **Tests.** `todos.test.ts`, `line-diff.test.ts`, `renderer/todo-panel.test.tsx`; `layout-mode.spec.ts` now selects the side tab by `.side-tab` because the Notes area has its own "Notes" tab.
 - **Not verified.** Real Notion sync (see the entry above); voice commands against a real microphone; the live-diff highlight against a real agent run.
+
+## 2026-12-04 - Session side panel (Claude-app parity), renderer only
+
+- **What.** `SessionPanel` replaces the standalone "Project memory" block at the top of the Skills side area. Sections follow the Claude app: Environment (this computer, folder, branch with "Copy branch name", Instructions, Memory), Context meter, Connectors, Outputs, Changes, Background tasks. Everything reads existing IPC (`git.status`, `tasks.list`, `providers.list`, `workspace.read/write`, the `tasks:usage`/`tasks:progress`/`workspace:changed` events); no new channel, dependency or main-process code.
+- **Instructions.** Edits `CLAUDE.md` ("Everyone on this project") or `CLAUDE.local.md` ("Only me") through the normal workspace write with `expectedHash`, so a file changed on disk is reported as a conflict, not overwritten. Nothing is added to `.gitignore` automatically; the dialog says to do it.
+- **Memory.** The existing `ContextPanel` is shown in a dialog unchanged.
+- **Honest limits.** "Connectors" lists the configured model providers, not MCP connectors (Orbyte has no connector channel). "Outputs" is the list of new (untracked/added) files in git status, not a record of what the agent produced. The context meter shows only after a CLI reports usage. "Open in terminal" from the branch menu is not included yet.
+- **Remote Control** was tried and then removed at the user's request (2026-12-05); nothing of it remains in the app.
+- **Tests.** `tests/unit/renderer/session-panel.test.tsx` (fake bridge). Not verified: appearance in the running app against a real project.
+
+
+## Remote Control abandoned and removed (2026-12-05)
+- The user dropped the phone remote-control idea (a free relay host could not be settled). Removed the relay, the main-process remote module, its IPC channels, the device-table migration (never applied to the real database), the panel and all tests. The Session panel stays. A backup of the removed files is outside the repo in the session scratchpad only.
+
+## 2026-12-05 - Design system v2 (renderer, CSS-led)
+
+- **Why.** The user asked for every screen, font, icon and setting to be redesigned toward the reference images in both themes. The previous tokens were flat and uneven between panels, so the look was rebuilt as a system instead of per-screen patches.
+- **Three-layer tokens** in `tokens.css`: primitives (ink and slate scales, accent hues, radii, spacing, type, durations) → semantic tokens per `[data-theme]` (surfaces 0–3 and raised, borders, text, status, diff, scrim) → component styles. `[data-accent]` blocks still define only `--accent-solid` and `--accent-on`, so accent isolation holds.
+- **Override layer** `src/renderer/styles/design-v2.css`, imported after `app.css`. It sets visual properties only (colour, border, radius, shadow, type, spacing, one icon stroke weight of 1.75). No DOM class name, aria label or layout position changed, so existing selectors and saved layout preferences keep working. Reduced-motion is honoured.
+- **Astryx wrapper fix.** The Astryx `<Theme>` renders `div[data-astryx-theme]` that forced black text and `color-scheme: light dark`, which made dark-theme text unreadable. The first rules in `design-v2.css` re-anchor colour and `color-scheme` on `data-theme`. Unlayered consumer CSS wins over Astryx's layered CSS, so no Astryx code is touched.
+- **Contrast.** `tests/unit/theme-tokens.test.ts` flagged accent buttons (white on the original blue/red/green/purple/pink/teal), the strong border and light muted text. Those colours were darkened until the test passed: accents about 2–4% darker, light `--slate-500` and both `--border-strong` values adjusted. Amber and mono were already passing.
+- **Impact.** Accent colours are slightly deeper than before; Monaco, xterm and Excalidraw pick up the new surfaces through the existing `data-theme` observer. No dependency added.
+- **Verification.** Typecheck clean; `theme-tokens` 76 pass; Playwright session-panel, layout-mode, context-panel, shell, claude-ui and workspace specs 39 pass; screenshots of IDE, Chat, Settings, Notes, Browser, Skills, Draw and Preview in both themes were looked at. In a full vitest run one git integration test (`undoes a root commit`) timed out under load and passed alone. Not verified: Excalidraw's internal chrome in dark, every settings sub-screen, other accents' appearance beyond contrast.

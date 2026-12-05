@@ -13,7 +13,13 @@ import { Icon } from './icons';
 function xtermTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (n: string) => css.getPropertyValue(n).trim() || undefined;
-  return { background: v('--surface-0'), foreground: v('--text-primary'), cursor: v('--text-primary'), selectionBackground: v('--border-strong') };
+  return {
+    background: v('--surface-0'),
+    foreground: v('--text-primary'),
+    cursor: v('--accent-solid'),
+    cursorAccent: v('--surface-0'),
+    selectionBackground: v('--border-strong'),
+  };
 }
 
 type Status =

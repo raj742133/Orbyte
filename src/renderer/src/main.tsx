@@ -12,7 +12,7 @@ import { ConfirmHost, confirmDialog } from './ConfirmDialog';
 import { ToastHost, toast } from './Toast';
 import { PreviewPane } from './PreviewPane';
 import { SkillsPanel } from './SkillsPanel';
-import { ContextPanel } from './ContextPanel';
+import { SessionPanel } from './SessionPanel';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
 import type { OrbyteBridge } from '../../shared/ipc/api';
@@ -29,6 +29,7 @@ import '@astryxdesign/core/astryx.css';
 import '@astryxdesign/theme-neutral/theme.css';
 import '../styles/tokens.css';
 import '../styles/app.css';
+import '../styles/design-v2.css';
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));
@@ -60,11 +61,6 @@ function ProjectAssistant({ api, useWs }: { api: OrbyteBridge; useWs: ReturnType
   const setAgentRun = useWs((s) => s.setAgentRun);
   const context = useMemo(() => ({ file, project, onApplied: (p: string) => void followChange(p), onRunning: setAgentRun }), [file, project, followChange, setAgentRun]);
   return <AssistantPane api={api} context={context} />;
-}
-
-function ProjectContext({ useWs }: { useWs: ReturnType<typeof createWorkspaceStore> }) {
-  const folder = useWs((s) => s.info?.name ?? null);
-  return <ContextPanel folder={folder} />;
 }
 
 // One workspace store per project, created on first use so the app root can also open a project's folder
@@ -112,7 +108,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
               preview: <PreviewPane useWs={useWs} />,
               skills: (
                 <>
-                  <ProjectContext useWs={useWs} />
+                  <SessionPanel useWs={useWs} />
                   <SkillsPanel />
                 </>
               ),

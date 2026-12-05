@@ -29,7 +29,8 @@ test.afterEach(async () => {
 test('Project memory: set up, review, hook preview/install/uninstall, all rendered', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   await page.getByRole('button', { name: 'Go to Skills' }).click();
-  const panel = page.getByRole('region', { name: 'Project memory' });
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Memory' }).getByRole('region', { name: 'Project memory' });
   await panel.getByRole('button', { name: 'Set up', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Check INBOX' })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: join(home, 'panel.png') });
