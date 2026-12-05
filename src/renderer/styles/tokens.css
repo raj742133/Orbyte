@@ -1,86 +1,88 @@
-/* Orbyte design tokens (design-system skill: primitive → semantic → component).
-   Components reference only semantic/component tokens, never primitives or raw values. */
+/* Orbyte design tokens (primitive → semantic → component).
+   Components reference only semantic/component tokens, never primitives or raw values.
+   Design language v2: ink-navy chrome, hairline panels, one electric-blue accent, dense but calm.
+   Dark is the home theme; the light theme is a cool slate counterpart with the same hierarchy. */
 
 /* ── Layer 1: primitives ───────────────────────────────────────────── */
 :root {
-  --gray-0: #ffffff;
-  --gray-50: #f6f7f9;
-  --gray-100: #eceef1;
-  --gray-200: #dadde2;
-  --gray-300: #c3c7ce;
-  --gray-500: #5f646c;
-  --gray-600: #4f545c;
-  --gray-850: #33363c;
-  --gray-900: #25282d;
-  --gray-925: #1d1f23;
-  --gray-950: #16171a;
-  --gray-text-dark: #e8eaed;
-  --gray-text-dark-2: #a9adb5;
-  --gray-text-dark-3: #9097a0;
-  --gray-text-light: #1b1d21;
+  /* Ink / navy scale (dark theme surfaces). */
+  --ink-1000: #05070b;
+  --ink-950: #080b11;
+  --ink-925: #0b0f17;
+  --ink-900: #0f1520;
+  --ink-850: #141b29;
+  --ink-800: #1a2233;
+  --ink-700: #243049;
+  --ink-600: #36445f;
+  --ink-500: #5b6a85;
+  --ink-400: #7d8aa3;
+  --ink-300: #a3aec4;
+  --ink-200: #c6cedd;
+  --ink-100: #e4e9f2;
+  --ink-50: #f3f6fb;
 
-  /* Navy chrome for the dark theme (Main Workspace mockup). */
-  --navy-1000: #06090e;
-  --navy-950: #0a0e15;
-  --navy-925: #0d121a;
-  --navy-900: #131a25;
-  --navy-850: #1b2331;
-  --navy-800: #252f40;
-  --navy-500: #6b7588;
-  --navy-text: #e8ecf2;
-  --navy-text-2: #b6bfce;
-  --navy-text-3: #8a94a7;
-  --slate-25: #f8fafc;
-  --slate-50: #f1f4f8;
-  --slate-150: #e3e8ef;
+  /* Slate scale (light theme surfaces). */
+  --slate-0: #ffffff;
+  --slate-25: #fafbfd;
+  --slate-50: #f3f5f9;
+  --slate-100: #eaeef4;
+  --slate-150: #dfe5ee;
+  --slate-200: #cfd7e4;
+  --slate-400: #8a96ab;
+  --slate-500: #5c6a80;
+  --slate-600: #4a5569;
+  --slate-900: #0e1420;
 
-  --red-300: #ff8a80;
+  /* Status hues. */
+  --red-300: #ff8f86;
   --red-700: #b3261e;
-  --green-300: #7ee2a8;
-  --green-700: #1e7a3f;
-  --amber-300: #f5c46b;
+  --green-300: #6fe0a0;
+  --green-700: #17743c;
+  --amber-300: #f2c260;
   --amber-800: #8a5a00;
-  --gray-400: #868c95;
-  --blue-300: #8ab4ff;
+  --blue-300: #7fb0ff;
   --blue-700: #0b57d0;
 
-  --accent-blue: #2f6bf2;
-  --accent-red: #c93a3a;
-  --accent-green: #1f7a45;
-  --accent-purple: #8157d6;
-  --accent-amber: #bf8210;
-  --accent-pink: #c2367a;
-  --accent-teal: #0f766e;
-  --accent-mono: #6b7079;
+  /* Accents. */
+  --accent-blue: #336fea;
+  --accent-red: #ce3f46;
+  --accent-green: #1d844b;
+  --accent-purple: #825cd7;
+  --accent-amber: #d19a1c;
+  --accent-pink: #ca3d83;
+  --accent-teal: #138278;
+  --accent-mono: #6b7385;
   --preview-canvas: #ffffff; /* web pages assume a white canvas */
   --on-light: #ffffff;
-  --on-dark: #1a1a1a;
+  --on-dark: #14110a;
 
-  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: ui-monospace, 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace;
+  /* Type. UI is a humanist grotesque where installed, Segoe UI Variable on Windows, then the system font. */
+  --font-ui: 'Inter var', Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', ui-monospace, Consolas, 'SF Mono', Menlo, monospace;
 
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-8: 32px;
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
+  --radius-pill: 999px;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
   --text-lg: 15px;
-
-  --space-5: 20px;
-  --space-8: 32px;
-  --radius-xs: 4px;
-  --radius-pill: 999px;
   --text-xl: 18px;
   --text-2xl: 22px;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
   --hairline: 1px;
+  --tracking-tight: -0.011em;
+  --tracking-caps: 0.07em;
 
   --duration-fast: 120ms;
   --duration-base: 180ms;
@@ -92,46 +94,54 @@
 /* ── Layer 2: semantic (per theme) ─────────────────────────────────── */
 [data-theme='dark'] {
   color-scheme: dark;
-  --surface-0: #121212; /* Material dark baseline */
-  --surface-1: #1e1e1e;
-  --surface-2: #161616;
-  --surface-raised: #272727;
-  --border-subtle: #333333;
-  --border-strong: #8a8a8a;
-  --elev-1: 0 1px 2px rgb(0 0 0 / 0.5), 0 1px 3px 1px rgb(0 0 0 / 0.3);
-  --elev-2: 0 1px 2px rgb(0 0 0 / 0.5), 0 2px 6px 2px rgb(0 0 0 / 0.3);
+  --chrome-raw: var(--ink-1000); /* behind the panels */
+  --surface-0: var(--ink-950); /* editor, terminal, conversation: the deepest working surface */
+  --surface-1: var(--ink-925); /* panels, cards */
+  --surface-2: var(--ink-900); /* sidebars, headers */
+  --surface-3: var(--ink-850); /* inputs, hovered rows */
+  --surface-raised: var(--ink-850);
+  --border-subtle: #1b2434;
+  --border-strong: #56668a;
+  --elev-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 1px 2px rgb(0 0 0 / 0.5);
+  --elev-2: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 14px rgb(0 0 0 / 0.45);
   --focus-color: var(--blue-300);
-  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.45);
-  --text-primary: #e6e6e6;
-  --text-secondary: #b8b8b8;
-  --text-muted: #9a9a9a;
+  --shadow-overlay: 0 18px 48px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.05);
+  --text-primary: #e7ecf5;
+  --text-secondary: #aab4c8;
+  --text-muted: #7c88a0;
+  --text-faint: #566178;
   --status-danger: var(--red-300);
   --status-ok: var(--green-300);
   --status-warn: var(--amber-300);
-  --diff-add-bg: #1b3a27;
-  --diff-del-bg: #4a1f1f;
+  --diff-add-bg: #0f2c1f;
+  --diff-del-bg: #3b171b;
+  --scrim: rgb(2 4 8 / 0.62);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --surface-0: #ffffff; /* Material light baseline */
-  --surface-1: #ffffff;
-  --surface-2: #f3f3f3;
-  --surface-raised: #ffffff;
-  --border-subtle: #e0e0e0;
-  --elev-1: 0 1px 2px rgb(60 64 67 / 0.3), 0 1px 3px 1px rgb(60 64 67 / 0.15);
-  --elev-2: 0 1px 2px rgb(60 64 67 / 0.3), 0 2px 6px 2px rgb(60 64 67 / 0.15);
-  --border-strong: var(--gray-500);
+  --chrome-raw: var(--slate-100);
+  --surface-0: var(--slate-0);
+  --surface-1: var(--slate-0);
+  --surface-2: var(--slate-50);
+  --surface-3: var(--slate-100);
+  --surface-raised: var(--slate-0);
+  --border-subtle: #e1e6ee;
+  --border-strong: #7a869b;
+  --elev-1: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.02);
+  --elev-2: 0 4px 14px rgb(15 23 42 / 0.1), 0 1px 2px rgb(15 23 42 / 0.08);
   --focus-color: var(--blue-700);
-  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.15);
-  --text-primary: var(--gray-text-light);
-  --text-secondary: var(--gray-600);
-  --text-muted: var(--gray-500);
+  --shadow-overlay: 0 18px 48px rgb(15 23 42 / 0.18), 0 0 0 1px rgb(15 23 42 / 0.06);
+  --text-primary: var(--slate-900);
+  --text-secondary: var(--slate-600);
+  --text-muted: var(--slate-500);
+  --text-faint: var(--slate-400);
   --status-danger: var(--red-700);
   --status-ok: var(--green-700);
   --status-warn: var(--amber-800);
   --diff-add-bg: #dcf5e4;
   --diff-del-bg: #fbe0e0;
+  --scrim: rgb(15 23 42 / 0.35);
 }
 
 /* Accent blocks define only --accent-* tokens. --accent-on is text on --accent-solid. */
@@ -158,9 +168,9 @@
 :root {
   /* Fixed high-contrast focus colour: several accents fall below 3:1 against the surfaces. */
   --focus-ring: 2px solid var(--focus-color);
-  --rail-width: 54px;
-  --titlebar-height: 42px;
-  --tab-height: 38px;
+  --rail-width: 52px;
+  --titlebar-height: 40px;
+  --tab-height: 36px;
   --sidebar-width: 256px;
   --context-width: 300px;
   --dock-width: 380px;
@@ -168,23 +178,25 @@
   --bottom-panel-height: 260px;
   --settings-width: 720px;
   --settings-height: 520px;
-  --control-min-height: 32px;
+  --control-min-height: 30px;
   --swatch-size: 20px;
   --icon-size: 15px;
-  --radius-lg: 12px;
-  --radius-xl: 14px;
-  --radius-panel: 14px;
-  --gap: 8px;
-  --card-bg: var(--surface-raised);
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-panel: 10px;
+  --gap: 6px;
+  --card-bg: var(--surface-1);
   --card-border: 1px solid var(--border-subtle);
-  --hover-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  --selection-bg: color-mix(in srgb, var(--accent-solid) 18%, transparent);
+  --hover-bg: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --active-bg: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --selection-bg: color-mix(in srgb, var(--accent-solid) 20%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent-solid) 14%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent-solid) 55%, transparent);
   --press-scale: 0.97;
   --panel-bg: var(--surface-1);
   --panel-header-fg: var(--text-secondary);
-  --statusbar-bg: var(--surface-2);
-  --chrome-bg: var(--surface-2);
+  --statusbar-bg: var(--surface-0);
+  --chrome-bg: var(--chrome-raw);
   --statusbar-fg: var(--text-secondary);
   --option-selected-bg: var(--accent-solid);
   --option-selected-fg: var(--accent-on);

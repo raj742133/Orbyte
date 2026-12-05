@@ -23,10 +23,43 @@ const langFor = (path: string) => LANG_BY_EXT[path.split('.').pop()?.toLowerCase
 
 // Monaco keeps its syntax colours; the background is the opaque --surface-0 token (resolved, since Monaco needs hex).
 function defineThemes() {
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--surface-0').trim();
-  const colors: Record<string, string> = bg ? { 'editor.background': bg, 'editorGutter.background': bg, 'minimap.background': bg } : {};
-  monaco.editor.defineTheme('orbyte-dark', { base: 'vs-dark', inherit: true, rules: [], colors });
-  monaco.editor.defineTheme('orbyte-light', { base: 'vs', inherit: true, rules: [], colors });
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(name).trim();
+  const bg = v('--surface-0');
+  const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+  const colors: Record<string, string> = bg
+    ? {
+        'editor.background': bg,
+        'editorGutter.background': bg,
+        'minimap.background': bg,
+        'editorWidget.background': v('--surface-2') || bg,
+        'editorLineNumber.foreground': v('--text-faint') || '#566178',
+        'editorLineNumber.activeForeground': v('--text-secondary') || '#aab4c8',
+        'editor.lineHighlightBackground': dark ? '#ffffff08' : '#0f172a08',
+        'editor.lineHighlightBorder': '#00000000',
+        'editorIndentGuide.background1': dark ? '#ffffff0f' : '#0f172a14',
+        'editor.selectionBackground': dark ? '#3b7bff40' : '#3b7bff30',
+        'scrollbarSlider.background': dark ? '#ffffff14' : '#0f172a1a',
+      }
+    : {};
+  // Syntax colours tuned to the navy palette (vs-dark / vs supply the rest).
+  const rules = dark
+    ? [
+        { token: 'comment', foreground: '5b6a85', fontStyle: 'italic' },
+        { token: 'keyword', foreground: 'c4a1ff' },
+        { token: 'string', foreground: '8fe0b0' },
+        { token: 'number', foreground: 'ffc27a' },
+        { token: 'type', foreground: '7fd1ff' },
+      ]
+    : [
+        { token: 'comment', foreground: '7a879c', fontStyle: 'italic' },
+        { token: 'keyword', foreground: '6d3fd1' },
+        { token: 'string', foreground: '17743c' },
+        { token: 'number', foreground: 'b45309' },
+        { token: 'type', foreground: '0b6aa8' },
+      ];
+  monaco.editor.defineTheme('orbyte-dark', { base: 'vs-dark', inherit: true, rules, colors });
+  monaco.editor.defineTheme('orbyte-light', { base: 'vs', inherit: true, rules, colors });
 }
 defineThemes();
 
