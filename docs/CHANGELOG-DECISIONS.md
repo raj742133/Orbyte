@@ -343,3 +343,14 @@ Optional, per-project sync between the project to-do list (`TODO.md`) and one No
 - **Contrast.** `tests/unit/theme-tokens.test.ts` flagged accent buttons (white on the original blue/red/green/purple/pink/teal), the strong border and light muted text. Those colours were darkened until the test passed: accents about 2–4% darker, light `--slate-500` and both `--border-strong` values adjusted. Amber and mono were already passing.
 - **Impact.** Accent colours are slightly deeper than before; Monaco, xterm and Excalidraw pick up the new surfaces through the existing `data-theme` observer. No dependency added.
 - **Verification.** Typecheck clean; `theme-tokens` 76 pass; Playwright session-panel, layout-mode, context-panel, shell, claude-ui and workspace specs 39 pass; screenshots of IDE, Chat, Settings, Notes, Browser, Skills, Draw and Preview in both themes were looked at. In a full vitest run one git integration test (`undoes a root commit`) timed out under load and passed alone. Not verified: Excalidraw's internal chrome in dark, every settings sub-screen, other accents' appearance beyond contrast.
+
+## Design system v3 — Warp-inspired flat shell (2026-12-05)
+**Decision:** Replace the floating-card v2 chrome with a flat, full-bleed, hairline-divided shell modelled on Warp's published design (themes repo, `builder.rs`, docs).
+**Rationale:** The user asked for a complete redesign referencing Warp. Warp derives surfaces from background/foreground/accent, uses 4px radii, 1px borders, a mono-first terminal and a single accent; we mirror that without copying assets.
+**Changes:**
+- `tokens.css`: neutral ink/slate scales (no blue cast), `--gap: 0`, radii 3/4/6/8/10, panel radius 0, Hack-first mono stack, new `--term-*` ANSI tokens per theme (dark pastel, light darkened for contrast). Accent tokens unchanged.
+- `design-v2.css` renamed `design.css` (import in `main.tsx` updated); new "Warp shell" section: no shadows/glows, hairline pane dividers, 7px splitter hit areas over the hairline (needed because the gap is now 0), rail active state = 2px accent edge, tab underline in accent, rectangular mono chips, centred command palette, 24px mono status bar, tabular-nums meters, `.tile-grid` heat tiles (from the dashboard reel's idea).
+- `TerminalPane.tsx`: xterm theme now maps the 8 ANSI colours from `--term-*`.
+**Impact:** Visual only; no IPC, dependency or data changes. Selectors used by e2e tests were not changed.
+**Verification:** typecheck clean; `theme-tokens.test.ts` 76/76; unit 612/612; Playwright 75/75; full vitest has 1–2 load-flaky integration failures (pty kill, mission-runner worktree recovery, git-g1) that pass when run alone.
+**Not verified:** the dashboard reel's visuals could not be viewed (only its caption was retrievable); Excalidraw dark chrome, accent hues other than blue, and Settings sub-screens were not individually reviewed.
