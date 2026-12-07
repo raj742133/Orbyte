@@ -18,6 +18,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'projects:close': () => ({ closed: false }),
     'app:getInfo': () => ({ version: '0.1.0', platform: 'win32', safeMode: false, safeModeReason: null, startupMs: 1 }),
     'app:setTranslucent': () => ({ applied: false }),
+    'app:attention': () => ({ ok: true }),
     'app:checkUpdate': () => ({ current: '0.1.0', latest: null, newer: false, url: null, note: null }),
     'settings:get': () => DEFAULT_SETTINGS,
     'settings:update': (p) => ({ ...DEFAULT_SETTINGS, ...p }),
@@ -103,6 +104,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     }),
     'tasks:list': () => [],
     'tasks:search': () => [],
+    'tasks:external': () => [],
     'tasks:fork': () => { throw new Error('unused'); },
     'tasks:events': () => [],
     'tasks:export': () => {

@@ -5,13 +5,16 @@ import type { Recorder } from './recorder';
 import type { ApprovalBroker } from './runtime';
 import { workspaceKey } from './workspace-key';
 import { AppError } from '../errors';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { listClaudeSessions } from '../claude-sessions';
 
 /**
  * The chats of one folder. The Chat sidebar is a per-folder tree (each folder, then only its chats), so the list is
  * scoped to the project's workspace: a folder never shows another folder's history. No folder open means no chats.
  * Optional-only request: scopedHandlers strips projectId, so this receives undefined (R52).
  */
-export function taskListHandlers(recorder: Recorder, workspace: () => Workspace | null): Pick<Handlers, 'tasks:list' | 'tasks:search' | 'tasks:fork'> {
+export function taskListHandlers(recorder: Recorder, workspace: () => Workspace | null): Pick<Handlers, 'tasks:list' | 'tasks:search' | 'tasks:fork' | 'tasks:external'> {
   const mine = () => {
     const ws = workspace();
     if (!ws) return [];
@@ -20,6 +23,11 @@ export function taskListHandlers(recorder: Recorder, workspace: () => Workspace 
   };
   return {
     'tasks:list': mine,
+    // Claude Code sessions of this folder started anywhere (a terminal, another app), newest first; resumed with claude --resume.
+    'tasks:external': () => {
+      const ws = workspace();
+      return ws ? listClaudeSessions(join(homedir(), '.claude'), ws.root) : [];
+    },
     // Message text of this folder's chats (the user's prompts and the replies), already redacted when recorded.
     'tasks:search': ({ query }) => {
       const q = query.toLowerCase();

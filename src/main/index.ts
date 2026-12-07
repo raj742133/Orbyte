@@ -13,6 +13,7 @@ import { openDatabase, scrubBackups, type OpenResult } from './persistence/db';
 import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
 import { checkForUpdate } from './update-check';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createSecretsService } from './secrets';
 import { createGithubAuth } from './github/auth';
 import { createNotion } from './notion/notion';
@@ -70,6 +71,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 const userDataOverride = app.isPackaged ? undefined : process.env['ORBYTE_USER_DATA_DIR'];
 if (userDataOverride) app.setPath('userData', resolve(userDataOverride));
 
+let attention = { waiting: 0, done: 0, failed: 0 };
 let mainWindow: BrowserWindow | null = null;
 /** The Browser tab's tabs (created in start()); read by the app-wide hardening so its views are not locked to the app origin. */
 let webBrowser: WebBrowser | null = null;
@@ -205,7 +207,7 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
     });
     return r.response === 0;
   };
-  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction });
+  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction, boards: () => ctx.workspace.workspace() });
   const runnerDeps: Omit<TaskRunnerDeps, 'workspace'> = {
       attachmentsDir: join(app.getPath('userData'), 'attachments'),
       limiter: agentSlots,
@@ -325,6 +327,40 @@ The preview will load this local server in an isolated window. Its pages are unt
   const { workspace } = project;
   projects.add(project);
   let nextProject = 1;
+  // Restart restores the open folders (Drift parity): their roots are kept in userData/open-projects.json, written when
+  // the list changes and read once here. A folder that no longer exists is skipped. E2E runs start clean.
+  const openProjectsFile = join(app.getPath('userData'), 'open-projects.json');
+  let savedRoots = '';
+  const saveOpenProjects = () => {
+    const roots = JSON.stringify(projects.list().map((c) => c.workspace.root()).filter((r): r is string => !!r));
+    if (roots === savedRoots) return;
+    savedRoots = roots;
+    void writeFile(openProjectsFile, roots, 'utf8').catch(() => undefined);
+  };
+  const restored = (async () => {
+    if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return;
+    let roots: unknown;
+    try {
+      roots = JSON.parse(await readFile(openProjectsFile, 'utf8'));
+    } catch {
+      return;
+    }
+    if (!Array.isArray(roots)) return;
+    let first = true;
+    for (const root of roots.filter((r): r is string => typeof r === 'string').slice(0, MAX_PROJECTS)) {
+      const c = first ? project : makeProject(`p${nextProject++}`);
+      try {
+        await c.workspace.open(async () => root);
+        if (!c.workspace.root()) throw new Error('not opened');
+        if (!first) projects.add(c);
+        first = false;
+      } catch {
+        if (!first) await c.shutdown().catch(() => undefined);
+      }
+    }
+    savedRoots = JSON.stringify(projects.list().map((c) => c.workspace.root()).filter(Boolean));
+    mainWindow?.webContents.send('projects:changed', { at: Date.now() });
+  })();
   const SKILL_VERB = { install: 'Install', update: 'Update', enable: 'Enable', rollback: 'Roll back', uninstall: 'Uninstall' } as const;
   const skills = createSkills({
     workspaceRoot: () => workspace.workspace()?.root ?? null,
@@ -458,14 +494,17 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     return m;
   };
   const handlers: Handlers = {
-    'projects:list': () =>
-      projects.list().map((c) => ({
+    'projects:list': async () => {
+      await restored;
+      saveOpenProjects();
+      return projects.list().map((c) => ({
         id: c.id,
         name: c.workspace.root() ? basename(c.workspace.root()!) : null,
         agents: c.runner.count,
         terminals: c.terminals.count,
         previewActive: c.preview.active,
-      })),
+      }));
+    },
     'projects:open': () => {
       if (projects.list().length >= MAX_PROJECTS) throw new AppError('BUSY', `At most ${MAX_PROJECTS} projects can be open. Close one first.`);
       const c = makeProject(`p${nextProject++}`);
@@ -488,6 +527,23 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       if (closed) proofHistory.clear(id);
       mainWindow?.webContents.send('projects:changed', { at: Date.now() });
       return { closed };
+    },
+    // Status-line counts from the renderer: badge (macOS/Linux), taskbar flash (Windows) and a notification when a session
+    // starts waiting while the window is in the background. Only numbers arrive; the text is fixed.
+    'app:attention': ({ waiting, done, failed }) => {
+      const total = waiting + done + failed;
+      app.setBadgeCount(total);
+      const w = mainWindow;
+      const grew = waiting > attention.waiting;
+      const anyNew = grew || done > attention.done || failed > attention.failed;
+      attention = { waiting, done, failed };
+      if (!w || w.isDestroyed() || w.isFocused()) return { ok: true };
+      if (anyNew && process.platform === 'win32') {
+        w.flashFrame(true);
+        w.once('focus', () => !w.isDestroyed() && w.flashFrame(false));
+      }
+      if (grew && Notification.isSupported()) new Notification({ title: 'Orbyte', body: waiting === 1 ? 'A session needs you.' : `${waiting} sessions need you.` }).show();
+      return { ok: true };
     },
     // See-through window (Settings > Appearance): Windows 11 acrylic or macOS vibrancy behind a transparent page.
     'app:setTranslucent': ({ on }) => {
@@ -561,7 +617,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
     ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),
-    ...scopedHandlers(projects, ['tasks:list', 'tasks:search', 'tasks:fork'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
+    ...scopedHandlers(projects, ['tasks:list', 'tasks:search', 'tasks:fork', 'tasks:external'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
     ...scopedHandlers(projects, CONTEXT_KEYS, (c) => contextHandlers(contextService, () => c.workspace.workspace(), {
       info: (id) => {
         const p = providers.get(id);

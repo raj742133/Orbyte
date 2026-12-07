@@ -2,6 +2,7 @@
 export const CHANNELS = [
   'app:getInfo',
   'app:setTranslucent',
+  'app:attention',
   'app:checkUpdate',
   'projects:list',
   'projects:open',
@@ -75,6 +76,7 @@ export const CHANNELS = [
   'tasks:list',
   'tasks:search',
   'tasks:fork',
+  'tasks:external',
   'tasks:events',
   'tasks:export',
   'tasks:delete',

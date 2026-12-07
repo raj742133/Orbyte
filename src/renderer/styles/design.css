@@ -1480,3 +1480,10 @@ button.astryx-button[aria-disabled='true'] {
 .diff-hunk pre, .diff-head { margin: 0; }
 .diff-revert { position: absolute; top: 4px; right: 4px; font-size: 11px; opacity: .75; }
 .diff-hunk:hover .diff-revert { opacity: 1; }
+.ext-sessions { padding: 2px 0 2px 8px; }
+.ext-toggle { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--text-faint, inherit); cursor: pointer; padding: 3px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.ext-toggle svg { width: 12px; height: 12px; }
+.ext-item { opacity: .7; }
+.ext-item:hover { opacity: 1; }
+.ext-item svg { width: 13px; height: 13px; flex-shrink: 0; }
+.ext-ago { margin-left: auto; padding-left: 6px; flex-shrink: 0; }

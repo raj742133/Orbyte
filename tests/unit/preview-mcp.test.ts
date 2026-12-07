@@ -134,3 +134,51 @@ describe('preview MCP server', () => {
     expect(r.result.content[0].text).toContain('not approved');
   });
 });
+
+describe('board tools', () => {
+  const files = new Map<string, string>([['drawings/a.excalidraw', JSON.stringify({ type: 'excalidraw', version: 2, source: 'x', elements: [{ id: 'n', type: 'text', x: 0, y: 0, width: 9, height: 9, text: 'Why two caches?', containerId: null }], appState: {}, files: {} })], ['src/x.ts', '']]);
+  const ws = {
+    files: async () => ({ files: [...files.keys()] }),
+    read: async (p: string) => {
+      const c = files.get(p);
+      if (c === undefined) throw new Error('missing');
+      return { content: c, hash: String(c.length) };
+    },
+    write: async (p: string, c: string, h: string | null) => {
+      const cur = files.get(p);
+      if ((cur === undefined) !== (h === null)) throw new Error('conflict');
+      files.set(p, c);
+    },
+    mkdir: async () => undefined,
+  };
+  const bootB = async (canWrite = true) => {
+    mcp = createPreviewMcp({ tools: () => null, canWrite: () => canWrite, boards: () => ws });
+    const cfg = JSON.parse(await mcp.config()).mcpServers['orbyte-preview'] as { url: string; headers: { Authorization: string } };
+    return async (name: string, args: unknown) => {
+      const r = (await (await fetch(cfg.url, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: cfg.headers.Authorization }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()) as { result: { content: { text: string }[]; isError: boolean } };
+      return r.result;
+    };
+  };
+
+  it('lists and reads boards, draws a flow and adds a note', async () => {
+    const call = await bootB();
+    expect((await call('list_boards', {})).content[0]!.text).toBe('drawings/a.excalidraw');
+    expect((await call('read_board', { path: 'drawings/a.excalidraw' })).content[0]!.text).toContain('User: Why two caches?');
+    expect((await call('draw_flow', { path: 'drawings/flow.excalidraw', mermaid: 'flowchart TD; A[Req] --> B[Cache]' })).isError).toBe(false);
+    expect(files.get('drawings/flow.excalidraw')).toContain('"Cache"');
+    await call('add_note', { path: 'drawings/a.excalidraw', text: 'One per region.' });
+    expect((await call('read_board', { path: 'drawings/a.excalidraw' })).content[0]!.text).toContain('Claude: One per region.');
+  });
+
+  it('only touches .excalidraw files inside the project, and not in safe mode', async () => {
+    const call = await bootB();
+    expect((await call('read_board', { path: 'src/x.ts' })).isError).toBe(true);
+    expect((await call('add_note', { path: '../out.excalidraw', text: 'x' })).isError).toBe(true);
+    expect((await call('add_note', { path: 'C:/x.excalidraw', text: 'x' })).isError).toBe(true);
+    mcp?.stop();
+    const ro = await bootB(false);
+    expect((await ro('add_note', { path: 'drawings/a.excalidraw', text: 'x' })).content[0]!.text).toMatch(/safe mode/);
+    expect(PREVIEW_MCP_TOOL_NAMES).toContain('mcp__orbyte-preview__read_board');
+    expect(PREVIEW_MCP_TOOL_NAMES).not.toContain('mcp__orbyte-preview__draw_flow');
+  });
+});

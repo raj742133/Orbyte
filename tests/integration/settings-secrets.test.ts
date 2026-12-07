@@ -60,6 +60,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'projects:close': () => ({ closed: false }),
     'app:getInfo': () => ({ version: '0.0.0', platform: 'test', safeMode: store.safeMode, safeModeReason: null, startupMs: null }),
     'app:setTranslucent': () => ({ applied: false }),
+    'app:attention': () => ({ ok: true }),
     'app:checkUpdate': () => ({ current: '0.1.0', latest: null, newer: false, url: null, note: null }),
     'settings:get': () => settings.get(),
     'settings:update': (p) => settings.update(p),

@@ -42,6 +42,11 @@ export function StatusLine() {
   });
 
   const counts = items.reduce<Record<LineState, number>>((m, i) => ((m[i.state] += 1), m), { working: 0, waiting: 0, done: 0, failed: 0 });
+  // Badge, taskbar flash and "needs you" notification are the main process's job; it only gets the counts.
+  const { waiting, done, failed } = counts;
+  useEffect(() => {
+    void window.orbyte.app.attention?.({ waiting, done, failed }).catch(() => undefined);
+  }, [waiting, done, failed]);
   return (
     <footer className="status-line" aria-label="Sessions">
       <span className="status-line-sum">
