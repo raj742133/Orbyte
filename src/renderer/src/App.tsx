@@ -2,6 +2,7 @@ import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEv
 import { useIsActive } from './project-api';
 import { SIGN_IN_EVENT } from './AssistantPane';
 import { Icon } from './icons';
+import { getDesign, mirrorsSides, subscribeDesign } from './design';
 import { type LayoutMode, type SideArea, SIDE_AREAS, TOGGLE_LAYOUT_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
@@ -9,10 +10,12 @@ import { applyAppearance } from './theme';
 
 const PANELS = [
   { name: 'Explorer', area: 'explorer', icon: 'folder', hint: 'No folder open.' },
+  { name: 'Source Control', area: 'scm', icon: 'gitBranch', hint: 'Open a folder to use Git.' },
   { name: 'Editor', area: 'editor', icon: 'fileCode', hint: 'Open a file to start editing.' },
   { name: 'Assistant', area: 'assistant', icon: 'bot', hint: 'No provider connected.' },
   { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'No terminal running.' },
   { name: 'Preview', area: 'preview', icon: 'preview', hint: 'Nothing to preview.' },
+  { name: 'Changes', area: 'session', icon: 'layers', hint: 'Nothing to show yet.' },
   { name: 'Skills', area: 'skills', icon: 'puzzle', hint: 'No skills installed.' },
   { name: 'Notes', area: 'notes', icon: 'fileText', hint: 'Open a folder to keep notes.' },
   { name: 'Draw', area: 'draw', icon: 'pencil', hint: 'Open a folder to keep drawings.' },
@@ -20,9 +23,11 @@ const PANELS = [
 ] as const;
 
 type Area = (typeof PANELS)[number]['area'];
+// Source Control is a tile of its own in the workspace, but it has no rail button (the Explorer's button reaches it).
+const RAIL = PANELS.filter((p) => p.area !== 'scm');
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
-type View = 'workspace' | 'assistant' | 'preview' | 'skills' | 'notes' | 'draw' | 'browser';
-const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'skills' || a === 'notes' || a === 'draw' || a === 'browser' ? a : 'workspace');
+type View = 'workspace' | 'assistant' | 'preview' | 'session' | 'skills' | 'notes' | 'draw' | 'browser';
+const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'session' || a === 'skills' || a === 'notes' || a === 'draw' || a === 'browser' ? a : 'workspace');
 
 // Draggable dividers. Each one owns a CSS size variable on the workbench; defaults stay in tokens.css.
 const SPLITS = [
@@ -155,6 +160,9 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
     const r = document.getElementById(`region-${s.key === 'side' ? side : s.area}`)?.getBoundingClientRect();
     return r ? (s.axis === 'x' ? r.width : r.height) : s.min;
   };
+  // A design that swaps the Explorer and Assistant sides also swaps which way their splitters grow.
+  const mirrored = mirrorsSides(useSyncExternalStore(subscribeDesign, getDesign));
+  const signOf = (s: Split) => (mirrored && s.axis === 'x' ? -s.sign : s.sign);
   const onSplitDown = (s: Split) => (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -163,15 +171,15 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   };
   const onSplitMove = (s: Split) => (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current || dragging !== s.key) return;
-    resize(s, drag.current.size + s.sign * ((s.axis === 'x' ? e.clientX : e.clientY) - drag.current.pos));
+    resize(s, drag.current.size + signOf(s) * ((s.axis === 'x' ? e.clientX : e.clientY) - drag.current.pos));
   };
   const onSplitUp = () => {
     drag.current = null;
     setDragging(null);
   };
   const onSplitKey = (s: Split) => (e: KeyboardEvent<HTMLDivElement>) => {
-    const grow = s.axis === 'x' ? (s.sign > 0 ? 'ArrowRight' : 'ArrowLeft') : 'ArrowUp';
-    const shrink = s.axis === 'x' ? (s.sign > 0 ? 'ArrowLeft' : 'ArrowRight') : 'ArrowDown';
+    const grow = s.axis === 'x' ? (signOf(s) > 0 ? 'ArrowRight' : 'ArrowLeft') : 'ArrowUp';
+    const shrink = s.axis === 'x' ? (signOf(s) > 0 ? 'ArrowLeft' : 'ArrowRight') : 'ArrowDown';
     if (e.key !== grow && e.key !== shrink) return;
     e.preventDefault();
     resize(s, measure(s) + (e.key === grow ? 16 : -16));
@@ -289,9 +297,9 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
         </div>
       </header>
       {layout !== 'chat' && (
-      <nav className="rail" aria-label="Panels" style={{ '--rail-index': Math.max(0, PANELS.findIndex((p) => p.area === active)) } as CSSProperties}>
+      <nav className="rail" aria-label="Panels" style={{ '--rail-index': Math.max(0, RAIL.findIndex((p) => p.area === (active === 'scm' ? 'explorer' : active))) } as CSSProperties}>
         <span className="rail-indicator" aria-hidden="true" />
-        {PANELS.map((p) => (
+        {RAIL.map((p) => (
           <button
             key={p.area}
             type="button"

@@ -50,7 +50,7 @@ export function createWindowOptions(preloadPath: string, dark = true): BrowserWi
     // The in-app top bar is the title bar; keep only the native window buttons (transparent overlay, mid-grey glyphs
     // that read on both themes) so the title is not drawn twice.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: c.symbol, height: 42 },
+    titleBarOverlay: { color: '#00000000', symbolColor: c.symbol, height: 38 },
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

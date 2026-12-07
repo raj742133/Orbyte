@@ -13,7 +13,7 @@ interface Item {
 const fire = (key: string, extra: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, ...extra }));
 
-export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'editor' | 'assistant' | 'terminal' | 'preview' | 'skills' | 'notes' | 'draw' | 'browser') => void }) {
+export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'editor' | 'assistant' | 'terminal' | 'preview' | 'session' | 'skills' | 'notes' | 'draw' | 'browser') => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const ws = () => useWs.getState();
@@ -45,6 +45,7 @@ export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: '
       { label: 'Assistant', run: () => goTo('assistant') },
       { label: 'Terminal', run: () => goTo('terminal') },
       { label: 'Preview', run: () => goTo('preview') },
+      { label: 'Changes', run: () => goTo('session') },
       { label: 'Skills', run: () => goTo('skills') },
       { label: 'Draw', run: () => goTo('draw') },
       { label: 'Browser', run: () => goTo('browser') },

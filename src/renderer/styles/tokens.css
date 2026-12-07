@@ -6,11 +6,11 @@
 /* ── Layer 1: primitives ───────────────────────────────────────────── */
 :root {
   /* Ink / navy scale (dark theme surfaces). */
-  --ink-1000: #060607;
-  --ink-950: #0b0b0d;
-  --ink-925: #101012;
-  --ink-900: #151518;
-  --ink-850: #1c1c20;
+  --ink-1000: #000000;
+  --ink-950: #080809;
+  --ink-925: #0e0e10;
+  --ink-900: #141416;
+  --ink-850: #1b1b1e;
   --ink-800: #25252a;
   --ink-700: #323238;
   --ink-600: #4a4a52;
@@ -44,17 +44,17 @@
   --blue-700: #0b57d0;
 
   /* Accents. */
-  --accent-blue: #336fea;
-  --accent-red: #ce3f46;
-  --accent-green: #1d844b;
-  --accent-purple: #825cd7;
-  --accent-amber: #d19a1c;
-  --accent-pink: #ca3d83;
-  --accent-teal: #138278;
-  --accent-mono: #6b7385;
+  --accent-blue: #5aa2ff;
+  --accent-red: #f0785d;
+  --accent-green: #7ee787;
+  --accent-purple: #a98bff;
+  --accent-amber: #f6d053;
+  --accent-pink: #f2629f;
+  --accent-teal: #4fd1c5;
+  --accent-mono: #d6d6de;
   --preview-canvas: #ffffff; /* web pages assume a white canvas */
   --on-light: #ffffff;
-  --on-dark: #14110a;
+  --on-dark: #0a0a0b;
 
   /* Type. UI is a humanist grotesque where installed, Segoe UI Variable on Windows, then the system font. */
   --font-ui: 'Inter var', Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
@@ -100,7 +100,7 @@
   --surface-2: var(--ink-900); /* sidebars, headers */
   --surface-3: var(--ink-850); /* inputs, hovered rows */
   --surface-raised: var(--ink-850);
-  --border-subtle: #26262c;
+  --border-subtle: #212125;
   --border-strong: #6c6c78;
   --elev-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 1px 2px rgb(0 0 0 / 0.5);
   --elev-2: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 14px rgb(0 0 0 / 0.45);
@@ -109,14 +109,14 @@
   --text-primary: #ececf1;
   --text-secondary: #b4b4be;
   --text-muted: #8f8f9b;
-  --text-faint: #646470;
+  --text-faint: #7f7f8b; /* ≥4.5:1 on surface-1 */
   --status-danger: var(--red-300);
   --status-ok: var(--green-300);
   --status-warn: var(--amber-300);
   --diff-add-bg: #0f2c1f;
   --diff-del-bg: #3b171b;
   --scrim: rgb(2 4 8 / 0.62);
-  --term-black: #25252a; --term-red: #ff7a72; --term-green: #7ee2a0; --term-yellow: #f3cb6f; --term-blue: #7fb0ff; --term-magenta: #d4a2f5; --term-cyan: #6fdccf; --term-white: #d0d0d8;
+  --term-black: #26262b; --term-red: #f0785d; --term-green: #7ee787; --term-yellow: #f6d053; --term-blue: #5aa2ff; --term-magenta: #f2629f; --term-cyan: #4fd1c5; --term-white: #d6d6de;
 }
 
 [data-theme='light'] {
@@ -136,7 +136,7 @@
   --text-primary: var(--slate-900);
   --text-secondary: var(--slate-600);
   --text-muted: var(--slate-500);
-  --text-faint: var(--slate-400);
+  --text-faint: #6b6b77; /* ≥4.5:1 on surface-1 */
   --status-danger: var(--red-700);
   --status-ok: var(--green-700);
   --status-warn: var(--amber-800);
@@ -147,14 +147,14 @@
 }
 
 /* Accent blocks define only --accent-* tokens. --accent-on is text on --accent-solid. */
-[data-accent='blue'] { --accent-solid: var(--accent-blue); --accent-on: var(--on-light); }
-[data-accent='red'] { --accent-solid: var(--accent-red); --accent-on: var(--on-light); }
-[data-accent='green'] { --accent-solid: var(--accent-green); --accent-on: var(--on-light); }
-[data-accent='purple'] { --accent-solid: var(--accent-purple); --accent-on: var(--on-light); }
+[data-accent='blue'] { --accent-solid: var(--accent-blue); --accent-on: var(--on-dark); }
+[data-accent='red'] { --accent-solid: var(--accent-red); --accent-on: var(--on-dark); }
+[data-accent='green'] { --accent-solid: var(--accent-green); --accent-on: var(--on-dark); }
+[data-accent='purple'] { --accent-solid: var(--accent-purple); --accent-on: var(--on-dark); }
 [data-accent='amber'] { --accent-solid: var(--accent-amber); --accent-on: var(--on-dark); }
-[data-accent='pink'] { --accent-solid: var(--accent-pink); --accent-on: var(--on-light); }
-[data-accent='teal'] { --accent-solid: var(--accent-teal); --accent-on: var(--on-light); }
-[data-accent='mono'] { --accent-solid: var(--accent-mono); --accent-on: var(--on-light); }
+[data-accent='pink'] { --accent-solid: var(--accent-pink); --accent-on: var(--on-dark); }
+[data-accent='teal'] { --accent-solid: var(--accent-teal); --accent-on: var(--on-dark); }
+[data-accent='mono'] { --accent-solid: var(--accent-mono); --accent-on: var(--on-dark); }
 
 /* Swatches in the accent picker show every accent, independent of the active one. */
 [data-swatch='blue'] { --swatch: var(--accent-blue); }
@@ -171,15 +171,15 @@
   /* Fixed high-contrast focus colour: several accents fall below 3:1 against the surfaces. */
   --focus-ring: 2px solid var(--focus-color);
   --rail-width: 46px;
-  --titlebar-height: 38px;
-  --tab-height: 34px;
+  --titlebar-height: 36px;
+  --tab-height: 32px;
   --sidebar-width: 256px;
   --context-width: 300px;
   --dock-width: 380px;
   --side-width: 560px; /* docked side pane in the chat layout */
   --bottom-panel-height: 260px;
   --settings-width: 720px;
-  --settings-height: 520px;
+  --settings-height: 680px;
   --control-min-height: 30px;
   --swatch-size: 20px;
   --icon-size: 15px;

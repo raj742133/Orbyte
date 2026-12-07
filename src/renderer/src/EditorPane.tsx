@@ -6,6 +6,9 @@ import { confirmDialog } from './ConfirmDialog';
 import { toast } from './Toast';
 import type { WorkspaceStore } from './workspace-store';
 import { isExcalidrawPath, parseScene } from './excalidraw-scene';
+import { insertIntoPrompt } from './projects-context';
+import { lineRef } from './intent';
+import { useProjectId } from './project-api';
 
 // The drawing board is a large bundle: it is only fetched the first time a .excalidraw file is opened.
 const ExcalidrawEditor = lazy(() => import('./ExcalidrawEditor'));
@@ -76,6 +79,7 @@ function themeName() {
 export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const host = useRef<HTMLDivElement>(null);
   const closeRef = useRef<(p: string) => void | Promise<void>>(() => {});
+  const projectIdRef = useRef(useProjectId());
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const path = useWs((s) => s.file?.path);
   const tabs = useWs((s) => s.tabs);
@@ -141,6 +145,14 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyW, () => {
       const p = useWs.getState().file?.path;
       if (p) closeRef.current(p);
+    });
+    // Ctrl+L: type @path#Lstart-end for the selection (or the cursor line) into this project's chat prompt.
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, () => {
+      const p = useWs.getState().file?.path;
+      const sel = ed.getSelection();
+      if (!p || !sel) return;
+      const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber;
+      insertIntoPrompt(projectIdRef.current, lineRef(p, sel.startLineNumber, end));
     });
     ed.onDidChangeCursorPosition((e) => setCursor(e.position.lineNumber, e.position.column));
     editor.current = ed;

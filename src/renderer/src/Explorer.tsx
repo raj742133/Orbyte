@@ -5,7 +5,6 @@ import { Button } from '@astryxdesign/core/Button';
 import { useEffect, useState } from 'react';
 import type { DirEntry, GitStatus } from '../../shared/schemas/workspace';
 import { Icon, fileIconFor } from './icons';
-import { ScmPanel } from './ScmPanel';
 import type { WorkspaceStore } from './workspace-store';
 
 /** Single-letter Git badge for a path: worktree change wins over index change; '?' = untracked. */
@@ -269,7 +268,6 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
         </form>
       )}
       {info && <Tree useWs={useWs} dir="" depth={0} ops={ops} />}
-      {info && <ScmPanel useWs={useWs} />}
       {menu && (
         <ul className="ctx-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
           {menu.entry.kind === 'dir' && (

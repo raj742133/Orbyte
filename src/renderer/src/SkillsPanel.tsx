@@ -4,6 +4,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { toast } from './Toast';
 import { Icon } from './icons';
 import { useEffect, useState } from 'react';
+import { ClaudeConfig } from './ClaudeConfig';
+import type { WorkspaceStore } from './workspace-store';
 import type { InstalledSkill, SkillList, SkillPreview, SkillScope } from '../../shared/schemas/skills';
 
 const KIND = { 'mcp-server': 'MCP server', 'cli-tool': 'CLI tool', 'ide-extension': 'IDE extension', template: 'Template' } as const;
@@ -19,7 +21,7 @@ function Facts({ scripts, hosts, tools }: { scripts: string[]; hosts: string[]; 
   );
 }
 
-export function SkillsPanel() {
+export function SkillsPanel({ useWs }: { useWs?: WorkspaceStore } = {}) {
   const [list, setList] = useState<SkillList | null>(null);
   const [preview, setPreview] = useState<SkillPreview | null>(null);
   const [source, setSource] = useState('');
@@ -64,6 +66,10 @@ export function SkillsPanel() {
 
   return (
     <div className="skills-view">
+      <ClaudeConfig {...(useWs ? { useWs } : {})} />
+
+      <div className="skills-install">
+      <h3 className="skills-sub">Install from GitHub</h3>
       <p className="small muted skills-note">Add skills from GitHub. Switch on the ones you want: Orbyte hands the relevant ones to the assistant automatically. Nothing downloaded is ever run.</p>
       <form
         className="skills-form"
@@ -113,6 +119,7 @@ export function SkillsPanel() {
           ) : null}
         </div>
       ) : null}
+      </div>
 
       {list?.skills.length ? (
         <ul className="skill-cards" data-testid="skills-list">

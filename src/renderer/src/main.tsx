@@ -13,6 +13,7 @@ import { ToastHost, toast } from './Toast';
 import { PreviewPane } from './PreviewPane';
 import { SkillsPanel } from './SkillsPanel';
 import { SessionPanel } from './SessionPanel';
+import { ScmPanel } from './ScmPanel';
 import { createAppStore } from './store';
 import { createWorkspaceStore } from './workspace-store';
 import type { OrbyteBridge } from '../../shared/ipc/api';
@@ -22,6 +23,9 @@ import { getModePrefs, subscribeModePrefs } from './layout-mode';
 import { loadAliases, projectLabel, saveAliases, withAlias } from './project-names';
 import type { TaskRun } from '../../shared/schemas/agent';
 import { ProjectTabs } from './ProjectTabs';
+import { StatusLine } from './StatusLine';
+import { CommandBar } from './CommandBar';
+import { applyDesign } from './design';
 import type { ProjectSummary } from '../../shared/schemas/projects';
 import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
 import '@astryxdesign/core/reset.css';
@@ -38,6 +42,7 @@ import { DrawPanel } from './DrawPanel';
 import { BrowserPanel } from './BrowserPanel';
 const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
 
+applyDesign();
 const useStore = createAppStore(window.orbyte);
 void useStore.getState().load();
 
@@ -104,14 +109,11 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
             statusEnd={<FileStatus useWs={useWs} />}
             slots={{
               explorer: <Explorer useWs={useWs} />,
+              scm: <ScmPanel useWs={useWs} />,
               assistant: <ProjectAssistant api={api} useWs={useWs} />,
               preview: <PreviewPane useWs={useWs} />,
-              skills: (
-                <>
-                  <SessionPanel useWs={useWs} />
-                  <SkillsPanel />
-                </>
-              ),
+              session: <SessionPanel useWs={useWs} />,
+              skills: <SkillsPanel useWs={useWs} />,
               notes: <NotesArea useWs={useWs} />,
               draw: <DrawPanel useWs={useWs} />,
               browser: <BrowserPanel />,
@@ -284,6 +286,8 @@ function Root() {
             <ProjectView key={p.id} id={p.id} active={p.id === shown} />
           ))}
         </div>
+        <StatusLine />
+        <CommandBar />
         <ConfirmHost />
         <ToastHost />
       </div>

@@ -65,7 +65,7 @@ body {
   grid-template-areas:
     'top top top top'
     'rail explorer editor assistant'
-    'rail explorer terminal assistant'
+    'rail scm terminal assistant'
     'status status status status';
   gap: var(--gap);
   padding: 0 var(--gap);
@@ -75,6 +75,7 @@ body {
 /* Full-width views (rail buttons switch them). Hidden panels stay mounted: the PTY and Monaco keep their state. */
 .workbench[data-view='assistant'],
 .workbench[data-view='preview'],
+.workbench[data-view='session'],
 .workbench[data-view='skills'],
 .workbench[data-view='notes'],
 .workbench[data-view='draw'],
@@ -84,13 +85,15 @@ body {
 }
 .workbench[data-view='assistant'] { grid-template-areas: 'top top' 'rail assistant' 'status status'; }
 .workbench[data-view='preview'] { grid-template-areas: 'top top' 'rail preview' 'status status'; }
+.workbench[data-view='session'] { grid-template-areas: 'top top' 'rail session' 'status status'; }
 .workbench[data-view='skills'] { grid-template-areas: 'top top' 'rail skills' 'status status'; }
 .workbench[data-view='notes'] { grid-template-areas: 'top top' 'rail notes' 'status status'; }
 .workbench[data-view='draw'] { grid-template-areas: 'top top' 'rail draw' 'status status'; }
 .workbench[data-view='browser'] { grid-template-areas: 'top top' 'rail browser' 'status status'; }
-.workbench:not([data-view='workspace']) > :is(.area-explorer, .area-editor, .area-terminal),
+.workbench:not([data-view='workspace']) > :is(.area-explorer, .area-scm, .area-editor, .area-terminal),
 .workbench:not([data-view='assistant']):not([data-view='workspace']):not([data-view='chat']) > .area-assistant,
 .workbench:not([data-view='preview']) > .area-preview,
+.workbench:not([data-view='session']) > .area-session,
 .workbench:not([data-view='skills']) > .area-skills,
 .workbench:not([data-view='notes']) > .area-notes,
 .workbench:not([data-view='draw']) > .area-draw,
@@ -203,15 +206,16 @@ body {
   grid-template-rows: var(--titlebar-height) minmax(0, 1fr) auto;
   grid-template-areas: 'top' 'assistant' 'status';
 }
-.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-preview, .area-skills) { grid-area: side; }
+.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-preview, .area-session, .area-skills) { grid-area: side; }
 .workbench[data-view='chat'][data-side='draw']:not([data-sideclosed]) > .area-draw,
 .workbench[data-view='chat'][data-side='browser']:not([data-sideclosed]) > .area-browser,
 .workbench[data-view='chat'][data-side='notes']:not([data-sideclosed]) > .area-notes,
 .workbench[data-view='chat'][data-side='preview']:not([data-sideclosed]) > .area-preview,
+.workbench[data-view='chat'][data-side='session']:not([data-sideclosed]) > .area-session,
 .workbench[data-view='chat'][data-side='skills']:not([data-sideclosed]) > .area-skills { display: flex; }
 .workbench[data-sidefull] > .area-assistant { display: none; }
 /* The pane header names the pane; the region keeps its heading for screen readers. */
-.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-preview, .area-skills) > h2 {
+.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-preview, .area-session, .area-skills) > h2 {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0;
 }
 .side-tabs {
@@ -257,7 +261,7 @@ body {
 }
 @media (max-width: 1100px) { .side-tab { font-size: 0; gap: 0; padding: 6px 8px; } }
 .side-tab:focus-visible, .side-full:focus-visible, .layout-btn:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
-.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-preview, .area-skills) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-preview, .area-session, .area-skills) { border-top-left-radius: 0; border-top-right-radius: 0; }
 .layout-toggle { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--surface-1); }
 .workbench:not([data-view='chat']) > .side-tabs { display: none; }
 .topbar,
@@ -274,7 +278,7 @@ body {
   touch-action: none;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
-.split-sidebar { grid-area: explorer; justify-self: end; width: var(--gap); margin-right: calc(var(--gap) * -1); cursor: col-resize; }
+.split-sidebar { grid-column: 2; grid-row: 2 / 4; justify-self: end; width: var(--gap); margin-right: calc(var(--gap) * -1); cursor: col-resize; }
 .split-dock { grid-area: assistant; justify-self: start; width: var(--gap); margin-left: calc(var(--gap) * -1); cursor: col-resize; }
 .split-side { grid-area: assistant; justify-self: end; width: var(--gap); margin-right: calc(var(--gap) * -1); cursor: col-resize; }
 .split-bottom { grid-area: terminal; align-self: start; height: var(--gap); margin-top: calc(var(--gap) * -1); cursor: row-resize; }
@@ -538,8 +542,14 @@ body {
 .area-preview {
   grid-area: preview;
 }
+.area-session {
+  grid-area: session;
+}
 .area-skills {
   grid-area: skills;
+}
+.area-scm {
+  grid-area: scm;
 }
 .area-notes {
   grid-area: notes;
@@ -1351,7 +1361,7 @@ body {
 @media (max-width: 1100px) {
   .workbench[data-view='workspace'] {
     grid-template-columns: var(--rail-width) var(--sidebar-width) minmax(0, 1fr);
-    grid-template-areas: 'top top top' 'rail explorer editor' 'rail explorer terminal' 'status status status';
+    grid-template-areas: 'top top top' 'rail explorer editor' 'rail scm terminal' 'status status status';
   }
   .workbench[data-view='workspace'] > :is(.area-assistant, .split-dock) { display: none; }
 }
@@ -1365,13 +1375,14 @@ body {
     min-height: 100%;
     padding: 0 var(--gap);
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: var(--titlebar-height) auto repeat(3, minmax(var(--bottom-panel-height), auto)) auto;
-    grid-template-areas: 'top' 'rail' 'editor' 'explorer' 'terminal' 'status';
+    grid-template-rows: var(--titlebar-height) auto repeat(4, minmax(var(--bottom-panel-height), auto)) auto;
+    grid-template-areas: 'top' 'rail' 'editor' 'explorer' 'scm' 'terminal' 'status';
   }
   .workbench[data-view='workspace'] > .area-assistant { display: none; }
   .workbench > .split { display: none; }
   .workbench[data-view='assistant'] { grid-template-rows: var(--titlebar-height) auto minmax(80vh, auto) auto; grid-template-areas: 'top' 'rail' 'assistant' 'status'; }
   .workbench[data-view='preview'] { grid-template-rows: var(--titlebar-height) auto minmax(60vh, auto) auto; grid-template-areas: 'top' 'rail' 'preview' 'status'; }
+  .workbench[data-view='session'] { grid-template-rows: var(--titlebar-height) auto minmax(60vh, auto) auto; grid-template-areas: 'top' 'rail' 'session' 'status'; }
   .workbench[data-view='skills'] { grid-template-rows: var(--titlebar-height) auto minmax(60vh, auto) auto; grid-template-areas: 'top' 'rail' 'skills' 'status'; }
   .workbench[data-view='notes'] { grid-template-rows: var(--titlebar-height) auto minmax(70vh, auto) auto; grid-template-areas: 'top' 'rail' 'notes' 'status'; }
   .workbench[data-view='draw'] { grid-template-rows: var(--titlebar-height) auto minmax(80vh, auto) auto; grid-template-areas: 'top' 'rail' 'draw' 'status'; }

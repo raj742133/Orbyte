@@ -18,6 +18,18 @@ const START_LINKS = [
   { label: 'Wikipedia', input: 'https://www.wikipedia.org/' },
 ];
 
+// Bookmarks are a per-computer convenience kept in localStorage (title + http(s) URL only).
+type Bookmark = { title: string; url: string };
+const BM_KEY = 'orbyte:bookmarks';
+const loadBookmarks = (): Bookmark[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(BM_KEY) ?? '[]') as unknown;
+    return Array.isArray(v) ? (v as Bookmark[]).filter((b) => b && typeof b.url === 'string' && /^https?:\/\//i.test(b.url)).slice(0, 60) : [];
+  } catch {
+    return [];
+  }
+};
+
 // One native view exists for the whole window, but every open project has a panel. Only the panel that is on screen reports bounds.
 let owner: symbol | null = null;
 
@@ -27,6 +39,11 @@ export function BrowserPanel() {
   const [st, setSt] = useState<WebState>(EMPTY);
   const [addr, setAddr] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [marks, setMarks] = useState<Bookmark[]>(loadBookmarks);
+  const saveMarks = (next: Bookmark[]) => {
+    setMarks(next);
+    try { localStorage.setItem(BM_KEY, JSON.stringify(next)); } catch { /* storage can be blocked */ }
+  };
   const box = useRef<HTMLDivElement>(null);
   const editing = useRef(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
@@ -127,6 +144,11 @@ export function BrowserPanel() {
     if (input.trim()) void run(api.web.go({ input: input.trim() }));
   };
   const message = error ?? st.notice ?? tab?.error ?? null;
+  const marked = !!shownUrl && marks.some((b) => b.url === shownUrl);
+  const toggleMark = () => {
+    if (!shownUrl || !tab) return;
+    saveMarks(marked ? marks.filter((b) => b.url !== shownUrl) : [{ title: (tab.title || shownUrl).slice(0, 120), url: shownUrl }, ...marks].slice(0, 60));
+  };
 
   return (
     <section className="browser-panel" aria-label="Browser">
@@ -139,16 +161,20 @@ export function BrowserPanel() {
             <Icon name="plus" />
             {railCollapsed ? null : <span>New tab</span>}
           </button>
+          <button type="button" className="browser-newtab browser-private" aria-label="New private tab" title="Private tab: nothing is kept after it closes" onClick={() => void run(api.web.tab({ action: 'private' }))}>
+            <Icon name="lock" />
+            {railCollapsed ? null : <span>Private</span>}
+          </button>
         </div>
         <div className="browser-tabs" role="tablist" aria-label="Open tabs" aria-orientation="vertical">
           {st.tabs.map((t) => {
             const label = t.url === 'about:blank' ? 'New tab' : t.title || t.url;
             return (
-              <span key={t.id} className="browser-tab" data-active={t.id === st.activeTab}>
+              <span key={t.id} className="browser-tab" data-active={t.id === st.activeTab} data-private={t.private ? '' : undefined}>
                 <button type="button" role="tab" aria-selected={t.id === st.activeTab} className="browser-tab-main" title={`${label}
 ${t.url}`} onClick={() => { editing.current = false; void run(api.web.tab({ action: 'select', id: t.id })); }}>
                   <span className="browser-fav" aria-hidden="true" data-loading={t.loading}>{t.loading ? '' : (label.trim()[0] ?? '·').toUpperCase()}</span>
-                  {railCollapsed ? null : <span className="browser-tab-title">{label}</span>}
+                  {railCollapsed ? null : <span className="browser-tab-title">{t.private ? 'Private · ' : ''}{label}</span>}
                 </button>
                 {railCollapsed ? null : (
                   <button type="button" className="icon-btn ghost browser-tab-close" aria-label={`Close tab ${label}`} title="Close tab" onClick={() => void run(api.web.tab({ action: 'close', id: t.id }))}>
@@ -181,6 +207,9 @@ ${t.url}`} onClick={() => { editing.current = false; void run(api.web.tab({ acti
           onBlur={() => { editing.current = false; }}
           onChange={(e) => setAddr(e.target.value)}
         />
+        <button type="button" className="icon-btn ghost browser-star" aria-label={marked ? 'Remove bookmark' : 'Bookmark this page'} aria-pressed={marked} title={marked ? 'Remove bookmark' : 'Bookmark'} disabled={!shownUrl} onClick={toggleMark}>
+          <Icon name="star" />
+        </button>
         <button type="button" className="ghost small" title="Sign out of every site and delete cookies and cache" onClick={() => void run(api.web.clear({}))}>Clear data</button>
       </form>
       {message ? <div className="browser-notice small" role="status">{message}</div> : null}
@@ -189,7 +218,20 @@ ${t.url}`} onClick={() => { editing.current = false; void run(api.web.tab({ acti
           <div className="browser-start">
             <Icon name="globe" />
             <h3>Browser</h3>
-            <p className="small muted">A normal browser for your own use. Sign-ins are kept on this computer between sessions. The assistant cannot see these pages. Downloads, camera, microphone and location are blocked, and protected video (DRM) is not supported.</p>
+            <p className="small muted">A normal browser for your own use. Sign-ins are kept on this computer between sessions. The assistant cannot see these pages. Ads and trackers from common ad networks are blocked. Private tabs keep nothing. Downloads, camera, microphone and location are blocked, and protected video (DRM) is not supported.</p>
+            {marks.length ? (
+              <>
+                <h4 className="browser-marks-h">Bookmarks</h4>
+                <div className="browser-links browser-marks">
+                  {marks.map((b) => (
+                    <span key={b.url} className="browser-mark">
+                      <button type="button" className="ghost" title={b.url} onClick={() => go(b.url)}>{b.title}</button>
+                      <button type="button" className="icon-btn ghost" aria-label={`Remove bookmark ${b.title}`} onClick={() => saveMarks(marks.filter((x) => x.url !== b.url))}><Icon name="x" /></button>
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : null}
             <div className="browser-links">
               {START_LINKS.map((l) => (
                 <button key={l.label} type="button" className="ghost" onClick={() => go(l.input)}>{l.label}</button>

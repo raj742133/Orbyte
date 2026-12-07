@@ -5,7 +5,7 @@ import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from
 import { dirname, join } from 'node:path';
 import { AppError } from '../errors';
 import type { Handlers } from '../ipc/router';
-import { InstalledSkill, SkillManifest, type SkillCandidate, type SkillList, type SkillPreview, type SkillScope } from '../../shared/schemas/skills';
+import { InstalledSkill, SkillManifest, type LocalSkillList, type SkillCandidate, type SkillList, type SkillPreview, type SkillScope } from '../../shared/schemas/skills';
 import { DEFAULT_LIMITS, readTarGz, type ArchiveLimits } from './archive';
 import { inspectArchive, MANIFEST_NAME, sha256, treeChecksum, type Candidate } from './inspect';
 
@@ -480,9 +480,11 @@ export type Skills = ReturnType<typeof createSkills>;
 
 export function skillsHandlers(
   skills: Skills,
-): Pick<Handlers, 'skills:list' | 'skills:inspect' | 'skills:install' | 'skills:setEnabled' | 'skills:rollback' | 'skills:uninstall'> {
+  discover: () => Promise<LocalSkillList>,
+): Pick<Handlers, 'skills:list' | 'skills:discover' | 'skills:inspect' | 'skills:install' | 'skills:setEnabled' | 'skills:rollback' | 'skills:uninstall'> {
   return {
     'skills:list': () => skills.list(),
+    'skills:discover': () => discover(),
     'skills:inspect': ({ source, scope }) => skills.inspect(source, scope),
     'skills:install': ({ token, name }) => skills.install(token, name),
     'skills:setEnabled': ({ scope, name, enabled }) => skills.setEnabled(scope, name, enabled),
