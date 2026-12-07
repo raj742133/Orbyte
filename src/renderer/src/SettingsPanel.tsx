@@ -1,5 +1,6 @@
 import { Icon } from './icons';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { DESIGNS, DESIGN_LABELS, getDesign, setDesign, subscribeDesign } from './design';
 import { Button } from '@astryxdesign/core/Button';
 import { ACCENTS, THEMES } from '../../shared/schemas/app';
 import type { GithubState } from '../../shared/schemas/github';
@@ -88,6 +89,7 @@ function GithubAccount({ clientId, onClientId }: { clientId: string; onClientId:
 
 export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
   const settings = useStore((s) => s.settings);
+  const design = useSyncExternalStore(subscribeDesign, getDesign);
   const error = useStore((s) => s.error);
   const update = useStore((s) => s.update);
   const panelRef = useRef<HTMLElement>(null);
@@ -169,6 +171,18 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
                 </label>
               ))}
             </div>
+          </fieldset>
+          <fieldset>
+            <legend>Design</legend>
+            <div className="options segmented design-picker">
+              {DESIGNS.map((d) => (
+                <label key={d} className="option">
+                  <input type="radio" name="design" value={d} checked={design === d} onChange={() => setDesign(d)} />
+                  <span>{DESIGN_LABELS[d]}</span>
+                </label>
+              ))}
+            </div>
+            <p className="settings-hint">Warp: flat, dense panes. Drift: slate panes split by hairlines, the assistant in the middle and the editor on the right. Glass: translucent panels over a gradient. Bento: rounded tiles, mirrored sides, a bottom dock and its own icons.</p>
           </fieldset>
           </section>
           <section className="settings-card" id="settings-memory">

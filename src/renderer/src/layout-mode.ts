@@ -1,7 +1,7 @@
 // Layout mode: the normal IDE layout (one full-page view at a time besides the workspace) or the chat layout
 // (the Assistant in the middle with a docked side pane: Draw, Browser, Notes or Preview). A pure UI preference kept in localStorage.
 export type LayoutMode = 'ide' | 'chat';
-export const SIDE_AREAS = ['draw', 'browser', 'notes', 'preview', 'skills'] as const;
+export const SIDE_AREAS = ['draw', 'browser', 'notes', 'preview', 'session', 'skills'] as const;
 export type SideArea = (typeof SIDE_AREAS)[number];
 export const isSideArea = (a: string): a is SideArea => (SIDE_AREAS as readonly string[]).includes(a);
 

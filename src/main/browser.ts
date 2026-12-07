@@ -20,7 +20,14 @@ export interface WebBrowserDeps {
   confirmClear: () => Promise<boolean>;
 }
 
-type Tab = { id: number; view: WebContentsView; title: string; url: string; loading: boolean; error: string | null };
+type Tab = { id: number; view: WebContentsView; title: string; url: string; loading: boolean; error: string | null; private: boolean };
+
+/** Small built-in ad/tracker block list (host suffixes). Requests to these hosts are cancelled in every browser profile. */
+export const AD_HOSTS = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com', 'google-analytics.com', 'googletagservices.com', 'adnxs.com', 'criteo.com', 'taboola.com', 'outbrain.com', 'amazon-adsystem.com', 'scorecardresearch.com', 'moatads.com', 'pubmatic.com', 'rubiconproject.com', 'adsrvr.org', 'quantserve.com', 'zedo.com', 'hotjar.com', 'facebook.net'];
+export function isAdHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return AD_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
+}
 type Bounds = { x: number; y: number; width: number; height: number; visible: boolean };
 
 export function createWebBrowser(deps: WebBrowserDeps) {
@@ -33,9 +40,8 @@ export function createWebBrowser(deps: WebBrowserDeps) {
   let creating = false;
   let disposed = false;
 
-  function profile(): Session {
-    if (sess) return sess;
-    const s = electronSession.fromPartition(BROWSER_PARTITION);
+  let privateN = 0;
+  function harden(s: Session): Session {
     s.setUserAgent(browserUserAgent(process.versions.chrome));
     s.setPermissionRequestHandler((_wc, permission, callback) => callback(permissionAllowed(permission)));
     s.setPermissionCheckHandler((_wc, permission) => permissionAllowed(permission));
@@ -44,15 +50,29 @@ export function createWebBrowser(deps: WebBrowserDeps) {
       event.preventDefault();
       say(`Downloads are blocked in the Orbyte browser (${item.getFilename()}).`);
     });
-    sess = s;
+    s.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
+      let block = false;
+      try {
+        block = isAdHost(new URL(d.url).hostname);
+      } catch {
+        /* not a URL: let the normal guards decide */
+      }
+      cb({ cancel: block });
+    });
     return s;
   }
+  function profile(): Session {
+    sess ??= harden(electronSession.fromPartition(BROWSER_PARTITION));
+    return sess;
+  }
+  /** A private tab gets its own in-memory profile: no cookies, logins or history survive it, and it shares nothing with other tabs. */
+  const privateProfile = (): Session => harden(electronSession.fromPartition(`orbyte-private-${++privateN}`));
 
   function snapshot(): WebState {
     return {
       tabs: tabs.map((t) => {
         const h = t.view.webContents.isDestroyed() ? null : t.view.webContents.navigationHistory;
-        return { id: t.id, title: tabLabel(t.title, t.url), url: t.url, loading: t.loading, canGoBack: !!h?.canGoBack(), canGoForward: !!h?.canGoForward(), error: t.error };
+        return { id: t.id, title: tabLabel(t.title, t.url), url: t.url, loading: t.loading, canGoBack: !!h?.canGoBack(), canGoForward: !!h?.canGoForward(), error: t.error, private: t.private };
       }),
       activeTab: active,
       notice,
@@ -79,7 +99,7 @@ export function createWebBrowser(deps: WebBrowserDeps) {
     }
   }
 
-  function addTab(url: string, activate = true): Tab {
+  function addTab(url: string, activate = true, isPrivate = false): Tab {
     const win = deps.window();
     if (!win || win.isDestroyed()) throw new AppError('NOT_FOUND', 'The window is not available.');
     if (tabs.length >= MAX_WEB_TABS) throw new AppError('VALIDATION', `At most ${MAX_WEB_TABS} browser tabs can be open.`);
@@ -87,12 +107,12 @@ export function createWebBrowser(deps: WebBrowserDeps) {
     creating = true; // tells the app-wide 'web-contents-created' hardening (app origin only) to leave this one alone
     try {
       view = new WebContentsView({
-        webPreferences: { session: profile(), sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webviewTag: false, spellcheck: false },
+        webPreferences: { session: isPrivate ? privateProfile() : profile(), sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webviewTag: false, spellcheck: false },
       });
     } finally {
       creating = false;
     }
-    const tab: Tab = { id: nextId++, view, title: '', url, loading: true, error: null };
+    const tab: Tab = { id: nextId++, view, title: '', url, loading: true, error: null, private: isPrivate };
     view.setVisible(false);
     win.contentView.addChildView(view);
     tabs.push(tab);
@@ -110,7 +130,7 @@ export function createWebBrowser(deps: WebBrowserDeps) {
     wc.setWindowOpenHandler(({ url }) => {
       if (isWebUrl(url)) {
         try {
-          addTab(url);
+          addTab(url, true, tab.private);
         } catch (e) {
           say(e instanceof Error ? e.message : 'Could not open the link.');
         }
@@ -195,9 +215,10 @@ export function createWebBrowser(deps: WebBrowserDeps) {
       } else addTab(r.url);
       return snapshot();
     },
-    tab(action: 'new' | 'select' | 'close', id?: number): WebState {
+    tab(action: 'new' | 'private' | 'select' | 'close', id?: number): WebState {
       notice = null;
       if (action === 'new') addTab('about:blank');
+      else if (action === 'private') addTab('about:blank', true, true);
       else if (action === 'select') {
         if (find(id)) active = id ?? active;
       } else if (id !== undefined) closeTab(id);

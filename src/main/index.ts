@@ -33,6 +33,10 @@ import { createProjectContext, type ProjectContext } from './project-context';
 import { createPreviewMcp } from './preview-mcp';
 import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
+import { discoverSkills } from './skills/discover';
+import { discoverClaudeConfig, readClaudeItem } from './skills/claude-config';
+import { readAgyQuota } from './providers/agy-usage';
+import { readClaudeQuota } from './providers/claude-usage';
 import { createSkills, skillsHandlers } from './skills/installer';
 import { createTaskRunner, taskRunHandlers, type TaskRunnerDeps } from './agent/tasks';
 import { purgeAttachments } from './agent/attachments';
@@ -593,7 +597,11 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       };
     }),
     ...scopedHandlers(projects, ['proof:run', 'proof:history'], (c) => proofHandlers(c.proof)),
-    ...skillsHandlers(skills),
+    'usage:agy': () => readAgyQuota(),
+    'skills:config': () => discoverClaudeConfig({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null }),
+    'skills:readConfig': ({ id }) => readClaudeItem(id),
+    'usage:claude': () => readClaudeQuota(),
+    ...skillsHandlers(skills, () => discoverSkills({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null })),
     ...voiceHandlers(voice),
     'browser:read': ({ url }) => externalBrowser.read(url),
     'chrome:open': ({ url }) => liveChrome.open(url),

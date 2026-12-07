@@ -37,6 +37,11 @@ export interface OpenChatDetail {
 export const openChat = (projectId: string, taskId: string | null): void => {
   window.dispatchEvent(new CustomEvent<OpenChatDetail>(OPEN_CHAT_EVENT, { detail: { projectId, taskId } }));
 };
-export const announceChatDeleted = (taskId: string): void => {
+/** Ctrl+L from the editor: put a file/line reference (e.g. @src/a.ts#L12-20) into that project's chat prompt. */
+export const INSERT_PROMPT_EVENT = 'orbyte:insert-prompt';
+export const insertIntoPrompt = (projectId: string, text: string): void => {
+  window.dispatchEvent(new CustomEvent<{ projectId: string; text: string }>(INSERT_PROMPT_EVENT, { detail: { projectId, text } }));
+};
+export const announceChatDeleted =(taskId: string): void => {
   window.dispatchEvent(new CustomEvent<{ taskId: string }>(CHAT_DELETED_EVENT, { detail: { taskId } }));
 };

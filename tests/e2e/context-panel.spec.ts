@@ -28,7 +28,7 @@ test.afterEach(async () => {
 
 test('Project memory: set up, review, hook preview/install/uninstall, all rendered', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
-  await page.getByRole('button', { name: 'Go to Skills' }).click();
+  await page.getByRole('button', { name: 'Go to Changes' }).click();
   await page.getByRole('button', { name: 'Memory', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Memory' }).getByRole('region', { name: 'Project memory' });
   await panel.getByRole('button', { name: 'Set up', exact: true }).click();

@@ -12,6 +12,8 @@ export const WebTab = z.object({
   canGoBack: z.boolean(),
   canGoForward: z.boolean(),
   error: z.string().max(300).nullable(),
+  /** In-memory profile: nothing is kept after the tab closes. */
+  private: z.boolean().optional(),
 });
 export const WebState = z.object({
   tabs: z.array(WebTab).max(30),
@@ -22,7 +24,7 @@ export const WebState = z.object({
 
 /** Address-bar text: a URL, a host name, or search words. The main process decides which, and refuses unsafe schemes. */
 export const WebGo = z.object({ input: z.string().min(1).max(2048) }).strict();
-export const WebTabAction = z.object({ action: z.enum(['new', 'select', 'close']), id: z.number().int().nonnegative().optional() }).strict();
+export const WebTabAction = z.object({ action: z.enum(['new', 'private', 'select', 'close']), id: z.number().int().nonnegative().optional() }).strict();
 export const WebNav = z.object({ action: z.enum(['back', 'forward', 'reload', 'stop']) }).strict();
 /** Where the page sits in the window, in CSS pixels; `visible` is false whenever another view is showing. */
 export const WebBounds = z

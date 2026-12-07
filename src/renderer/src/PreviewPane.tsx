@@ -45,13 +45,14 @@ export function PreviewPane({ useWs }: { useWs: WorkspaceStore }) {
   return (
     <div ref={paneRef} className={max ? 'preview-pane is-max' : 'preview-pane'}>
       {!hideTools && !max && (
-        <>
+        <div className="preview-side">
           <LivePreviewPanel />
           <LiveChromeView />
           <ProofPanel />
           <MissionPanel />
-        </>
+        </div>
       )}
+      <div className="preview-stage">
       {ok ? (
         <>
           <div className="preview-bar">
@@ -77,6 +78,7 @@ export function PreviewPane({ useWs }: { useWs: WorkspaceStore }) {
           <p className="muted preview-empty">Open an .html or .svg file to preview it here.</p>
         </>
       )}
+      </div>
     </div>
   );
 }

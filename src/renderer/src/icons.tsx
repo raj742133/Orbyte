@@ -1,7 +1,9 @@
 // Lucide icons (ISC licence), fetched once with `better-icons get lucide:<name>` and inlined:
 // no runtime icon CDN, no network. chevron*, file, gitBranch, x, plus, square, search, logo were added in the UI pass
 // (lucide shapes; `logo` is Orbyte's own mark). Decorative only: every use sits next to a visible text label.
+// Three sets are drawn per icon and CSS shows one by design: Tabler (Warp, Drift), Lucide (Glass), Lucide + duotone/solid (Bento).
 import type { ReactNode } from 'react';
+import { TABLER } from './icons-tabler';
 
 const ICONS = {
   folder: <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />,
@@ -150,15 +152,34 @@ const ICONS = {
   key: <><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></>,
   mic: <><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></>,
   palette: <><path d="M12 22a1 1 0 0 1 0-20a10 9 0 0 1 10 9a5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></>,
+  star: <path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" />,
   sidebar: <><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></>,
 } satisfies Record<string, ReactNode>;
+
+/* Bento design: the same Lucide shapes, drawn rounder and with a soft duotone fill (DUO) so tiles read as filled objects
+   rather than wire. Only disclosure triangles and the send/stop glyphs stay solid. Every icon is rendered with both
+   sets and CSS shows one, so switching design never re-renders the tree. */
+const BENTO: Partial<Record<keyof typeof ICONS, ReactNode>> = {
+  send: <path d="M2 21l21-9L2 3v7l14 2-14 2z" />,
+  chevronRight: <path d="M9 5.5l8 6.5-8 6.5z" />,
+  chevronLeft: <path d="M15 5.5l-8 6.5 8 6.5z" />,
+  chevronDown: <path d="M5.5 9h13L12 17z" />,
+  square: <path d="M5 5h14v14H5z" />,
+};
+
+/** Icons whose closed shapes take a translucent fill in Bento (see design.css .icon-duo). */
+const DUO = new Set<keyof typeof ICONS>([
+  'folder', 'folderPlus', 'folderOpen', 'file', 'filePlus', 'fileText', 'fileCode', 'bot', 'terminal', 'preview', 'puzzle',
+  'settings', 'box', 'cpu', 'sidebar', 'palette', 'message', 'layers', 'image', 'lock', 'shield', 'user', 'video', 'globe',
+  'flask', 'mic', 'sparkles', 'zap', 'panelTop',
+]);
 
 export type IconName = keyof typeof ICONS;
 
 export function Icon({ name }: { name: IconName }) {
   return (
     <svg
-      className="icon"
+      className={DUO.has(name) ? 'icon icon-duo' : 'icon'}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -168,7 +189,13 @@ export function Icon({ name }: { name: IconName }) {
       aria-hidden="true"
       focusable="false"
     >
-      {ICONS[name]}
+      {TABLER[name] ? <g className="ig-tab">{TABLER[name]}</g> : null}
+      <g className="ig-std">{ICONS[name]}</g>
+      {BENTO[name] ? (
+        <g className="ig-alt" fill="currentColor" stroke="none" fillRule="evenodd">
+          {BENTO[name]}
+        </g>
+      ) : null}
     </svg>
   );
 }

@@ -29,7 +29,7 @@ test.afterEach(async () => {
 
 test('Session panel: environment, instructions saved to CLAUDE.md, memory dialog', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
-  await page.getByRole('button', { name: 'Go to Skills' }).click();
+  await page.getByRole('button', { name: 'Go to Changes' }).click();
   const panel = page.getByRole('region', { name: 'Session' });
   await expect(panel.getByText('This computer')).toBeVisible();
   await expect(panel.getByText('Background tasks')).toBeVisible();

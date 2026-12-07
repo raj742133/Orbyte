@@ -27,7 +27,7 @@ test('Skills panel lists nothing on a fresh profile and refuses a non-GitHub sou
   await expect(skills.getByTestId('skills-empty')).toHaveText('No skills installed.');
 
   await skills.getByLabel('GitHub source').fill('https://evil.example/owner/repo');
-  await skills.getByRole('button', { name: 'Inspect' }).click();
+  await skills.getByRole('button', { name: 'Inspect', exact: true }).click();
   await expect(skills.getByTestId('skills-error')).toContainText('GitHub source');
   await expect(skills.getByTestId('skills-preview')).toHaveCount(0);
   expect(readdirSync(userData)).not.toContain('skills');

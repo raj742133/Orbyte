@@ -13,8 +13,8 @@ import { Icon, type IconName } from './icons';
 import { DictationNotes, VoiceWave } from './DictationNotes';
 import { MAX_ITEMS, prepareFile, type Attached } from './attach';
 import { ChatTree } from './ChatTree';
-import { UsageMeters, kfmt, reset } from './UsageMeters';
-import { CHAT_DELETED_EVENT, OPEN_CHAT_EVENT, type OpenChatDetail } from './projects-context';
+import { UsageMeters, kfmt, reset, type DayTotals } from './UsageMeters';
+import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, type OpenChatDetail } from './projects-context';
 import { useProjectId } from './project-api';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
@@ -273,7 +273,7 @@ export const SIGN_IN_EVENT = 'orbyte:agy-sign-in';
 /** The Terminal may not be mounted while the Assistant is shown, so the request is also remembered until it is. */
 /** Usage a CLI reported on its last run. Shows only what the CLI exposes; plain text. */
 function UsageLine({ usage, cli }: { usage?: UsageEvent; cli: 'claude' | 'agy' }) {
-  if (!usage) return <p className="muted small composer-note">{cli === 'claude' ? 'Usage shows here after the first run.' : 'Antigravity does not expose its limits; token use shows here after a run.'}</p>;
+  if (!usage) return <p className="muted small composer-note">{cli === 'claude' ? 'Usage shows here after the first run.' : 'Token use shows here after a run; account limits are in the Usage card.'}</p>;
   const parts: Array<[string, string]> = [];
   if (usage.fiveHour) parts.push([`5h ${Math.round(usage.fiveHour.used * 100)}%`, reset(usage.fiveHour.resetsAt)]);
   if (usage.sevenDay) parts.push([`Week ${Math.round(usage.sevenDay.used * 100)}%`, reset(usage.sevenDay.resetsAt)]);
@@ -324,6 +324,16 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     } catch {
       return {};
     }
+  });
+  const [agyDay, setAgyDay] = useState<DayTotals>(() => {
+    const today = new Date().toDateString();
+    try {
+      const raw = JSON.parse(localStorage.getItem('orbyte:usage-agy') ?? 'null') as DayTotals | null;
+      if (raw && raw.day === today && typeof raw.runs === 'number') return raw;
+    } catch {
+      /* fall through to an empty day */
+    }
+    return { day: today, inTokens: 0, outTokens: 0, runs: 0 };
   });
   const [tasks, setTasks] = useState<TaskRun[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -444,9 +454,17 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
       setOpen((cur) => (cur === id ? null : cur));
       void refresh();
     };
+    const onInsert = (e: Event) => {
+      const d = (e as CustomEvent<{ projectId: string; text: string }>).detail;
+      if (d.projectId !== myProjectId) return;
+      setPrompt((cur) => (cur && !/\s$/.test(cur) ? `${cur} ${d.text} ` : `${cur}${d.text} `).slice(0, 8000));
+      requestAnimationFrame(() => [...document.querySelectorAll<HTMLTextAreaElement>('#asst-prompt')].find((el) => el.offsetParent !== null)?.focus());
+    };
     window.addEventListener(OPEN_CHAT_EVENT, onOpen);
     window.addEventListener(CHAT_DELETED_EVENT, onDeleted);
+    window.addEventListener(INSERT_PROMPT_EVENT, onInsert);
     return () => {
+      window.removeEventListener(INSERT_PROMPT_EVENT, onInsert);
       window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
       window.removeEventListener(CHAT_DELETED_EVENT, onDeleted);
     };
@@ -469,7 +487,20 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   // Usage the CLIs report after each run (limits are account-wide, so the latest report wins). Kept across restarts.
   useEffect(
     () =>
-      api.events?.on('tasks:usage', (u) =>
+      api.events?.on('tasks:usage', (u) => {
+        if (u.cli === 'agy' && u.inputTokens !== undefined) {
+          setAgyDay((d) => {
+            const today = new Date().toDateString();
+            const base = d.day === today ? d : { day: today, inTokens: 0, outTokens: 0, runs: 0 };
+            const next = { day: today, inTokens: base.inTokens + u.inputTokens!, outTokens: base.outTokens + (u.outputTokens ?? 0), runs: base.runs + 1 };
+            try {
+              localStorage.setItem('orbyte:usage-agy', JSON.stringify(next));
+            } catch {
+              /* storage is optional */
+            }
+            return next;
+          });
+        }
         setUsage((m) => {
           const next = { ...m, [u.cli]: { ...m[u.cli], ...u, fiveHour: u.fiveHour ?? m[u.cli]?.fiveHour, sevenDay: u.sevenDay ?? m[u.cli]?.sevenDay } };
           try {
@@ -478,8 +509,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             /* storage is optional */
           }
           return next;
-        }),
-      ),
+        });
+      }),
     [api],
   );
 
@@ -1237,7 +1268,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
         </section>
 
         {/* Chat layout only (hidden by CSS elsewhere). */}
-        <UsageMeters usage={usage} />
+        <UsageMeters usage={usage} agyDay={agyDay} />
       </aside>
     </div>
   );

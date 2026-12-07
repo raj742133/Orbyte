@@ -113,3 +113,35 @@ export type InstalledSkill = z.infer<typeof InstalledSkill>;
 
 export const SkillList = z.object({ projectAvailable: z.boolean(), skills: z.array(InstalledSkill).max(400) }).strict();
 export type SkillList = z.infer<typeof SkillList>;
+
+/** A skill the Claude Code CLI loads by itself (read-only; Orbyte neither installs nor toggles these). No paths. */
+export const LocalSkill = z
+  .object({
+    name: z.string().max(80),
+    description: z.string().max(500),
+    origin: z.enum(['user', 'project', 'plugin']),
+    plugin: z.string().max(80).optional(),
+  })
+  .strict();
+export type LocalSkill = z.infer<typeof LocalSkill>;
+
+export const LocalSkillList = z.object({ skills: z.array(LocalSkill).max(400), truncated: z.boolean() }).strict();
+export type LocalSkillList = z.infer<typeof LocalSkillList>;
+
+/** Claude pane: one skill, agent, slash command or rule file Claude Code loads. id is opaque; projectPath only for project items. */
+export const ClaudeItem = z
+  .object({
+    id: z.string().max(300),
+    kind: z.enum(['skill', 'agent', 'command', 'rule']),
+    origin: z.enum(['user', 'project', 'plugin']),
+    name: z.string().max(120),
+    description: z.string().max(500),
+    plugin: z.string().max(80).optional(),
+    projectPath: z.string().max(500).optional(),
+  })
+  .strict();
+export type ClaudeItem = z.infer<typeof ClaudeItem>;
+export const ClaudeItemList = z.object({ items: z.array(ClaudeItem).max(600), truncated: z.boolean() }).strict();
+export type ClaudeItemList = z.infer<typeof ClaudeItemList>;
+export const ClaudeItemText = z.object({ text: z.string().max(70_000), truncated: z.boolean() }).strict();
+export type ClaudeItemText = z.infer<typeof ClaudeItemText>;
