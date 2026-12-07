@@ -26,6 +26,8 @@ import { ProjectTabs } from './ProjectTabs';
 import { StatusLine } from './StatusLine';
 import { CommandBar } from './CommandBar';
 import { applyDesign } from './design';
+import { applyBackground, applyTranslucent, getTranslucent } from './appearance';
+import { OPEN_PATH_EVENT, type OpenPathDetail } from './term-links';
 import type { ProjectSummary } from '../../shared/schemas/projects';
 import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
 import '@astryxdesign/core/reset.css';
@@ -43,6 +45,8 @@ import { BrowserPanel } from './BrowserPanel';
 const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
 
 applyDesign();
+applyBackground();
+if (getTranslucent()) void applyTranslucent(true);
 const useStore = createAppStore(window.orbyte);
 void useStore.getState().load();
 
@@ -89,6 +93,19 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
     }),
     [id, useWs],
   );
+  // Ctrl/Cmd+click on a path in this project's terminal: open it (paths under the folder become relative; main still checks them).
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const d = (e as CustomEvent<OpenPathDetail>).detail;
+      if (!d || d.projectId !== id) return;
+      const root = useWs.getState().info?.root;
+      let p = d.path.replace(/^\.[\\/]/, '');
+      if (root && p.toLowerCase().startsWith(root.toLowerCase())) p = p.slice(root.length).replace(/^[\\/]+/, '');
+      void useWs.getState().openAt(p.replace(/\\/g, '/'), d.line);
+    };
+    window.addEventListener(OPEN_PATH_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_PATH_EVENT, onOpen);
+  }, [id, useWs]);
   // A folder opened or closed from the Explorer (not the project strip) must update the project list right away.
   useEffect(
     () => useWs.subscribe((s, prev) => {

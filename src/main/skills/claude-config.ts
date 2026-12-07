@@ -1,10 +1,10 @@
 // Claude pane (Drift-style): the skills, agents, slash commands and rules (CLAUDE.md / .claude/rules) that Claude Code
-// loads for this project and for the user, in one list, with a read-only preview. Read-only: nothing is written, run or
-// sent. The renderer gets names, descriptions and an opaque id; absolute paths stay here. A project item also carries its
+// loads for this project and for the user, in one list, with a preview. Your own and project items can be edited and new
+// ones created from a template (only on a click); plugin items are read-only. Nothing is run or sent. The renderer gets names, descriptions and an opaque id; absolute paths stay here. A project item also carries its
 // project-relative path so the editor can open it (the renderer already sees project-relative paths). File text is
 // untrusted and only ever displayed as plain text.
-import { lstat, open, readdir } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { lstat, mkdir, open, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 import type { ClaudeItem, ClaudeItemList, ClaudeItemText } from '../../shared/schemas/skills';
 import { AppError } from '../errors';
 import { type DiscoverRoots, discoverSkills, head, parseFrontmatter, skillFile } from './discover';
@@ -83,4 +83,40 @@ export async function readClaudeItem(id: string): Promise<ClaudeItemText> {
   } finally {
     await fh.close();
   }
+}
+
+/** Saves edited text over an item from the last listing. Only your own and project items; plugin items stay read-only. */
+export async function writeClaudeItem(id: string, text: string): Promise<{ saved: boolean }> {
+  const file = files.get(id);
+  if (!file) throw new AppError('NOT_FOUND', 'That item is no longer listed. Refresh the list.');
+  if (id.split(':')[1] === 'plugin') throw new AppError('VALIDATION', 'Plugin items are read-only.');
+  const st = await lstat(file);
+  if (!st.isFile()) throw new AppError('NOT_FOUND', 'That item is not a file.');
+  if (st.size > MAX_READ) throw new AppError('VALIDATION', 'That file is too large to edit here; open it in an editor.');
+  await writeFile(file, text, 'utf8');
+  return { saved: true };
+}
+
+export const NEW_ITEM_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const TEMPLATES = {
+  agent: (n: string) => `---\nname: ${n}\ndescription: When Claude should use this agent\n---\n\nYou are a focused agent. Describe its job here.\n`,
+  command: () => `---\ndescription: What this command does\n---\n\nThe prompt Claude runs when you type this command. $ARGUMENTS is what follows it.\n`,
+  skill: (n: string) => `---\nname: ${n}\ndescription: When Claude should use this skill\n---\n\n# ${n}\n\nSteps Claude follows.\n`,
+  rule: (n: string) => `# ${n}\n\nA rule Claude follows in this scope.\n`,
+} as const;
+
+/** Creates a new agent, command, skill or rule from a template, for you (~/.claude) or this project (.claude). Never overwrites. */
+export async function createClaudeItem(roots: DiscoverRoots, req: { kind: keyof typeof TEMPLATES; scope: 'user' | 'project'; name: string }): Promise<ClaudeItemList> {
+  if (!NEW_ITEM_NAME.test(req.name)) throw new AppError('VALIDATION', 'Use lowercase letters, digits and dashes.');
+  if (req.scope === 'project' && !roots.projectRoot) throw new AppError('VALIDATION', 'Open a folder first.');
+  const base = req.scope === 'user' ? roots.claudeHome : join(roots.projectRoot!, '.claude');
+  const file = req.kind === 'skill' ? join(base, 'skills', req.name, 'SKILL.md') : join(base, `${req.kind}s`, `${req.name}.md`);
+  await mkdir(dirname(file), { recursive: true });
+  try {
+    await writeFile(file, TEMPLATES[req.kind](req.name), { encoding: 'utf8', flag: 'wx' });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError('VALIDATION', 'An item with that name already exists.');
+    throw e;
+  }
+  return discoverClaudeConfig(roots);
 }

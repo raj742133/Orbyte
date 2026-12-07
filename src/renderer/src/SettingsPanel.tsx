@@ -1,6 +1,7 @@
 import { Icon } from './icons';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { DESIGNS, DESIGN_LABELS, getDesign, setDesign, subscribeDesign } from './design';
+import { BackgroundPicker, TranslucentToggle, UpdateCheck } from './BackgroundPicker';
 import { Button } from '@astryxdesign/core/Button';
 import { ACCENTS, THEMES } from '../../shared/schemas/app';
 import type { GithubState } from '../../shared/schemas/github';
@@ -184,6 +185,9 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
             </div>
             <p className="settings-hint">Warp: flat, dense panes. Drift: slate panes split by hairlines, the assistant in the middle and the editor on the right. Glass: translucent panels over a gradient. Bento: rounded tiles, mirrored sides, a bottom dock and its own icons.</p>
           </fieldset>
+          <BackgroundPicker />
+          <TranslucentToggle />
+          <UpdateCheck />
           </section>
           <section className="settings-card" id="settings-memory">
           <h3 className="settings-section">Project memory</h3>

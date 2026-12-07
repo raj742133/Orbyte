@@ -81,6 +81,11 @@ test('opens the fixture, edits and saves a file, and shows its Git diff', async 
   const diff = page.getByTestId('git-diff');
   await expect(diff).toContainText('+export const added = 42;');
   await expect(diff).toContainText('src/hello.ts');
+
+  // Per-change undo: the one hunk goes back to the committed text, on disk and in the open editor.
+  await diff.getByRole('button', { name: 'Revert this change' }).first().click();
+  await expect.poll(() => readFileSync(join(ws, 'src', 'hello.ts'), 'utf8')).not.toContain('export const added = 42;');
+  expect(readFileSync(join(ws, 'src', 'hello.ts'), 'utf8').startsWith('export const greeting = "hello";\n')).toBe(true);
 });
 
 test('+ in the project strip opens the folder picker, names the tab after the folder and turns its dot green', async () => {
@@ -105,6 +110,7 @@ test('Assistant provider and model choices survive the periodic project refresh'
   await f.locator('input[type=checkbox]').check();
   await f.getByRole('button', { name: 'Connect' }).click();
   const provider = page.locator('select#provider-composer');
+  await expect(provider.locator('option')).toHaveCount(2);
   const ids = await provider.locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
   await provider.selectOption(ids[1]!);
   await page.locator('select[aria-label="Model"]').selectOption('gemini-3.8-flash-low');

@@ -1,6 +1,8 @@
 // Channel names only — no zod import, so the sandboxed preload stays dependency-free.
 export const CHANNELS = [
   'app:getInfo',
+  'app:setTranslucent',
+  'app:checkUpdate',
   'projects:list',
   'projects:open',
   'projects:close',
@@ -71,6 +73,8 @@ export const CHANNELS = [
   'providers:setEnabled',
   'providers:route',
   'tasks:list',
+  'tasks:search',
+  'tasks:fork',
   'tasks:events',
   'tasks:export',
   'tasks:delete',
@@ -115,6 +119,8 @@ export const CHANNELS = [
   'skills:discover',
   'skills:config',
   'skills:readConfig',
+  'skills:writeConfig',
+  'skills:createConfig',
   'usage:agy',
   'usage:claude',
   'skills:inspect',

@@ -3,12 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrbyteApi } from '../../shared/ipc/api';
 import type { WorkspaceStore } from './workspace-store';
+import { openChat, useProjects } from './projects-context';
+import { scopedApi } from './project-api';
 
 type Mode = 'files' | 'search';
 interface Hit {
   path: string;
   line?: number;
   text?: string;
+  /** Set for a chat match (Ctrl+P also finds chats in every open project by title). */
+  chat?: { projectId: string; taskId: string; project: string };
+  /** A match in a chat's message text rather than its title. */
+  said?: boolean;
 }
 
 /** Subsequence score: higher is better, -1 = no match. Rewards basename hits, consecutive runs and word starts. */
@@ -43,6 +49,29 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
   const [sel, setSel] = useState(0);
   const seq = useRef(0);
   const input = useRef<HTMLInputElement>(null);
+  const projects = useProjects();
+  // Message text matches across every open folder's chats (Ctrl+P), fetched after a short pause in typing.
+  const [said, setSaid] = useState<Hit[]>([]);
+  useEffect(() => {
+    const q = query.trim();
+    if (mode !== 'files' || q.length < 2 || !projects) {
+      setSaid([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      void Promise.all(
+        projects.list.filter((p) => p.name !== null).map(async (p) => {
+          const r = await scopedApi(window.orbyte, p.id).tasks.search({ query: q }).catch(() => null);
+          return r && r.ok ? r.data.map((h) => ({ path: h.snippet, chat: { projectId: p.id, taskId: h.taskId, project: projects.labelOf(p.id) }, said: true })) : [];
+        }),
+      ).then((rows) => live && setSaid(rows.flat().slice(0, 8)));
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [mode, query, projects]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -104,13 +133,23 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
 
   const hits: Hit[] = useMemo(() => {
     if (mode === 'search') return found;
-    return all
+    const chats: Hit[] = !query.trim() || !projects
+      ? []
+      : Object.entries(projects.chats)
+          .flatMap(([pid, rows]) => (rows ?? []).map((t) => ({ pid, t, title: t.title || `Task ${t.id.slice(0, 8)}` })))
+          .map((x) => ({ ...x, s: fuzzyScore(x.title, query) }))
+          .filter((x) => x.s >= 0)
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 6)
+          .map((x) => ({ path: x.title, chat: { projectId: x.pid, taskId: x.t.id, project: projects.labelOf(x.pid) } }));
+    const titled = new Set(chats.map((c) => c.chat!.taskId));
+    return chats.concat(said.filter((h) => !titled.has(h.chat!.taskId)), all
       .map((path) => ({ path, s: fuzzyScore(path, query) }))
       .filter((x) => x.s >= 0)
       .sort((a, b) => b.s - a.s || a.path.localeCompare(b.path))
       .slice(0, 50)
-      .map((x) => ({ path: x.path }));
-  }, [mode, all, found, query]);
+      .map((x) => ({ path: x.path })));
+  }, [mode, all, found, query, projects, said]);
 
   const close = () => {
     seq.current++;
@@ -119,6 +158,11 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
   const choose = (h: Hit | undefined) => {
     if (!h) return;
     close();
+    if (h.chat) {
+      projects?.select(h.chat.projectId);
+      openChat(h.chat.projectId, h.chat.taskId);
+      return;
+    }
     void useWs.getState().openAt(h.path, h.line);
   };
 
@@ -135,7 +179,7 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
             aria-expanded="true"
             aria-controls="finder-list"
             aria-label={mode === 'files' ? 'Go to file' : 'Search text'}
-            placeholder={mode === 'files' ? 'Go to file by name' : 'Search in files'}
+            placeholder={mode === 'files' ? 'Go to file or chat by name' : 'Search in files'}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -167,15 +211,15 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
         <ul className="finder-list" id="finder-list" role="listbox" aria-label="Results">
           {hits.map((h, i) => (
             <li
-              key={`${h.path}:${h.line ?? 0}`}
+              key={h.chat ? `${h.said ? 'said' : 'chat'}:${h.chat.taskId}` : `${h.path}:${h.line ?? 0}`}
               role="option"
               aria-selected={i === idx}
               className="finder-item"
               onMouseMove={() => setSel(i)}
               onClick={() => choose(h)}
             >
-              <span className="finder-name">{h.line ? `${h.path}:${h.line}` : h.path.slice(h.path.lastIndexOf('/') + 1)}</span>
-              <span className="finder-sub">{h.line ? h.text : h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''}</span>
+              <span className="finder-name">{h.chat ? <><span className="finder-kind">{h.said ? 'Message' : 'Chat'}</span> {h.path}</> : h.line ? `${h.path}:${h.line}` : h.path.slice(h.path.lastIndexOf('/') + 1)}</span>
+              <span className="finder-sub">{h.chat ? h.chat.project : h.line ? h.text : h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''}</span>
             </li>
           ))}
         </ul>

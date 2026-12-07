@@ -1403,3 +1403,80 @@ button.astryx-button[aria-disabled='true'] {
 .cc-item .skills-origin { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-line { overflow: hidden; line-height: 1; }
 .status-line-sum { align-items: center; }
+
+/* Project group colours (Chat sidebar) */
+.chat-group[data-colored] { box-shadow: inset 2px 0 0 var(--proj-color); }
+.chat-group[data-colored] .proj-avatar { background: var(--proj-color); color: #0b0d12; }
+.proj-colors { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 4px; }
+.proj-swatch { width: 16px; height: 16px; min-width: 0; padding: 0; border-radius: 50%; border: 1px solid rgb(0 0 0 / 0.25); cursor: pointer; }
+.proj-swatch[aria-checked='true'] { outline: 2px solid var(--fg, #fff); outline-offset: 1px; }
+.finder-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 5px; border-radius: 4px; background: var(--accent-soft, rgb(91 156 255 / .18)); color: var(--accent, #5b9cff); margin-right: 4px; }
+.sp-h-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-seg { display: inline-flex; border: 1px solid var(--border, rgb(255 255 255 / .12)); border-radius: 6px; overflow: hidden; }
+.sp-seg button { font-size: 11px; padding: 2px 8px; background: transparent; border: 0; color: var(--fg-muted, inherit); cursor: pointer; }
+.sp-seg button[aria-pressed='true'] { background: var(--accent-soft, rgb(91 156 255 / .18)); color: var(--fg, inherit); }
+
+/* Antigravity-style composer: outer card, where/what row, inner prompt box, round send */
+.composer { background: #0f1013; border: 1px solid rgb(255 255 255 / .08); border-radius: 18px; padding: 6px; box-shadow: none; }
+.composer-top { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; color: rgb(255 255 255 / .62); font-size: 13px; }
+.composer-env { display: inline-flex; align-items: center; gap: 6px; }
+.composer-env svg { width: 15px; height: 15px; }
+.composer-proj { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+.composer-proj select { appearance: none; background: transparent; border: 0; color: inherit; font: inherit; padding: 0 16px 0 0; cursor: pointer; max-width: 220px; text-overflow: ellipsis; }
+.composer-proj select option { background: #16171b; color: #e6e6e6; }
+.composer-proj svg { position: absolute; right: 0; width: 12px; height: 12px; pointer-events: none; }
+.composer-box { background: #16171b; border: 1px solid rgb(255 255 255 / .09); border-radius: 14px; padding: 10px 10px 8px 14px; display: flex; flex-direction: column; gap: 6px; }
+.composer-box:focus-within { border-color: rgb(255 255 255 / .18); }
+.composer-box textarea#asst-prompt { background: transparent; border: 0; box-shadow: none; padding: 2px 0; resize: none; font-size: 14px; outline: none; }
+.composer-box .composer-bar { gap: 6px; }
+.composer-box .pill-select { background: transparent; border: 0; }
+.composer-box .composer-plus svg { width: 18px; height: 18px; }
+.mode-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; color: inherit; padding: 4px 8px; border-radius: 8px; }
+.mode-pill:hover { background: rgb(255 255 255 / .06); }
+.mode-pill svg { width: 14px; height: 14px; }
+.composer-box .send { width: 32px; height: 32px; border-radius: 50%; background: #f4f4f5; color: #0b0b0d; border: 0; }
+.composer-box .send:disabled { background: rgb(255 255 255 / .55); color: #0b0b0d; opacity: 1; }
+.composer-box .send svg { width: 16px; height: 16px; }
+[data-theme='light'] .composer, [data-mode='light'] .composer { background: #f4f4f6; border-color: rgb(0 0 0 / .08); }
+[data-theme='light'] .composer-box, [data-mode='light'] .composer-box { background: #fff; border-color: rgb(0 0 0 / .1); }
+[data-theme='light'] .composer-top, [data-mode='light'] .composer-top { color: rgb(0 0 0 / .6); }
+[data-theme='light'] .composer-box .send, [data-mode='light'] .composer-box .send { background: #111; color: #fff; }
+.composer-box .composer-bar { flex-wrap: nowrap; min-width: 0; }
+.composer-box .composer-bar > * { flex-shrink: 0; }
+.composer-box .composer-bar .pill-select, .composer-box .mode-pill, .composer-top { font-family: var(--font-sans, inherit); letter-spacing: 0; }
+.composer-box .composer-bar .pill-select { min-width: 0; flex-shrink: 1; overflow: hidden; }
+.composer-box .composer-bar .pill-select select { text-overflow: ellipsis; min-width: 0; }
+@container (max-width: 520px) { .mode-pill span { display: none; } }
+.composer-box .mode-pill span, .composer-box .skills-chip span { white-space: nowrap; }
+.composer-box { container-type: inline-size; }
+
+/* Background image (Settings > Appearance): a faint layer over the whole window that never takes the mouse. */
+[data-bg] body::after { content: ''; position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; background: var(--bg-image) center / cover no-repeat; opacity: var(--bg-strength, .14); }
+.bg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bg-thumb { width: 72px; height: 44px; border-radius: 6px; background: center / cover no-repeat; border: 1px solid var(--border, rgb(255 255 255 / .12)); }
+.bg-row input[type='range'] { width: 160px; }
+
+/* See-through window: surfaces become partly transparent so the native acrylic/vibrancy shows. */
+:root[data-translucent], :root[data-translucent] body, :root[data-translucent] #root, :root[data-translucent] .projects-root, :root[data-translucent] .project-views { background: transparent !important; }
+:root[data-translucent] {
+  --surface-0: color-mix(in srgb, var(--ink-950) 55%, transparent);
+  --surface-1: color-mix(in srgb, var(--ink-925) 62%, transparent);
+  --surface-2: color-mix(in srgb, var(--ink-900) 70%, transparent);
+  --surface-3: color-mix(in srgb, var(--ink-850) 78%, transparent);
+}
+:root[data-translucent][data-theme='light'] {
+  --surface-0: color-mix(in srgb, var(--slate-0) 55%, transparent);
+  --surface-1: color-mix(in srgb, var(--slate-0) 62%, transparent);
+  --surface-2: color-mix(in srgb, var(--slate-50) 70%, transparent);
+  --surface-3: color-mix(in srgb, var(--slate-100) 78%, transparent);
+}
+:root[data-translucent] .workbench { background: transparent; }
+.cc-new { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border, rgb(255 255 255 / .08)); }
+.cc-new select, .cc-new input { font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border, rgb(255 255 255 / .12)); background: var(--surface-2, transparent); color: inherit; }
+.cc-new input { flex: 1; min-width: 140px; }
+.cc-edit { width: 100%; flex: 1; min-height: 260px; resize: vertical; font-family: var(--font-mono, monospace); font-size: 12px; line-height: 1.5; padding: 10px; border-radius: 8px; border: 1px solid var(--border, rgb(255 255 255 / .12)); background: var(--surface-1, transparent); color: inherit; }
+.diff-hunks { display: flex; flex-direction: column; gap: 6px; }
+.diff-hunk { position: relative; border: 1px solid var(--border, rgb(255 255 255 / .08)); border-radius: 6px; }
+.diff-hunk pre, .diff-head { margin: 0; }
+.diff-revert { position: absolute; top: 4px; right: 4px; font-size: 11px; opacity: .75; }
+.diff-hunk:hover .diff-revert { opacity: 1; }

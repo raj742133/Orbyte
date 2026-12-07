@@ -78,6 +78,8 @@ const scopedNone = z.object({ projectId: ProjectId.optional() }).strict().option
 
 export const CONTRACT = {
   'app:getInfo': { request: NoArgs, response: AppInfo, permission: 'read' },
+  'app:setTranslucent': { request: z.object({ on: z.boolean() }).strict(), response: z.object({ applied: z.boolean() }).strict(), permission: 'write' },
+  'app:checkUpdate': { request: NoArgs, response: z.object({ current: z.string(), latest: z.string().nullable(), newer: z.boolean(), url: z.string().nullable(), note: z.string().nullable() }).strict(), permission: 'read' },
   'projects:list': { request: NoArgs, response: z.array(ProjectSummary), permission: 'read' },
   'projects:open': { request: NoArgs, response: ProjectSummary, permission: 'write' },
   'projects:close': { request: z.object({ id: ProjectId }).strict(), response: z.object({ closed: z.boolean() }).strict(), permission: 'write' },
@@ -166,6 +168,8 @@ export const CONTRACT = {
   'providers:route': { request: RouteRequest, response: RouteDecision, permission: 'read' },
   // Flight Recorder reads are allowed in safe mode (they fail with SAFE_MODE when there is no DB at all).
   'tasks:list': { request: scopedNone, response: z.array(TaskRun), permission: 'read' },
+  'tasks:search': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ taskId: z.string(), snippet: z.string() }).strict()), permission: 'read' },
+  'tasks:fork': { request: scoped(TaskIdRequest), response: TaskRun, permission: 'write' },
   'tasks:events': { request: TaskIdRequest, response: z.array(AgentEvent), permission: 'read' },
   'tasks:export': { request: TaskIdRequest, response: TaskExport, permission: 'read' },
   // Deleting history is a write: blocked in safe mode, refused for open tasks.
@@ -220,6 +224,8 @@ export const CONTRACT = {
   'skills:discover': { request: NoArgs, response: LocalSkillList, permission: 'read' },
   // Claude pane: read-only listing and preview of skills/agents/commands/rules Claude Code loads.
   'skills:config': { request: NoArgs, response: ClaudeItemList, permission: 'read' },
+  'skills:writeConfig': { request: z.object({ id: z.string().min(1).max(300), text: z.string().max(64 * 1024) }).strict(), response: z.object({ saved: z.boolean() }).strict(), permission: 'write' },
+  'skills:createConfig': { request: z.object({ kind: z.enum(['agent', 'command', 'skill', 'rule']), scope: z.enum(['user', 'project']), name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) }).strict(), response: ClaudeItemList, permission: 'write' },
   'skills:readConfig': { request: z.object({ id: z.string().min(1).max(300) }).strict(), response: ClaudeItemText, permission: 'read' },
   // Runs `agy usage --json` (fixed argv, the user's own CLI and sign-in). Orbyte never reads that sign-in.
   'usage:agy': { request: NoArgs, response: AgyQuota, permission: 'read' },

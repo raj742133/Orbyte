@@ -142,6 +142,8 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
   const [dialog, setDialog] = useState<null | 'instructions' | 'memory'>(null);
   const [menu, setMenu] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [onlySession, setOnlySession] = useState(false);
+  const sessionPaths = useWs((s) => s.sessionPaths);
 
   const refresh = useCallback(async () => {
     const [g, t] = await Promise.all([api.git.status(), api.tasks.list()]);
@@ -171,7 +173,8 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
   const folder = info?.name ?? null;
   const files = git?.files ?? [];
   const outputs = files.filter(isNewFile);
-  const changes = files.filter((f) => !isNewFile(f));
+  const allChanges = files.filter((f) => !isNewFile(f));
+  const changes = onlySession ? allChanges.filter((f) => sessionPaths.includes(f.path)) : allChanges;
   const running = tasks.filter((t) => ACTIVE.has(t.status));
   const recent = tasks.filter((t) => !ACTIVE.has(t.status)).slice(0, 4);
   const pct = contextPercent(usage);
@@ -242,7 +245,15 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
         <p className="small muted">New files appear here.</p>
       )}
 
-      <h3 className="sp-h">Changes</h3>
+      <div className="sp-h-row">
+        <h3 className="sp-h">Changes</h3>
+        {git?.isRepo ? (
+          <div className="sp-seg" role="group" aria-label="Show changes">
+            <button type="button" aria-pressed={!onlySession} onClick={() => setOnlySession(false)}>All</button>
+            <button type="button" aria-pressed={onlySession} title="Only files the assistant changed since Orbyte started" onClick={() => setOnlySession(true)}>This session</button>
+          </div>
+        ) : null}
+      </div>
       {changes.length ? (
         <ul className="sp-list">
           {changes.slice(0, 8).map((f) => (
@@ -254,7 +265,7 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
           {changes.length > 8 ? <li className="small muted">+{changes.length - 8} more</li> : null}
         </ul>
       ) : (
-        <p className="small muted">{git?.isRepo ? 'Working tree is clean.' : 'Not a git repository.'}</p>
+        <p className="small muted">{!git?.isRepo ? 'Not a git repository.' : onlySession && allChanges.length ? 'The assistant has not changed any of these files this session.' : 'Working tree is clean.'}</p>
       )}
 
       <h3 className="sp-h">Background tasks</h3>
