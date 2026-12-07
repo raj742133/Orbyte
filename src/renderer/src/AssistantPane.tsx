@@ -302,6 +302,14 @@ const requestSignIn = (cmd: 'agy' | 'claude auth login') => {
   signInRequest.cmd = cmd;
   window.dispatchEvent(new Event(SIGN_IN_EVENT));
 };
+/** Resumes a Claude Code session in the Terminal. Only a UUID gets through, so the typed line is always "claude --resume <uuid>". */
+export const requestResume = (sessionId: string): boolean => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) return false;
+  signInRequest.pending = true;
+  signInRequest.cmd = `claude --resume ${sessionId}`;
+  window.dispatchEvent(new Event(SIGN_IN_EVENT));
+  return true;
+};
 function isLoginCli(p: Provider | null): boolean {
   if (p?.kind === 'claude-code') return true;
   if (!p || p.kind !== 'agent-cli') return false;

@@ -82,7 +82,7 @@ test('a follow-up typed in an open chat continues that chat; New chat starts a s
   });
   await page.reload();
   await page.waitForSelector('.workbench');
-  await page.getByRole('button', { name: 'Open folder' }).click();
+  // The folder main still has open comes back by itself after a reload (restart restore).
   await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await page.getByRole('button', { name: 'Chat history' }).click();

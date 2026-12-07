@@ -15,7 +15,7 @@ import { SkillsPanel } from './SkillsPanel';
 import { SessionPanel } from './SessionPanel';
 import { ScmPanel } from './ScmPanel';
 import { createAppStore } from './store';
-import { createWorkspaceStore } from './workspace-store';
+import { createWorkspaceStore, saveTabs } from './workspace-store';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import { ActiveContext, ApiContext, ProjectIdContext, scopedApi } from './project-api';
 import { ProjectsContext, type ProjectsValue } from './projects-context';
@@ -106,6 +106,19 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
     window.addEventListener(OPEN_PATH_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_PATH_EVENT, onOpen);
   }, [id, useWs]);
+  // Restart restore: adopt a folder main reopened for this project, and keep its open tabs for next time.
+  useEffect(() => {
+    void useWs.getState().adoptCurrent();
+    const offChanged = window.orbyte.events?.on('projects:changed', () => void useWs.getState().adoptCurrent());
+    const offTabs = useWs.subscribe((s, prev) => {
+      if (!s.info || (s.tabs === prev.tabs && s.file === prev.file)) return;
+      saveTabs(s.info.root, s.tabs.map((t) => t.path), s.file?.path ?? null);
+    });
+    return () => {
+      offChanged?.();
+      offTabs();
+    };
+  }, [useWs]);
   // A folder opened or closed from the Explorer (not the project strip) must update the project list right away.
   useEffect(
     () => useWs.subscribe((s, prev) => {

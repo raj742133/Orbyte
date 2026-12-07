@@ -78,6 +78,7 @@ const scopedNone = z.object({ projectId: ProjectId.optional() }).strict().option
 
 export const CONTRACT = {
   'app:getInfo': { request: NoArgs, response: AppInfo, permission: 'read' },
+  'app:attention': { request: z.object({ waiting: z.number().int().min(0).max(999), done: z.number().int().min(0).max(999), failed: z.number().int().min(0).max(999) }).strict(), response: z.object({ ok: z.boolean() }).strict(), permission: 'write' },
   'app:setTranslucent': { request: z.object({ on: z.boolean() }).strict(), response: z.object({ applied: z.boolean() }).strict(), permission: 'write' },
   'app:checkUpdate': { request: NoArgs, response: z.object({ current: z.string(), latest: z.string().nullable(), newer: z.boolean(), url: z.string().nullable(), note: z.string().nullable() }).strict(), permission: 'read' },
   'projects:list': { request: NoArgs, response: z.array(ProjectSummary), permission: 'read' },
@@ -169,6 +170,7 @@ export const CONTRACT = {
   // Flight Recorder reads are allowed in safe mode (they fail with SAFE_MODE when there is no DB at all).
   'tasks:list': { request: scopedNone, response: z.array(TaskRun), permission: 'read' },
   'tasks:search': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ taskId: z.string(), snippet: z.string() }).strict()), permission: 'read' },
+  'tasks:external': { request: scopedNone, response: z.array(z.object({ id: z.string().uuid(), title: z.string().max(100), updatedAt: z.number() }).strict()), permission: 'read' },
   'tasks:fork': { request: scoped(TaskIdRequest), response: TaskRun, permission: 'write' },
   'tasks:events': { request: TaskIdRequest, response: z.array(AgentEvent), permission: 'read' },
   'tasks:export': { request: TaskIdRequest, response: TaskExport, permission: 'read' },

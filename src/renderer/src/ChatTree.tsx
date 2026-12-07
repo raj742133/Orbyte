@@ -6,6 +6,13 @@ import type { TaskRun } from '../../shared/schemas/agent';
 import { Icon } from './icons';
 import { announceChatDeleted, openChat, useProjects } from './projects-context';
 import { scopedApi, useProjectId } from './project-api';
+import { requestResume } from './AssistantPane';
+
+type External = { id: string; title: string; updatedAt: number };
+const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 60 ? `${Math.max(1, m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+};
 
 const OPEN: readonly TaskRun['status'][] = ['queued', 'running', 'awaiting-approval'];
 const titleOf = (t: TaskRun) => t.title || `Task ${t.id.slice(0, 8)}`;
@@ -90,6 +97,25 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
     await projects.refreshChats();
     projects.select(projectId);
     openChat(projectId, r.data.id);
+  };
+  // Claude Code sessions of each folder started anywhere (read from Claude Code's own history when a list is opened).
+  const [extOpen, setExtOpen] = useState<ReadonlySet<string>>(new Set());
+  const [ext, setExt] = useState<Record<string, External[] | null>>({});
+  const toggleExt = (pid: string) => {
+    const opening = !extOpen.has(pid);
+    setExtOpen((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(pid)) next.add(pid);
+      return next;
+    });
+    if (!opening) return;
+    setExt((cur) => ({ ...cur, [pid]: null }));
+    void scopedApi(window.orbyte, pid).tasks.external().then((r) => setExt((cur) => ({ ...cur, [pid]: r.ok ? r.data : [] })));
+  };
+  const resume = (pid: string, id: string) => {
+    if (pid !== projects.current) projects.select(pid);
+    // The project's Terminal mounts with the switch; give it a frame before typing.
+    requestAnimationFrame(() => requestResume(id));
   };
   const toggle = (id: string) =>
     setFolded((cur) => {
@@ -199,6 +225,32 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
                 ) : null}
               </div>
             </div>
+            {isFolded || q ? null : (
+              <div className="ext-sessions">
+                <button type="button" className="ext-toggle small" aria-expanded={extOpen.has(p.id)} title="Claude Code sessions in this folder started anywhere, also outside Orbyte" onClick={() => toggleExt(p.id)}>
+                  <Icon name={extOpen.has(p.id) ? 'chevronDown' : 'chevronRight'} /> Claude Code sessions
+                </button>
+                {extOpen.has(p.id) ? (
+                  ext[p.id] === null || ext[p.id] === undefined ? (
+                    <p className="muted small chat-empty">Looking…</p>
+                  ) : ext[p.id]!.length === 0 ? (
+                    <p className="muted small chat-empty">None in this folder yet.</p>
+                  ) : (
+                    <ul className="side-list ext-list" aria-label={`Claude Code sessions in ${name}`}>
+                      {ext[p.id]!.map((s) => (
+                        <li key={s.id} className="history-row">
+                          <button type="button" className="side-item ext-item" title={`Resume in the Terminal (claude --resume). Last active ${new Date(s.updatedAt).toLocaleString()}`} onClick={() => resume(p.id, s.id)}>
+                            <Icon name="terminal" />
+                            <span className="side-item-text">{s.title}</span>
+                            <span className="ext-ago small muted">{ago(s.updatedAt)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : null}
+              </div>
+            )}
             {isFolded ? null : chats === undefined || chats === null ? (
               <p className="muted small chat-empty">Loading…</p>
             ) : chats.length === 0 ? (

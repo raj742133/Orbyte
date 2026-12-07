@@ -41,6 +41,8 @@ interface WorkspaceState {
   busy: boolean;
   error: string | null;
   openFolder(): Promise<void>;
+  /** Picks up a folder main already has open for this project (restored at startup) and reopens its saved tabs. */
+  adoptCurrent(): Promise<void>;
   /** The main process closed this project's folder (the first project was removed): forget everything about it. */
   folderClosed(): void;
   toggle(path: string): Promise<void>;
@@ -103,6 +105,24 @@ interface WorkspaceState {
 }
 
 /** Keeps `file` (the active tab) in step with `tabs`. */
+// Open tabs per folder, so a restart reopens them (Drift parity). Paths are project-relative; main still vets each read.
+export const TABS_KEY = (root: string) => `orbyte:tabs:${root.toLowerCase()}`;
+export function loadTabs(root: string): { paths: string[]; active: string | null } {
+  try {
+    const v = JSON.parse(localStorage.getItem(TABS_KEY(root)) ?? 'null') as { paths?: unknown; active?: unknown } | null;
+    const paths = Array.isArray(v?.paths) ? v.paths.filter((p): p is string => typeof p === 'string').slice(0, 20) : [];
+    return { paths, active: typeof v?.active === 'string' ? v.active : null };
+  } catch {
+    return { paths: [], active: null };
+  }
+}
+export function saveTabs(root: string, paths: string[], active: string | null): void {
+  try {
+    localStorage.setItem(TABS_KEY(root), JSON.stringify({ paths: paths.slice(0, 20), active }));
+  } catch {
+    /* a convenience */
+  }
+}
 const withTabs = (tabs: OpenFile[], activePath: string | null) => ({
   tabs,
   file: tabs.find((t) => t.path === activePath) ?? null,
@@ -156,6 +176,17 @@ export function createWorkspaceStore(api: OrbyteApi) {
         if (!r.data) return; // picker cancelled
         set({ info: r.data, dirs: {}, expanded: {}, ...withTabs([], null), diff: null, error: null });
         await Promise.all([list(''), get().refreshGit()]);
+      },
+
+      async adoptCurrent() {
+        if (get().info) return;
+        const r = await api.workspace.current();
+        if (!r.ok || !r.data || get().info) return;
+        const saved = loadTabs(r.data.root); // read before the set below, which saves the (still empty) tab list
+        set({ info: r.data, dirs: {}, expanded: {}, ...withTabs([], null), diff: null, error: null });
+        await Promise.all([list(''), get().refreshGit()]);
+        for (const p of saved.paths) await get().openFile(p).catch(() => undefined);
+        if (saved.active && get().tabs.some((t) => t.path === saved.active)) await get().openFile(saved.active);
       },
 
       folderClosed() {
