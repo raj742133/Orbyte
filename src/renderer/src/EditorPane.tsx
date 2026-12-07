@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { parseHunks } from './hunks';
 import { Button } from '@astryxdesign/core/Button';
 import * as monaco from './monaco';
 import { Icon } from './icons';
@@ -339,10 +340,36 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
       )}
       {diff && (
         <section className="diff" aria-label={`Git diff for ${diff.path}`}>
-          <pre data-testid="git-diff">{diff.diff || 'No changes against HEAD.'}</pre>
+          <DiffHunks useWs={useWs} />
           {diff.truncated && <p className="muted">Diff truncated.</p>}
         </section>
       )}
+    </div>
+  );
+}
+
+/** The diff, split into changes; each unstaged change can be undone on its own. Diff text is shown as plain text only. */
+function DiffHunks({ useWs }: { useWs: WorkspaceStore }) {
+  const diff = useWs((s) => s.diff);
+  const staged = useWs((s) => s.diffStaged);
+  const [note, setNote] = useState<string | null>(null);
+  if (!diff) return null;
+  if (!diff.diff) return <pre data-testid="git-diff">No changes against HEAD.</pre>;
+  const { head, hunks } = parseHunks(diff.diff);
+  return (
+    <div data-testid="git-diff" className="diff-hunks">
+      {head ? <pre className="diff-head">{head}</pre> : null}
+      {hunks.map((h, i) => (
+        <div key={`${i}:${h.newStart}`} className="diff-hunk">
+          {!staged && !diff.truncated ? (
+            <button type="button" className="btn small ghost diff-revert" title="Put this change back to how it was in the last commit" onClick={async () => setNote(await useWs.getState().revertHunk(i))}>
+              Revert this change
+            </button>
+          ) : null}
+          <pre>{h.text}</pre>
+        </div>
+      ))}
+      {note ? <p className="small proof-error" role="alert">{note}</p> : null}
     </div>
   );
 }

@@ -14,7 +14,7 @@ import { DictationNotes, VoiceWave } from './DictationNotes';
 import { MAX_ITEMS, prepareFile, type Attached } from './attach';
 import { ChatTree } from './ChatTree';
 import { UsageMeters, kfmt, reset, type DayTotals } from './UsageMeters';
-import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, type OpenChatDetail } from './projects-context';
+import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, useProjects, type OpenChatDetail } from './projects-context';
 import { useProjectId } from './project-api';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
@@ -958,6 +958,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           }}
           data-dragging={dragging || undefined}
         >
+          <ComposerTop />
+          <div className="composer-box">
           <label className="visually-hidden" htmlFor="asst-prompt">
             Task
           </label>
@@ -988,7 +990,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 e.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={providers.length === 0 ? 'Connect a provider to start.' : 'Describe the change. Enter to send, Shift+Enter for a new line.'}
+            placeholder={providers.length === 0 ? 'Connect a provider to start.' : 'Ask anything, @file to mention. Enter to send, Shift+Enter for a new line.'}
           />
           {(attached.length > 0 || attaching > 0) && (
             <ul className="attach-chips" aria-label="Attachments">
@@ -1020,6 +1022,29 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             </p>
           )}
           <div className="composer-bar">
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              hidden
+              aria-label="Attach images or videos"
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = '';
+                void addFiles(files);
+              }}
+            />
+            <button
+              type="button"
+              className="icon-btn composer-plus"
+              aria-label="Attach images or videos"
+              title={canSee(selected) ? `Attach images or videos (up to ${MAX_ITEMS} pictures; a video is sent as still frames, without sound). You can also paste or drop them.` : 'This provider cannot view images. Pick Claude Code or Antigravity.'}
+              disabled={providers.length === 0 || !canSee(selected) || frameCount >= MAX_ITEMS}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Icon name="plus" />
+            </button>
             {providerSelect('provider-composer')}
             {isLoginCli(selected) && (
               <>
@@ -1098,28 +1123,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </span>
             )}
             <span className="composer-spacer" />
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/*,video/*"
-              multiple
-              hidden
-              aria-label="Attach images or videos"
-              onChange={(e) => {
-                const files = [...(e.target.files ?? [])];
-                e.target.value = '';
-                void addFiles(files);
-              }}
-            />
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Attach images or videos"
-              title={canSee(selected) ? `Attach images or videos (up to ${MAX_ITEMS} pictures; a video is sent as still frames, without sound). You can also paste or drop them.` : 'This provider cannot view images. Pick Claude Code or Antigravity.'}
-              disabled={providers.length === 0 || !canSee(selected) || frameCount >= MAX_ITEMS}
-              onClick={() => fileInput.current?.click()}
-            >
-              <Icon name="paperclip" />
+            <button type="button" className="pill-select mode-pill" aria-label="Approval mode" aria-pressed={autonomous} title={autonomous ? 'Autonomous: safe file changes apply by themselves; sensitive files, commands and network still ask. Click for Ask first.' : 'Ask first: every change waits for your approval. Click for Autonomous.'} onClick={() => setAutonomous(!autonomous)}>
+              <Icon name={autonomous ? 'zap' : 'shield'} />
+              <span>{autonomous ? 'Autonomous' : 'Ask first'}</span>
             </button>
             {api.voice && (
               <button
@@ -1144,6 +1150,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <Icon name="send" />
               </button>
             )}
+          </div>
           </div>
           <DictationNotes dictation={dictation} />
           <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
@@ -1270,6 +1277,31 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
         {/* Chat layout only (hidden by CSS elsewhere). */}
         <UsageMeters usage={usage} agyDay={agyDay} />
       </aside>
+    </div>
+  );
+}
+
+/** Antigravity-style header over the prompt box: where the agent runs and which project it works in. */
+function ComposerTop() {
+  const projects = useProjects();
+  const myId = useProjectId();
+  const folders = projects?.list.filter((p) => p.name !== null) ?? [];
+  return (
+    <div className="composer-top">
+      <span className="composer-env" title="Agents run on this computer, inside the open folder">
+        <Icon name="cpu" /> This Computer
+      </span>
+      {projects ? (
+        <label className="composer-proj" title="Project the agent works in">
+          <select aria-label="Project" value={folders.some((p) => p.id === myId) ? myId : ''} onChange={(e) => e.target.value && projects.select(e.target.value)}>
+            {folders.some((p) => p.id === myId) ? null : <option value="">No Project</option>}
+            {folders.map((p) => (
+              <option key={p.id} value={p.id}>{projects.labelOf(p.id)}</option>
+            ))}
+          </select>
+          <Icon name="chevronDown" />
+        </label>
+      ) : null}
     </div>
   );
 }

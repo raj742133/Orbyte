@@ -12,6 +12,7 @@ import { isTrustedSender } from './ipc/trust';
 import { openDatabase, scrubBackups, type OpenResult } from './persistence/db';
 import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
+import { checkForUpdate } from './update-check';
 import { createSecretsService } from './secrets';
 import { createGithubAuth } from './github/auth';
 import { createNotion } from './notion/notion';
@@ -34,7 +35,7 @@ import { createPreviewMcp } from './preview-mcp';
 import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
 import { discoverSkills } from './skills/discover';
-import { discoverClaudeConfig, readClaudeItem } from './skills/claude-config';
+import { discoverClaudeConfig, readClaudeItem, writeClaudeItem, createClaudeItem } from './skills/claude-config';
 import { readAgyQuota } from './providers/agy-usage';
 import { readClaudeQuota } from './providers/claude-usage';
 import { createSkills, skillsHandlers } from './skills/installer';
@@ -488,6 +489,27 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       mainWindow?.webContents.send('projects:changed', { at: Date.now() });
       return { closed };
     },
+    // See-through window (Settings > Appearance): Windows 11 acrylic or macOS vibrancy behind a transparent page.
+    'app:setTranslucent': ({ on }) => {
+      const w = mainWindow;
+      if (!w || w.isDestroyed()) return { applied: false };
+      try {
+        if (process.platform === 'win32' && typeof w.setBackgroundMaterial === 'function') {
+          w.setBackgroundMaterial(on ? 'acrylic' : 'none');
+          w.setBackgroundColor(on ? '#00000000' : (nativeTheme.shouldUseDarkColors ? '#0a0e15' : '#f1f4f8'));
+          return { applied: true };
+        }
+        if (process.platform === 'darwin') {
+          w.setVibrancy(on ? 'under-window' : null);
+          w.setBackgroundColor(on ? '#00000000' : (nativeTheme.shouldUseDarkColors ? '#0a0e15' : '#f1f4f8'));
+          return { applied: true };
+        }
+      } catch (e) {
+        log('warn', `Could not change the window material: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return { applied: false };
+    },
+    'app:checkUpdate': () => checkForUpdate(app.getVersion()),
     'app:getInfo': () => ({
       version: app.getVersion(),
       platform: process.platform,
@@ -539,7 +561,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
     ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),
-    ...scopedHandlers(projects, ['tasks:list'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
+    ...scopedHandlers(projects, ['tasks:list', 'tasks:search', 'tasks:fork'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
     ...scopedHandlers(projects, CONTEXT_KEYS, (c) => contextHandlers(contextService, () => c.workspace.workspace(), {
       info: (id) => {
         const p = providers.get(id);
@@ -600,6 +622,8 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     'usage:agy': () => readAgyQuota(),
     'skills:config': () => discoverClaudeConfig({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null }),
     'skills:readConfig': ({ id }) => readClaudeItem(id),
+    'skills:writeConfig': ({ id, text }) => writeClaudeItem(id, text),
+    'skills:createConfig': (req) => createClaudeItem({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null }, req),
     'usage:claude': () => readClaudeQuota(),
     ...skillsHandlers(skills, () => discoverSkills({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null })),
     ...voiceHandlers(voice),

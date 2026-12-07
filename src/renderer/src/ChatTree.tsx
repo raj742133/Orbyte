@@ -1,14 +1,25 @@
 // Chat layout sidebar: one group per open folder, and under each only that folder's chats, with a "+" to start another
 // chat in that folder. Picking a chat in another folder switches to that folder first. Not a global history.
 // Each folder row has a menu to rename it (a label only) or remove it from the app, like Claude's sidebar.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { TaskRun } from '../../shared/schemas/agent';
 import { Icon } from './icons';
 import { announceChatDeleted, openChat, useProjects } from './projects-context';
-import { useProjectId } from './project-api';
+import { scopedApi, useProjectId } from './project-api';
 
 const OPEN: readonly TaskRun['status'][] = ['queued', 'running', 'awaiting-approval'];
 const titleOf = (t: TaskRun) => t.title || `Task ${t.id.slice(0, 8)}`;
+// Per-folder group colour (a label only), kept in localStorage by folder name.
+const COLORS = ['#5b9cff', '#3ecf8e', '#f5a524', '#f05d6c', '#b07cff', '#2cc5d6', '#e879b9', '#8a94a6'] as const;
+const COLOR_KEY = 'orbyte:project-colors';
+const loadColors = (): Record<string, string> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLOR_KEY) ?? '{}') as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(v).filter(([, c]) => typeof c === 'string' && (COLORS as readonly string[]).includes(c))) as Record<string, string>;
+  } catch {
+    return {};
+  }
+};
 
 export function ChatTree({ openId, query }: { /** The chat open in the showing folder's pane. */ openId: string | null; query: string }) {
   const projects = useProjects();
@@ -19,6 +30,16 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [colors, setColors] = useState<Record<string, string>>(loadColors);
+  const setColor = (folder: string, c: string | null) => {
+    setColors((cur) => {
+      const next = { ...cur };
+      if (c) next[folder] = c;
+      else delete next[folder];
+      try { localStorage.setItem(COLOR_KEY, JSON.stringify(next)); } catch { /* storage can be blocked */ }
+      return next;
+    });
+  };
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menu) return;
@@ -60,6 +81,16 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
     if (r.ok) announceChatDeleted(taskId);
     await projects.refreshChats();
   };
+  const fork = async (projectId: string, taskId: string) => {
+    const r = await scopedApi(window.orbyte, projectId).tasks.fork({ taskId });
+    if (!r.ok) {
+      setError(r.message);
+      return;
+    }
+    await projects.refreshChats();
+    projects.select(projectId);
+    openChat(projectId, r.data.id);
+  };
   const toggle = (id: string) =>
     setFolded((cur) => {
       const next = new Set(cur);
@@ -90,8 +121,9 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
         const chats = all === null || all === undefined ? all : all.filter((t) => !q || titleOf(t).toLowerCase().includes(q));
         const isFolded = folded.has(p.id) && !q;
         const showing = p.id === projects.current;
+        const color = p.name ? colors[p.name] : undefined;
         return (
-          <section key={p.id} className="chat-group" aria-label={`${name} chats`} data-current={showing ? '' : undefined}>
+          <section key={p.id} className="chat-group" aria-label={`${name} chats`} data-current={showing ? '' : undefined} data-colored={color ? '' : undefined} style={color ? ({ '--proj-color': color } as CSSProperties) : undefined}>
             <div className="proj-row">
               {renaming === p.id ? (
                 <input
@@ -147,6 +179,11 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
                     <button type="button" role="menuitem" onClick={() => startRename(p.id, name)}>
                       <Icon name="pencil" /> Rename
                     </button>
+                    <div className="proj-colors" role="group" aria-label="Colour">
+                      {COLORS.map((c) => (
+                        <button key={c} type="button" role="menuitemradio" aria-checked={color === c} aria-label={`Colour ${c}`} className="proj-swatch" style={{ background: c }} onClick={() => p.name && setColor(p.name, color === c ? null : c)} />
+                      ))}
+                    </div>
                     <button
                       type="button"
                       role="menuitem"
@@ -176,6 +213,15 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
                       <button type="button" className="side-item" onClick={() => go(p.id, t.id)} title={new Date(t.createdAt).toLocaleString()}>
                         <span className="task-status dot" data-status={t.status} aria-hidden="true" />
                         <span className="side-item-text">{titleOf(t)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn ghost"
+                        aria-label={`Fork ${titleOf(t)}`}
+                        title="Fork: a new chat that starts with a copy of this conversation"
+                        onClick={() => void fork(p.id, t.id)}
+                      >
+                        <Icon name="gitBranch" />
                       </button>
                       <button
                         type="button"

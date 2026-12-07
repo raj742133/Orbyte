@@ -1,5 +1,6 @@
 import { FitAddon } from '@xterm/addon-fit';
-import { useIsActive } from './project-api';
+import { useIsActive, useProjectId } from './project-api';
+import { findPaths, OPEN_PATH_EVENT, type OpenPathDetail } from './term-links';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { createPortal } from 'react-dom';
@@ -77,6 +78,7 @@ function TerminalView({
   const [idle, setIdle] = useState(true);
   const report = useRef(onStatus);
   report.current = onStatus;
+  const projectId = useProjectId();
 
   useEffect(() => {
     const t = new Terminal({
@@ -93,6 +95,23 @@ function TerminalView({
     t.open(host.current!);
     term.current = t;
     fit.current = f;
+    // Ctrl/Cmd+click a file path in the output to open it in the editor (at its line when one is given).
+    const links = t.registerLinkProvider({
+      provideLinks(y, done) {
+        const text = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+        const hits = findPaths(text);
+        done(hits.length ? hits.map((h) => ({
+          range: { start: { x: h.start + 1, y }, end: { x: h.end, y } },
+          text: text.slice(h.start, h.end),
+          decorations: { underline: true, pointerCursor: true },
+          activate: (e: MouseEvent) => {
+            if (!(e.ctrlKey || e.metaKey)) return;
+            const detail: OpenPathDetail = { projectId, path: h.path, ...(h.line ? { line: h.line } : {}) };
+            window.dispatchEvent(new CustomEvent(OPEN_PATH_EVENT, { detail }));
+          },
+        })) : undefined);
+      },
+    });
 
     const input = t.onData((data) => {
       const id = idRef.current;
@@ -124,6 +143,7 @@ function TerminalView({
       themeObserver.disconnect();
       ro.disconnect();
       input.dispose();
+      links.dispose();
       offData();
       offExit();
       if (idRef.current != null) void api.terminal.kill({ id: idRef.current });

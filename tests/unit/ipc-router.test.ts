@@ -17,6 +17,8 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'projects:open': () => ({ id: 'p1', name: null, agents: 0, terminals: 0, previewActive: false }),
     'projects:close': () => ({ closed: false }),
     'app:getInfo': () => ({ version: '0.1.0', platform: 'win32', safeMode: false, safeModeReason: null, startupMs: 1 }),
+    'app:setTranslucent': () => ({ applied: false }),
+    'app:checkUpdate': () => ({ current: '0.1.0', latest: null, newer: false, url: null, note: null }),
     'settings:get': () => DEFAULT_SETTINGS,
     'settings:update': (p) => ({ ...DEFAULT_SETTINGS, ...p }),
     'secrets:status': async () => ({ available: true }),
@@ -100,6 +102,8 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
       routedBy: 'orbyte',
     }),
     'tasks:list': () => [],
+    'tasks:search': () => [],
+    'tasks:fork': () => { throw new Error('unused'); },
     'tasks:events': () => [],
     'tasks:export': () => {
       throw new Error('unused');
@@ -149,7 +153,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'scm:draftCommit': () => ({ cancelled: true as const }), 'scm:draftCancel': () => ({ cancelled: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'proof:history': () => [],
-    'usage:agy': () => ({ available: false }), 'usage:claude': () => ({ available: false }), 'skills:config': () => ({ items: [], truncated: false }), 'skills:readConfig': () => ({ text: '', truncated: false }),
+    'usage:agy': () => ({ available: false }), 'usage:claude': () => ({ available: false }), 'skills:config': () => ({ items: [], truncated: false }), 'skills:readConfig': () => ({ text: '', truncated: false }), 'skills:writeConfig': () => ({ saved: false }), 'skills:createConfig': () => ({ items: [], truncated: false }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:discover': () => ({ skills: [], truncated: false }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),

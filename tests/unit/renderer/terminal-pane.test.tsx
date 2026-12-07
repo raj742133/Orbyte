@@ -18,6 +18,9 @@ vi.mock('@xterm/xterm', () => ({
     rows = 30;
     options: Record<string, unknown> = {};
     loadAddon() {}
+    registerLinkProvider() {
+      return { dispose() {} };
+    }
     open() {}
     focus() {}
     reset() {}

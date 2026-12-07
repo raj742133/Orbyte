@@ -1,6 +1,7 @@
 // Workspace state for the Explorer and Editor: folder tree, the open file, Git status and the open file's diff.
 // All disk and Git access goes through window.orbyte; this store only holds what main returned.
 import { create } from 'zustand';
+import { parseHunks, revertHunk } from './hunks';
 import type { OrbyteApi } from '../../shared/ipc/api';
 import type { GithubPublishCheck } from '../../shared/schemas/github';
 import { allLines, changedLines, hasChanges, unifiedChanges, type LineChanges } from './line-diff';
@@ -35,6 +36,8 @@ interface WorkspaceState {
   /** Last result line from a sync-type operation (success summary or error text). */
   gitNote: string;
   diff: GitDiff | null;
+  /** Whether the shown diff is the staged one (index vs HEAD); only working-tree diffs offer per-change undo. */
+  diffStaged: boolean;
   busy: boolean;
   error: string | null;
   openFolder(): Promise<void>;
@@ -65,12 +68,16 @@ interface WorkspaceState {
   revealChange(path: string): Promise<void>;
   /** True while the assistant is working on this project: file changes on disk are then followed in the editor. */
   agentRun: boolean;
+  /** Paths seen changing while the assistant ran, since the app started (the Changes view's "This session" filter). */
+  sessionPaths: string[];
   setAgentRun(running: boolean): void;
   /** The last change an agent (or anything outside the editor) made to an open file, for the live highlight. */
   live: { path: string; changes: LineChanges; n: number } | null;
   /** Opens the file the assistant just changed, brings it forward and marks the lines that changed. */
   followChange(path: string): Promise<void>;
   showDiff(path: string, staged?: boolean): Promise<void>;
+  /** Puts one change (hunk) of the shown working-tree diff back to how it was. Resolves to null or the error text. */
+  revertHunk(index: number): Promise<string | null>;
   stage(paths: string[]): Promise<void>;
   unstage(paths: string[]): Promise<void>;
   /** Commits what is staged. Resolves to null on success or the error text. */
@@ -131,6 +138,8 @@ export function createWorkspaceStore(api: OrbyteApi) {
       cursor: null,
       reveal: null,
       agentRun: false,
+      sessionPaths: [],
+      diffStaged: false,
       live: null,
       git: null,
       gitInfo: null,
@@ -347,6 +356,7 @@ export function createWorkspaceStore(api: OrbyteApi) {
           const next: OpenFile = { ...r.data, draft: r.data.content };
           const changes = changedLines(cur.content, r.data.content);
           const follow = get().agentRun && hasChanges(changes);
+          if (follow && !get().sessionPaths.includes(t.path)) set((s) => ({ sessionPaths: [...s.sessionPaths, t.path].slice(-500) }));
           set((s) => ({
             ...withTabs(s.tabs.map((x) => (x.path === t.path ? next : x)), follow ? t.path : (s.file?.path ?? null)),
             ...(hasChanges(changes) ? { live: { path: t.path, changes, n: Date.now() } } : {}),
@@ -354,6 +364,8 @@ export function createWorkspaceStore(api: OrbyteApi) {
         }
         // While the assistant works, a file that newly shows up as changed is opened so the edit can be watched.
         if (get().agentRun) {
+          const appeared = (get().git?.files ?? []).filter((f) => !before.has(f.path)).map((f) => f.path).filter((p) => !get().sessionPaths.includes(p));
+          if (appeared.length) set((s) => ({ sessionPaths: [...s.sessionPaths, ...appeared].slice(-500) }));
           const fresh = (get().git?.files ?? []).filter((f) => !before.has(f.path) && f.worktree !== 'D' && f.index !== 'D' && !get().tabs.some((t) => t.path === f.path));
           for (const f of fresh.slice(0, 2)) await get().followChange(f.path);
         }
@@ -510,7 +522,25 @@ export function createWorkspaceStore(api: OrbyteApi) {
       async showDiff(path, staged = false) {
         const r = await api.git.diff(staged ? { path, staged } : { path });
         if (!r.ok) return set({ error: msg(r, 'The diff could not be loaded.') });
-        set({ diff: r.data, error: null });
+        set({ diff: r.data, diffStaged: staged, error: null });
+      },
+
+      async revertHunk(index) {
+        const d = get().diff;
+        if (!d || get().diffStaged) return 'Only unstaged changes can be undone one at a time.';
+        const open = get().tabs.find((t) => t.path === d.path);
+        if (open && isDirty(open)) return 'Save or discard your edits to this file first.';
+        const h = parseHunks(d.diff).hunks[index];
+        if (!h) return 'That change is no longer in the diff.';
+        const r = await api.workspace.read({ path: d.path });
+        if (!r.ok) return msg(r, 'The file could not be read.');
+        const next = revertHunk(r.data.content, h);
+        if (next === null) return 'The file changed since the diff was shown. Refresh the diff and try again.';
+        const w = await api.workspace.write({ path: d.path, content: next, expectedHash: r.data.hash });
+        if (!w.ok) return msg(w, 'The change could not be undone.');
+        await get().syncFromDisk();
+        await get().showDiff(d.path);
+        return null;
       },
 
       closeDiff() {
