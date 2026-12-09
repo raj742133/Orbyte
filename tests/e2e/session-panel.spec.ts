@@ -1,8 +1,9 @@
 // The session side panel in the real app: Environment rows, Instructions dialog writing CLAUDE.md, Memory dialog.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
@@ -10,7 +11,7 @@ let ws: string;
 let base: string;
 
 test.beforeEach(async () => {
-  base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-sp-'));
+  base = makeTempDir(join(tmpdir(), 'orbyte-e2e-sp-'));
   ws = join(base, 'fixture');
   const home = join(base, 'home');
   mkdirSync(ws);
@@ -29,7 +30,8 @@ test.afterEach(async () => {
 
 test('Session panel: environment, instructions saved to CLAUDE.md, memory dialog', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
-  await page.getByRole('button', { name: 'Go to Changes' }).click();
+  await page.getByRole('button', { name: 'More views' }).click(); // Changes moved into the rail's More menu
+  await page.getByRole('menuitem', { name: 'Go to Changes' }).click();
   const panel = page.getByRole('region', { name: 'Session' });
   await expect(panel.getByText('This computer')).toBeVisible();
   await expect(panel.getByText('Background tasks')).toBeVisible();
@@ -49,3 +51,6 @@ test('Session panel: environment, instructions saved to CLAUDE.md, memory dialog
   await expect(page.getByRole('dialog', { name: 'Memory' })).toBeVisible();
   console.log('SHOTS ' + base);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

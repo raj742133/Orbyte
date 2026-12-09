@@ -1,15 +1,16 @@
 // OUC e2e: the Project memory panel in the real app. HOME is redirected so the Claude Code hook never touches the real settings file.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
 let home: string;
 
 test.beforeEach(async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-ctx-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-ctx-'));
   const ws = join(base, 'fixture');
   home = join(base, 'home');
   mkdirSync(ws);
@@ -28,7 +29,8 @@ test.afterEach(async () => {
 
 test('Project memory: set up, review, hook preview/install/uninstall, all rendered', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
-  await page.getByRole('button', { name: 'Go to Changes' }).click();
+  await page.getByRole('button', { name: 'More views' }).click(); // Changes moved into the rail's More menu
+  await page.getByRole('menuitem', { name: 'Go to Changes' }).click();
   await page.getByRole('button', { name: 'Memory', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Memory' }).getByRole('region', { name: 'Project memory' });
   await panel.getByRole('button', { name: 'Set up', exact: true }).click();
@@ -57,3 +59,6 @@ test('Project memory: set up, review, hook preview/install/uninstall, all render
   expect(existsSync(settings)).toBe(false);
   console.log('SHOTS ' + home);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

@@ -1,11 +1,12 @@
 // SECURITY R1, R2, P2-1, P2-2: path traversal, device names, ADS, UNC, links/junctions.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createWorkspacePolicy, isInside, openWorkspaceRoot, splitRelative } from '../../src/main/fs-policy';
 import { POWERSHELL } from '../../src/main/process';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const BAD = [
   '..',
@@ -69,7 +70,7 @@ let root: string;
 let outside: string;
 
 beforeAll(() => {
-  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-path-')));
+  base = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-path-')));
   root = join(base, 'ws');
   outside = join(base, 'ws2');
   mkdirSync(join(root, 'src'), { recursive: true });

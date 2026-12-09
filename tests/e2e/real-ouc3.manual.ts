@@ -1,15 +1,16 @@
 // Manual (spends real Claude Code turns, plus one real Antigravity turn, in a temp fixture):
 //  A) drift banner in the Memory panel after CLAUDE.md is edited, B) an automatic STATE.md draft appears as a pending proposal
 //  after a Claude Code run that changed a file, with the observed block kept, C) the other direction: Claude Code -> Antigravity.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-real-ouc3-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-ouc3-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'README.md'), '# Fixture\n');

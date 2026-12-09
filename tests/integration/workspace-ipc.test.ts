@@ -1,12 +1,13 @@
 // Phase 2 gate: fixture edit/save and Git diff through the real router; path security at the IPC boundary.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRouter, type Handlers } from '../../src/main/ipc/router';
 import { which } from '../../src/main/process';
 import { createWorkspaceSession, workspaceHandlers } from '../../src/main/workspace-session';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const ORIGIN = 'app://orbyte/index.html';
 const GIT = which('git');
@@ -22,7 +23,7 @@ function setup(pick: () => Promise<string | null> = async () => dir, trash: ((ab
 }
 
 beforeEach(() => {
-  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-wsipc-')));
+  dir = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-wsipc-')));
   safe = false;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));

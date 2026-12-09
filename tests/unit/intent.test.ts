@@ -12,8 +12,11 @@ describe('parseIntent', () => {
     expect(parseIntent('new session in billing', P, null, D)).toEqual({ kind: 'new-chat', projectId: 'b', label: 'billing-service' });
     expect(parseIntent('send fix the tests to acme', P, null, D)).toEqual({ kind: 'type', projectId: 'a', label: 'acme-api', text: 'fix the tests' });
     expect(parseIntent('send hello', P, P[0]!, D)).toMatchObject({ kind: 'type', projectId: 'a', text: 'hello' });
-    expect(parseIntent('go to draw', P, null, D)).toEqual({ kind: 'panel', panel: 'Draw' });
-    expect(parseIntent('switch to chat', P, null, D)).toEqual({ kind: 'layout', layout: 'chat' });
+    expect(parseIntent('go to board', P, null, D)).toEqual({ kind: 'panel', panel: 'Board' });
+    expect(parseIntent('go to draw', P, null, D)).toEqual({ kind: 'panel', panel: 'Board' }); // the old name still works
+    expect(parseIntent('switch to agent', P, null, D)).toEqual({ kind: 'layout', layout: 'chat' });
+    expect(parseIntent('switch to chat', P, null, D)).toEqual({ kind: 'layout', layout: 'chat' }); // stored value and old name
+    expect(describeIntent({ kind: 'layout', layout: 'chat' })).toBe('Switch to the Agent layout');
     expect(parseIntent('design bento', P, null, D)).toEqual({ kind: 'design', design: 'bento' });
   });
   it('refuses unclear input instead of guessing', () => {

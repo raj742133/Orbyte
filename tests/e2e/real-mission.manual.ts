@@ -1,12 +1,13 @@
 // Manual: real claude CLI drives a mission in a THROWAWAY repo; then the app is killed mid-run and relaunched to check recovery.
 // Native confirms are bypassed only because ORBYTE_E2E_WORKSPACE is set on an unpackaged build.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
-const base = mkdtempSync(join(tmpdir(), 'orbyte-realmission-'));
+const base = makeTempDir(join(tmpdir(), 'orbyte-realmission-'));
 const ws = join(base, 'fixture');
 const ud = join(base, 'userdata');
 const g = (...a: string[]) => execFileSync('git', a, { cwd: ws, encoding: 'utf8' });

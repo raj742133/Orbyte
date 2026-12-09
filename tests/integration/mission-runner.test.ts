@@ -1,16 +1,17 @@
 // Phase 9 slice: worktree manager and mission runner against REAL git in temp folders (a fake worker stands in for the agent).
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createWorktreeManager } from '../../src/main/mission/worktree';
 import { createMissionRunner, type WorkerContext, type WorkerOutcome } from '../../src/main/mission/runner';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
 
 function repo() {
-  const root = mkdtempSync(join(tmpdir(), 'orbyte-mrepo-'));
+  const root = makeTempDir(join(tmpdir(), 'orbyte-mrepo-'));
   g(root, 'init', '-q');
   g(root, 'config', 'user.email', 't@t');
   g(root, 'config', 'user.name', 't');
@@ -20,7 +21,7 @@ function repo() {
   writeFileSync(join(root, 'README.md'), 'hi\n');
   g(root, 'add', '.');
   g(root, 'commit', '-q', '-m', 'init');
-  const baseDir = mkdtempSync(join(tmpdir(), 'orbyte-mwt-'));
+  const baseDir = makeTempDir(join(tmpdir(), 'orbyte-mwt-'));
   return { root, baseDir, mgr: createWorktreeManager({ repoRoot: root, baseDir }) };
 }
 const node = (id: string, o: Record<string, unknown> = {}) => ({ id, title: id, prompt: `do ${id}`, ...o });
@@ -58,11 +59,11 @@ describe('Phase 9 worktrees and mission runner', () => {
     const { root } = repo();
     const inside = createWorktreeManager({ repoRoot: root, baseDir: join(root, '.wt') });
     await expect(inside.create('m3', 'a')).rejects.toMatchObject({ code: 'VALIDATION' });
-    const plain = mkdtempSync(join(tmpdir(), 'orbyte-mplain-'));
-    await expect(createWorktreeManager({ repoRoot: plain, baseDir: mkdtempSync(join(tmpdir(), 'orbyte-mb-')) }).create('m3', 'a')).rejects.toMatchObject({ code: 'VALIDATION' });
-    const empty = mkdtempSync(join(tmpdir(), 'orbyte-mempty-'));
+    const plain = makeTempDir(join(tmpdir(), 'orbyte-mplain-'));
+    await expect(createWorktreeManager({ repoRoot: plain, baseDir: makeTempDir(join(tmpdir(), 'orbyte-mb-')) }).create('m3', 'a')).rejects.toMatchObject({ code: 'VALIDATION' });
+    const empty = makeTempDir(join(tmpdir(), 'orbyte-mempty-'));
     g(empty, 'init', '-q');
-    await expect(createWorktreeManager({ repoRoot: empty, baseDir: mkdtempSync(join(tmpdir(), 'orbyte-mb-')) }).create('m3', 'a')).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(createWorktreeManager({ repoRoot: empty, baseDir: makeTempDir(join(tmpdir(), 'orbyte-mb-')) }).create('m3', 'a')).rejects.toMatchObject({ code: 'VALIDATION' });
   }, 60_000);
 
   it('a file changed outside the owned paths fails the node and removes its worktree; dependents are skipped', async () => {

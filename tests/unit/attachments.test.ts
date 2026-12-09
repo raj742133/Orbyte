@@ -1,9 +1,10 @@
-import { mkdtemp, readdir, readFile, rm, utimes } from 'node:fs/promises';
+import { readdir, readFile, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { attachmentLines, insideRoot, purgeAttachments, safeName, saveAttachments, sniffImage, type AttachmentInput } from '../../src/main/agent/attachments';
 import { TaskRunRequest } from '../../src/shared/schemas/agent';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]);
@@ -11,7 +12,7 @@ const item = (b: Buffer, name = 'shot.png', extra: Partial<AttachmentInput> = {}
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'orbyte-att-'));
+  root = makeTempDir(join(tmpdir(), 'orbyte-att-'));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 

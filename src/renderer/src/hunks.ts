@@ -68,3 +68,38 @@ export function revertHunk(content: string, h: Hunk): string | null {
   if (h.oldNoEol && !h.newNoEol && lines[lines.length - 1] === '' && at + h.oldLines.length === lines.length - 1) lines.pop();
   return lines.join(eol);
 }
+
+/** Gutter marks for the editor from an unstaged diff: new-file line numbers that were added, changed, or sit after a deletion. */
+export function gutterMarks(diff: string): { added: number[]; modified: number[]; deleted: number[] } {
+  const out = { added: [] as number[], modified: [] as number[], deleted: [] as number[] };
+  let line = 0;
+  let inHunk = false;
+  let dels = 0;
+  let adds: number[] = [];
+  const flush = () => {
+    if (adds.length) (dels > 0 ? out.modified : out.added).push(...adds);
+    else if (dels > 0) out.deleted.push(Math.max(1, line - 1));
+    dels = 0;
+    adds = [];
+  };
+  for (const raw of diff.split('\n')) {
+    const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    if (m) {
+      flush();
+      line = Number(m[1]);
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk || raw.startsWith('\\')) continue;
+    if (raw.startsWith('-')) {
+      if (adds.length) flush();
+      dels++;
+    } else if (raw.startsWith('+')) adds.push(line++);
+    else {
+      flush();
+      line++;
+    }
+  }
+  flush();
+  return out;
+}

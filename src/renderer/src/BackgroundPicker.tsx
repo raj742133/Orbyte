@@ -62,6 +62,8 @@ export function UpdateCheck() {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Update | null>(null);
   const [err, setErr] = useState('');
+  const [installing, setInstalling] = useState(false);
+  const [installNote, setInstallNote] = useState('');
   return (
     <fieldset>
       <legend>Updates</legend>
@@ -76,9 +78,22 @@ export function UpdateCheck() {
         }}>{busy ? 'Checking…' : 'Check for updates'}</button>
         {res ? <span className="small" role="status">{res.newer ? `Version ${res.latest} is available (you have ${res.current}).` : res.note}</span> : null}
       </div>
-      {res?.newer && res.url ? <p className="small muted">Download it from <code>{res.url}</code></p> : null}
+      {res?.newer ? (
+        <div className="bg-row">
+          <button type="button" className="btn small primary" disabled={installing} onClick={async () => {
+            setInstalling(true);
+            setErr('');
+            const r = await window.orbyte.app.installUpdate();
+            setInstalling(false);
+            if (r.ok) setInstallNote(r.data.note);
+            else setErr(r.message);
+          }}>{installing ? 'Downloading…' : `Install ${res.latest}`}</button>
+          {installNote ? <span className="small" role="status">{installNote}</span> : null}
+        </div>
+      ) : null}
+      {res?.newer && res.url ? <p className="small muted">Release notes: <code>{res.url}</code></p> : null}
       {err ? <p className="small proof-error" role="alert">{err}</p> : null}
-      <p className="settings-hint">Asks GitHub for the latest release of Orbyte, only when you press the button. Nothing is downloaded.</p>
+      <p className="settings-hint">Asks GitHub for the latest release of Orbyte, only when you press the button. Install downloads this computer's installer from that release, asks you once more, then starts it and closes Orbyte.</p>
     </fieldset>
   );
 }

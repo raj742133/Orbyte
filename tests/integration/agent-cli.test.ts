@@ -1,11 +1,12 @@
 // Antigravity CLI adapter against a fake `agy` (a Node script). The real CLI was never run; these tests pin
 // Orbyte's own behaviour: argv, child env per auth mode, stream-json parsing, continuity, errors, cancel, timeout.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createAgentCliClient, extractTurn, type RunReport } from '../../src/main/providers/agent-cli';
 import { AgentCliTarget, ProviderInput, parseAgentCliTarget } from '../../src/shared/schemas/providers';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 // The fake records argv and the auth-related env to a file, then behaves per FAKE_AGY.
 const FAKE = `
@@ -27,6 +28,8 @@ if (mode === 'ok') {
   out({ event: 'init', conversation_id: cid, init: { cwd: 'x' } });
   out({ event: 'step_update', step_update: { conversation_id: cid, step_index: 1, state: 'ACTIVE', text_delta: 'x' } });
   out({ event: 'result', result: { conversation_id: cid, status: 'SUCCESS', response: '{"type":"final","message":"real"}\\n' } });
+} else if (mode === 'open') {
+  out({ type: 'result', conversation_id: cid, status: 'SUCCESS', response: JSON.stringify({ type: 'final', message: 'The toolbar is rendered in EditorPane.\\n[[open:src/EditorPane.tsx#L10-20]]\\n[[open:../../etc/passwd]]' }) });
 } else if (mode === 'empty') {
   out({ type: 'result', conversation_id: cid, status: 'SUCCESS', response: '   ' });
 } else if (mode === 'auth') {
@@ -44,7 +47,7 @@ if (mode === 'ok') {
 `;
 
 function setup(mode: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-agy-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-agy-'));
   const script = join(dir, 'fake-agy.js');
   const log = join(dir, 'log.ndjson');
   writeFileSync(script, FAKE);
@@ -90,7 +93,7 @@ describe('empty reply and prompt', () => {
   });
   it('tells the model how to create files and lists the project root', async () => {
     const s = setup('ok');
-    const cwd = mkdtempSync(join(tmpdir(), 'orbyte-ws-'));
+    const cwd = makeTempDir(join(tmpdir(), 'orbyte-ws-'));
     writeFileSync(join(cwd, 'readme.md'), 'x');
     const client = createAgentCliClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/], cwd });
     await client.next({ taskId: 't2', prompt: 'build a page', history: [], signal: live() });
@@ -165,7 +168,7 @@ describe('createAgentCliClient', () => {
   });
 
   it('passes --effort, except for slugs that already encode the effort', async () => {
-    for (const [model, expectEffort] of [['gemini-x', true], ['gemini-3.8-flash-low', false], ['gpt-oss-high', false]] as const) {
+    for (const [model, expectEffort] of [['gemini-x', true], ['gemini-4-hydrogen', true], ['gemini-4-hydrogen-xhigh', false], ['gemini-4-hydrogen-medium', false], ['gemini-3.8-flash-low', false], ['gpt-oss-high', false]] as const) {
       const f = setup('ok');
       const c = createAgentCliClient({ target: target({ model }), effort: 'high', resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onRun: () => undefined });
       await c.next({ taskId: 't1', prompt: 'do it', history: [], signal: live() });
@@ -231,4 +234,32 @@ describe('createAgentCliClient', () => {
     const f = setup('flood');
     await expect(createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'p', history: [], signal: live() })).rejects.toThrow(/too much output/);
   }, 30_000);
+});
+
+describe('board and to-do requests on Antigravity (no per-run MCP in agy print mode)', () => {
+  it('asks for a TODO.md patch and tells the user the tools work with Claude Code', async () => {
+    const f = setup('ok');
+    const turn = (await createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: "add 'x' to my to-do", history: [], signal: live() })) as { message: string };
+    const text = f.calls()[0]!.args[f.calls()[0]!.args.indexOf('-p') + 1]!;
+    expect(text).toMatch(/TODO\.md in the project root/);
+    expect(text).not.toMatch(/mcp/i);
+    expect(turn.message).toMatch(/^hi\n\nNote: Board and to-do tools work with Claude Code/);
+  });
+  it('code-location answers: asks for [[open:...]] markers, strips them and hands them to main (unvalidated)', async () => {
+    const f = setup('open');
+    const refs: unknown[] = [];
+    const turn = (await createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onOpenFile: (r) => refs.push(r) }).next({ prompt: 'where is the code of the toolbar of this tab', history: [], signal: live() })) as { message: string };
+    const text = f.calls()[0]!.args[f.calls()[0]!.args.indexOf('-p') + 1]!;
+    expect(text).toMatch(/\[\[open:relative\/path#L<start>-<end>\]\]/);
+    expect(turn.message).toBe('The toolbar is rendered in EditorPane.');
+    expect(turn.message).not.toMatch(/Note: Board/);
+    // Main validates each one (openFileForAgent refuses the `..` path); the adapter only parses.
+    expect(refs).toEqual([{ path: 'src/EditorPane.tsx', startLine: 10, endLine: 20 }, { path: '../../etc/passwd' }]);
+  });
+  it('adds nothing to other requests', async () => {
+    const f = setup('ok');
+    const turn = (await createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/] }).next({ prompt: 'fix the dashboard keyboard handler', history: [], signal: live() })) as { message: string };
+    expect(f.calls()[0]!.args.join(' ')).not.toMatch(/TODO\.md/);
+    expect(turn.message).toBe('hi');
+  });
 });

@@ -1,10 +1,12 @@
 // The "session" side panel, modelled on the Claude app's: Environment (computer, folder, branch, Instructions, Memory),
 // Context, Connectors, Outputs, Changes and Background tasks. Everything is read through the project's
 // scoped IPC bridge; instructions are plain project files (CLAUDE.md, CLAUDE.local.md) written with a hash check.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useApi } from './project-api';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useApi, useProjectId } from './project-api';
+import { chatPaths, getOpenChat, subscribeOpenChat } from './open-chat';
 import { ContextPanel } from './ContextPanel';
 import { Icon, type IconName } from './icons';
+import { ProviderLogo } from './provider-logos';
 import { toast } from './Toast';
 import { kfmt } from './UsageMeters';
 import type { UsageEvent } from '../../shared/ipc/api';
@@ -144,6 +146,18 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
   const [now, setNow] = useState(Date.now());
   const [onlySession, setOnlySession] = useState(false);
   const sessionPaths = useWs((s) => s.sessionPaths);
+  // With a chat open, "This chat" means the files that chat changed; otherwise everything the assistant changed since start.
+  const pid = useProjectId();
+  const openId = useSyncExternalStore(subscribeOpenChat, () => getOpenChat(pid));
+  const [inChat, setInChat] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!onlySession || !openId) return setInChat(null);
+    let live = true;
+    void api.tasks.export({ taskId: openId }).then((r) => live && setInChat(r.ok ? chatPaths(r.data) : []));
+    return () => {
+      live = false;
+    };
+  }, [api, onlySession, openId, git]);
 
   const refresh = useCallback(async () => {
     const [g, t] = await Promise.all([api.git.status(), api.tasks.list()]);
@@ -174,7 +188,8 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
   const files = git?.files ?? [];
   const outputs = files.filter(isNewFile);
   const allChanges = files.filter((f) => !isNewFile(f));
-  const changes = onlySession ? allChanges.filter((f) => sessionPaths.includes(f.path)) : allChanges;
+  const scope = openId && inChat ? inChat : sessionPaths;
+  const changes = onlySession ? allChanges.filter((f) => scope.includes(f.path)) : allChanges;
   const running = tasks.filter((t) => ACTIVE.has(t.status));
   const recent = tasks.filter((t) => !ACTIVE.has(t.status)).slice(0, 4);
   const pct = contextPercent(usage);
@@ -220,7 +235,7 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
         <ul className="sp-list">
           {providers.map((p) => (
             <li key={p.id} className="sp-item">
-              <Icon name="plug" />
+              {p.kind === 'claude-code' || p.kind === 'agent-cli' ? <ProviderLogo kind={p.kind} size="sm" /> : <Icon name="plug" />}
               <span>{p.label}</span>
               <span className="small muted">{p.enabled ? 'on' : 'off'}</span>
             </li>
@@ -250,7 +265,7 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
         {git?.isRepo ? (
           <div className="sp-seg" role="group" aria-label="Show changes">
             <button type="button" aria-pressed={!onlySession} onClick={() => setOnlySession(false)}>All</button>
-            <button type="button" aria-pressed={onlySession} title="Only files the assistant changed since Orbyte started" onClick={() => setOnlySession(true)}>This session</button>
+            <button type="button" aria-pressed={onlySession} title={openId ? 'Only files the open chat changed' : 'Only files the assistant changed since Orbyte started'} onClick={() => setOnlySession(true)}>{openId ? 'This chat' : 'This session'}</button>
           </div>
         ) : null}
       </div>

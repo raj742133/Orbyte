@@ -61,16 +61,24 @@ export function createExternalBrowser(deps: ExternalBrowserDeps) {
     allowed.add(u.origin);
   }
 
-  function cleanup() {
-    proc?.kill();
+  // Waits for Chrome to exit before removing its profile: removing it right after kill() hit Windows file locks and
+  // left orbyte-ext-* dirs in %TEMP%.
+  async function cleanup(): Promise<void> {
+    const p = proc;
+    const dir = profile;
     proc = null;
-    if (profile) {
+    profile = null;
+    if (p && p.exitCode === null && p.signalCode === null) {
+      const exited = new Promise<void>((r) => p.once('exit', () => r()));
+      p.kill();
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 3000))]);
+    }
+    if (dir) {
       try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       } catch {
         /* temp dir; best effort */
       }
-      profile = null;
     }
   }
 
@@ -146,7 +154,7 @@ export function createExternalBrowser(deps: ExternalBrowserDeps) {
       const text = page.text.replace(/sk-ant-[A-Za-z0-9_-]+/g, '[redacted]');
       return { url: page.url, title: page.title.slice(0, 300), text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT };
     } finally {
-      cleanup();
+      await cleanup();
     }
   }
 

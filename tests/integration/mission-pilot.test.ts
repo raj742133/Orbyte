@@ -1,22 +1,23 @@
 // Phase 9 gate pilot: two workers at once against REAL git: isolation, a worker crash, and conflicting merges.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createMissionService, type MissionServiceDeps } from '../../src/main/mission/service';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
 const PID = '00000000-0000-4000-8000-000000000000';
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), 'orbyte-pilot-'));
+  const root = makeTempDir(join(tmpdir(), 'orbyte-pilot-'));
   g(root, 'init', '-q');
   for (const [k, v] of [['user.email', 't@t'], ['user.name', 't'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) g(root, 'config', k!, v!);
   writeFileSync(join(root, 'shared.txt'), 'one\ntwo\nthree\n');
   g(root, 'add', '.');
   g(root, 'commit', '-q', '-m', 'init');
-  return { root, baseDir: mkdtempSync(join(tmpdir(), 'orbyte-pilotwt-')), stateDir: mkdtempSync(join(tmpdir(), 'orbyte-pilotst-')) };
+  return { root, baseDir: makeTempDir(join(tmpdir(), 'orbyte-pilotwt-')), stateDir: makeTempDir(join(tmpdir(), 'orbyte-pilotst-')) };
 }
 
 function svcFor(s: ReturnType<typeof setup>, work: (wt: string) => void, statusOf: (wt: string) => string = () => 'completed') {

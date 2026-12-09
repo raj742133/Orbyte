@@ -17,15 +17,22 @@ export const EventType = z.enum([
   'approval.requested',
   'approval.granted',
   'approval.rejected',
+  'approval.partial',
   'patch.applied',
   'patch.failed',
   'patch.expired',
   'provider.run',
+  'provider.switched',
+  'route.decided',
+  /** A mission step that failed on Antigravity was retried on Claude Code after the user chose to. */
+  'route.fallback',
   'skills.used',
   'attachments.added',
   'agent.direct-edit',
   'context.supplied',
   'context.external-change',
+  /** The editor's open file (or selection) was quoted into the prompt as untrusted context. */
+  'context.open-file',
   'error',
 ]);
 export type EventType = z.infer<typeof EventType>;
@@ -74,8 +81,39 @@ export const TaskAttachment = z
     at: z.number().min(0).max(86_400).optional(),
   })
   .strict();
+const ModelSlug = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
+/** One glob for auto-routing (`**`, `*`, `?` and path characters only). */
+export const RoutePattern = z.string().min(1).max(120).regex(/^[A-Za-z0-9_@.\-/*?]+$/);
+/**
+ * Per-chat opt-in: main decides each turn with routeTurn() whether it goes to this Antigravity provider instead of the
+ * requested one. Omitted = the requested provider runs (a manual choice always wins: the renderer then omits this).
+ */
+export const TaskAutoRoute = z
+  .object({
+    frontendProviderId: z.string().uuid(),
+    model: ModelSlug.optional(),
+    effort: TaskEffort.optional(),
+    patterns: z.array(RoutePattern).min(1).max(20).optional(),
+  })
+  .strict();
+export type TaskAutoRoute = z.infer<typeof TaskAutoRoute>;
+/** A workspace-relative path and an optional 1-based inclusive line range. No absolute paths, no `..` segments. */
+export const TaskActiveFile = z
+  .object({
+    path: z
+      .string()
+      .min(1)
+      .max(1024)
+      .refine((p) => !/^([A-Za-z]:|[\\/])/.test(p) && !p.split(/[\\/]/).includes('..') && !p.includes('\0'), 'Expected a workspace-relative path'),
+    startLine: z.number().int().min(1).max(1_000_000).optional(),
+    endLine: z.number().int().min(1).max(1_000_000).optional(),
+  })
+  .strict()
+  .refine((f) => f.endLine === undefined || (f.startLine !== undefined && f.endLine >= f.startLine), { message: 'endLine needs a startLine at or before it', path: ['endLine'] });
+export type TaskActiveFile = z.infer<typeof TaskActiveFile>;
 export const TaskRunRequest = z
   .object({
+    autoRoute: TaskAutoRoute.optional(),
     /** Images the agent should look at (at most 12; main validates them again and saves them to the app's data folder). */
     attachments: z.array(TaskAttachment).max(12).optional(),
     providerId: z.string().uuid(),
@@ -87,13 +125,35 @@ export const TaskRunRequest = z
     /** Per-run overrides; the model slug is validated like the provider's (never starts with `-`). */
     model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/).optional(),
     effort: TaskEffort.optional(),
+    /** The editor's open file (and selection) as context. Main re-reads it through the workspace policy; the renderer sends only the path. */
+    activeFile: TaskActiveFile.optional(),
   })
   .strict();
 export const TaskUndoResult = z.object({ undone: z.number().int().min(0), skipped: z.number().int().min(0) }).strict();
 export const TaskCancelResult = z.object({ cancelled: z.boolean() }).strict();
 export const ApprovalDecisionRequest = z
-  .object({ taskId: z.string().uuid(), patchId: z.string().uuid(), decision: z.enum(['approve', 'reject']) })
+  .object({
+    taskId: z.string().uuid(),
+    patchId: z.string().uuid(),
+    decision: z.enum(['approve', 'reject']),
+    /** With approve: only these change blocks (0-based, in diff order) are applied; the rest are skipped. */
+    keep: z.array(z.number().int().min(0).max(10_000)).min(1).max(10_000).optional(),
+  })
   .strict();
+/** In-editor review of a waiting patch: which one. */
+export const ApprovalPreviewRequest = z.object({ taskId: z.string().uuid(), patchId: z.string().uuid() }).strict();
+const PREVIEW_MAX = 4 * 1024 * 1024;
+/** Base and proposed text from the patch engine (never the model's own diff). `base` is null for a new file. */
+export const ApprovalPreview = z
+  .object({
+    path: z.string().min(1).max(1024),
+    base: z.string().max(PREVIEW_MAX).nullable(),
+    proposed: z.string().max(PREVIEW_MAX),
+    /** Full-file diff from the engine; its change blocks (shared/diff-blocks) are what approvals:decide `keep` indexes. */
+    diff: z.string().max(PREVIEW_MAX * 2),
+  })
+  .strict();
+export type ApprovalPreview = z.infer<typeof ApprovalPreview>;
 export const TaskExport = z
   .object({ schemaVersion: z.literal(EVENT_SCHEMA_VERSION), task: TaskRun, events: z.array(AgentEvent), artifacts: z.array(PatchArtifact) })
   .strict();

@@ -1,6 +1,7 @@
 // Live Chrome: a real headless Chrome shown as frames, with mouse/keyboard forwarded to the page and multiple tabs.
 // Main owns Chrome and every navigation decision; this component only draws JPEG frames and sends coordinates and keys.
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './icons';
 import { useApi } from './project-api';
 import type { ChromeFrame, ChromeState } from '../../shared/schemas/chrome';
 
@@ -100,10 +101,10 @@ export function LiveChromeView() {
               <button type="button" role="tab" aria-selected={t.id === st.active} className="ghost small" title={t.url} onClick={() => { editing.current = false; void run(api.chrome.tab({ action: 'select', id: t.id })); }}>
                 {t.title || t.url.replace(/^https?:\/\/[^/]+/, '') || 'New tab'}
               </button>
-              {st.tabs.length > 1 && <button type="button" className="icon-btn ghost" aria-label="Close tab" title="Close tab" onClick={() => void run(api.chrome.tab({ action: 'close', id: t.id }))}>×</button>}
+              {st.tabs.length > 1 && <button type="button" className="icon-btn ghost" aria-label="Close tab" title="Close tab" onClick={() => void run(api.chrome.tab({ action: 'close', id: t.id }))}><Icon name="x" /></button>}
             </span>
           ))}
-          <button type="button" className="icon-btn ghost" aria-label="New Chrome tab" title="New tab" onClick={() => void run(api.chrome.tab({ action: 'new' }))}>+</button>
+          <button type="button" className="icon-btn ghost" aria-label="New Chrome tab" title="New tab" onClick={() => void run(api.chrome.tab({ action: 'new' }))}><Icon name="plus" /></button>
         </div>
       )}
       <form
@@ -118,9 +119,9 @@ export function LiveChromeView() {
       >
         {st.running && (
           <>
-            <button type="button" className="icon-btn ghost" aria-label="Chrome back" title="Back" onClick={() => void run(api.chrome.nav({ action: 'back' }))}>‹</button>
-            <button type="button" className="icon-btn ghost" aria-label="Chrome forward" title="Forward" onClick={() => void run(api.chrome.nav({ action: 'forward' }))}>›</button>
-            <button type="button" className="icon-btn ghost" aria-label="Chrome reload" title="Reload" onClick={() => void run(api.chrome.nav({ action: 'reload' }))}>↻</button>
+            <button type="button" className="icon-btn ghost" aria-label="Chrome back" title="Back" onClick={() => void run(api.chrome.nav({ action: 'back' }))}><Icon name="chevronLeft" /></button>
+            <button type="button" className="icon-btn ghost" aria-label="Chrome forward" title="Forward" onClick={() => void run(api.chrome.nav({ action: 'forward' }))}><Icon name="chevronRight" /></button>
+            <button type="button" className="icon-btn ghost" aria-label="Chrome reload" title="Reload" onClick={() => void run(api.chrome.nav({ action: 'reload' }))}><Icon name="refresh" /></button>
           </>
         )}
         <input

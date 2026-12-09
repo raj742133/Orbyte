@@ -2,7 +2,7 @@
 // Task runner wiring: provider -> client -> runtime -> recorder, against a fake `agy` (a Node script).
 // The real CLI was never run. These tests pin Orbyte's behaviour: provider.run event, cancel, one run at a time,
 // and the failures that must not create a task.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,7 @@ import { modelClientFor } from '../../src/main/providers/clients';
 import { createLimiter, type Limiter } from '../../src/main/limiter';
 import type { Workspace } from '../../src/main/workspace';
 import type { Provider } from '../../src/shared/schemas/providers';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const FAKE = `
 const fs = require('node:fs');
@@ -54,15 +55,15 @@ const provider = (o: Partial<Provider> = {}): Provider => ({
 });
 
 async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: boolean; limiter?: Limiter; confirm?: (root: string) => Promise<boolean>; ctx?: boolean } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-runner-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-runner-'));
   const script = join(dir, 'fake-agy.js');
   writeFileSync(script, FAKE);
   writeFileSync(join(dir, 'log.ndjson'), '');
   process.env['FAKE_AGY'] = mode;
   process.env['FAKE_LOG'] = join(dir, 'log.ndjson');
-  const wsDir = mkdtempSync(join(tmpdir(), 'orbyte-runner-ws-'));
+  const wsDir = makeTempDir(join(tmpdir(), 'orbyte-runner-ws-'));
   const ws: Workspace = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(wsDir)));
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-runner-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-runner-db-'));
   const db = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!;
   const recorder = createRecorder(db);
   const svc = createContextService({ db, redactor: createRedactor() });

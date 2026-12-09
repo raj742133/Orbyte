@@ -1,12 +1,13 @@
 // Manual: real claude CLI, driven ONLY through the Missions panel buttons, then two real workers at once (concurrency 2, unpackaged pilot flag).
 // Mission 1 approvals are clicked in the panel ("Approve and write"); the two-worker part answers them over IPC. Throwaway repo, LF line endings.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
-const base = mkdtempSync(join(tmpdir(), 'orbyte-realui-'));
+const base = makeTempDir(join(tmpdir(), 'orbyte-realui-'));
 const ws = join(base, 'fixture');
 const g = (...a: string[]) => execFileSync('git', a, { cwd: ws, encoding: 'utf8' });
 const plan = (nodes: { id: string; file: string }[]) => JSON.stringify({ title: 'ui', concurrency: 2, nodes: nodes.map((n) => ({ id: n.id, title: n.id, prompt: `Create the file ${n.file} containing exactly the single line "hello ${n.id}". Change nothing else.`, ownedPaths: [n.file] })) });

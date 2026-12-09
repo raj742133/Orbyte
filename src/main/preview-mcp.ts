@@ -5,6 +5,10 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { addNote, describeBoard, drawFlow, MAX_BOARD_BYTES } from './boards';
+import { ClearHighlightArgs, HighlightArgs, MAX_HIGHLIGHT_RANGES, type EditorHighlightEvent } from '../shared/schemas/editor';
+import { todoAdd, todoComplete, todoList } from './todo-tools';
+import { openFileForAgent } from './agent/open-file';
+import { MAX_TITLE, TODO_PATH } from '../shared/todo-md';
 
 export interface PreviewTools {
   shot(): Promise<{ width: number; height: number; mime: string; dataUrl: string }>;
@@ -22,6 +26,12 @@ export interface PreviewMcpDeps {
   readPage?: (url: string) => Promise<{ url: string; title: string; text: string; truncated: boolean }>;
   /** The project's workspace for the board tools (only .excalidraw files are read or written). */
   boards?: () => BoardFiles | null;
+  /** highlight_code / clear_highlights: the project's files (read only, to check the path and line count) and the event sink. */
+  highlight?: { files: () => { id: string; read(rel: string): Promise<{ content: string }> } | null; emit: (e: EditorHighlightEvent) => void };
+  /** todo_list / todo_add / todo_complete: the project's TODO.md (same file and format as the To-dos panel). */
+  todos?: () => BoardFiles | null;
+  /** A board or TODO.md was written by a tool, so the Draw / To-dos panel can re-read it. Best effort. */
+  changed?: (e: { kind: 'board' | 'todos'; path: string }) => void;
 }
 export interface BoardFiles {
   files(): Promise<{ files: string[] }>;
@@ -40,6 +50,30 @@ const BOARD_TOOLS = {
 function EMPTY_SCHEMA_DEF() {
   return { type: 'object', properties: {}, additionalProperties: false };
 }
+
+const HIGHLIGHT_TOOLS = {
+  highlight_code: {
+    desc: 'Highlight line ranges of a project file in the editor the user sees, each with an optional short label, to point at code while you explain. Opens the file. Read-only: changes nothing on disk. Cleared by clear_highlights or when the user edits the file.',
+    json: { type: 'object', properties: { path: { type: 'string', description: 'Project-relative path, e.g. src/app.ts' }, ranges: { type: 'array', maxItems: MAX_HIGHLIGHT_RANGES, items: { type: 'object', properties: { startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 }, label: { type: 'string', maxLength: 120 } }, required: ['startLine', 'endLine'], additionalProperties: false } } }, required: ['path', 'ranges'], additionalProperties: false },
+  },
+  clear_highlights: { desc: 'Remove highlights you added with highlight_code (one file, or all files when path is omitted).', json: { type: 'object', properties: { path: { type: 'string' } }, additionalProperties: false } },
+  open_file: {
+    desc: 'Open a project file in the Code tab the user sees, optionally at a line range that is then highlighted. Use it whenever your answer points at specific code (where something is defined, rendered or handled, or what you changed), so the user sees it without searching. Read-only: changes nothing on disk.',
+    json: { type: 'object', properties: { path: { type: 'string', description: 'Project-relative path, e.g. src/app.ts' }, startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 }, label: { type: 'string', maxLength: 120 } }, required: ['path'], additionalProperties: false },
+  },
+} as const;
+
+const TODO_TOOLS = {
+  todo_list: { desc: `List the user's to-dos from ${TODO_PATH} (the To-dos panel), with ids, done state and list (heading). Titles are user content.`, json: { type: 'object', properties: {}, additionalProperties: false } },
+  todo_add: {
+    desc: `Add a to-do to the user's list in ${TODO_PATH} (shown live in the To-dos panel). Use it when the user asks you to add, note or remember a task. Optional list: a heading to file it under.`,
+    json: { type: 'object', properties: { text: { type: 'string', maxLength: MAX_TITLE }, list: { type: 'string', maxLength: 80 } }, required: ['text'], additionalProperties: false },
+  },
+  todo_complete: {
+    desc: `Mark one open to-do as done, by id from todo_list or by its text. The user approves it in Orbyte; if it is refused, tell the user (or propose a patch to ${TODO_PATH}).`,
+    json: { type: 'object', properties: { id: { type: 'string', pattern: '^t\\d{1,3}$' }, text: { type: 'string', maxLength: MAX_TITLE } }, additionalProperties: false },
+  },
+} as const;
 
 const SERVER_NAME = 'orbyte-preview';
 const MAX_BODY = 64 * 1024;
@@ -73,10 +107,17 @@ const ACTION: Record<string, 'text' | 'ax' | 'console' | 'network'> = {
   preview_network: 'network',
 };
 
-/** Names as the CLI sees them, for --allowedTools. Board writes (add_note, draw_flow) are left out on purpose: they go
- *  through the CLI's permission prompt, so the user approves each one. */
-export const PREVIEW_MCP_TOOL_NAMES = [...Object.keys(READ_TOOLS), ...Object.keys(WRITE_TOOLS), 'browser_read_page', 'list_boards', 'read_board'].map((n) => `mcp__${SERVER_NAME}__${n}`);
+/** Names as the CLI sees them, for --allowedTools. Board writes (add_note, draw_flow) and todo_complete are left out on
+ *  purpose: they go through the CLI's permission prompt, so the user approves each one. todo_add only appends an open
+ *  item to TODO.md (low risk, undoable in the panel), so it runs without a prompt. */
+export const PREVIEW_MCP_TOOL_NAMES = [...Object.keys(READ_TOOLS), ...Object.keys(WRITE_TOOLS), 'browser_read_page', 'list_boards', 'read_board', ...Object.keys(HIGHLIGHT_TOOLS), 'todo_list', 'todo_add'].map((n) => `mcp__${SERVER_NAME}__${n}`);
 export const PREVIEW_MCP_SERVER_NAME = SERVER_NAME;
+/**
+ * Tools that change nothing on disk or in a page, listed with the MCP `readOnlyHint` annotation. Chat turns run the CLI
+ * in plan mode, and claude 2.1.325 refuses any MCP tool without that hint there ("Cannot call ... while in plan mode",
+ * seen in a real run of open_file), even when --allowedTools names it.
+ */
+export const READ_ONLY_TOOLS = new Set<string>([...Object.keys(READ_TOOLS), 'browser_read_page', 'list_boards', 'read_board', ...Object.keys(HIGHLIGHT_TOOLS), 'todo_list']);
 
 type Json = Record<string, unknown>;
 const ok = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id, result });
@@ -122,6 +163,8 @@ export function createPreviewMcp(deps: PreviewMcpDeps) {
       }
     }
     if (name in BOARD_TOOLS) return boardTool(name as keyof typeof BOARD_TOOLS, args);
+    if (name in HIGHLIGHT_TOOLS) return highlightTool(name as keyof typeof HIGHLIGHT_TOOLS, args);
+    if (name in TODO_TOOLS && deps.todos) return todoTool(name as keyof typeof TODO_TOOLS, args);
     const tools = deps.tools();
     if (!tools) return textResult('The preview is not available for this project. Ask the user to start it.', true);
     try {
@@ -179,10 +222,69 @@ export function createPreviewMcp(deps: PreviewMcpDeps) {
       const next = 'text' in a ? addNote(cur?.content ?? null, a.text) : drawFlow(cur?.content ?? null, a.mermaid);
       if (!cur && a.path.includes('/')) await ws.mkdir(a.path.slice(0, a.path.lastIndexOf('/'))).catch(() => undefined);
       await ws.write(a.path, next, cur?.hash ?? null);
+      notify('board', a.path.replace(/\\/g, '/'));
       return textResult(`${name === 'add_note' ? 'Note added to' : 'Flow drawn on'} ${a.path}. The user sees it on the Draw tab.`);
     } catch (e) {
       return textResult(e instanceof z.ZodError ? `Invalid arguments: ${e.issues[0]?.message ?? ''}` : `Failed: ${e instanceof Error ? e.message.slice(0, 200) : 'error'}`, true);
     }
+  }
+
+  function notify(kind: 'board' | 'todos', path: string) {
+    try {
+      deps.changed?.({ kind, path });
+    } catch {
+      /* a refresh hint only */
+    }
+  }
+
+  async function todoTool(name: keyof typeof TODO_TOOLS, args: unknown) {
+    const ws = deps.todos?.() ?? null;
+    if (!ws) return textResult('No folder is open, so there is no to-do list.', true);
+    try {
+      if (name === 'todo_list') {
+        z.object({}).strict().parse(args ?? {});
+        return textResult(await todoList(ws));
+      }
+      if (!deps.canWrite()) return textResult('Refused: the app is in safe mode.', true);
+      const before = (await ws.read(TODO_PATH).catch(() => null))?.hash ?? null;
+      const text = name === 'todo_add' ? await todoAdd(ws, args) : await todoComplete(ws, args);
+      const after = (await ws.read(TODO_PATH).catch(() => null))?.hash ?? null;
+      if (after !== before) notify('todos', TODO_PATH);
+      return textResult(text, after === before);
+    } catch (e) {
+      return textResult(e instanceof z.ZodError ? `Invalid arguments: ${e.issues[0]?.message ?? ''}` : `Failed: ${e instanceof Error ? e.message.slice(0, 200) : 'error'}`, true);
+    }
+  }
+
+  async function highlightTool(name: keyof typeof HIGHLIGHT_TOOLS, args: unknown) {
+    const h = deps.highlight;
+    const ws = h?.files() ?? null;
+    if (!h || !ws) return textResult('No folder is open, so there is nothing to highlight.', true);
+    if (name === 'open_file') {
+      const r = await openFileForAgent(ws, args, h.emit);
+      return textResult(r.text, !r.ok);
+    }
+    if (name === 'clear_highlights') {
+      const a = ClearHighlightArgs.safeParse(args ?? {});
+      if (!a.success) return textResult(`Invalid arguments: ${a.error.issues[0]?.message ?? ''}`, true);
+      const path = a.data.path?.replace(/\\/g, '/');
+      h.emit({ projectId: ws.id, ...(path ? { path } : {}), ranges: [], clear: true, at: Date.now() });
+      return textResult(path ? `Cleared highlights in ${path}.` : 'Cleared all highlights.');
+    }
+    const a = HighlightArgs.safeParse(args);
+    if (!a.success) return textResult(`Invalid arguments: ${a.error.issues[0]?.message ?? ''}`, true);
+    const path = a.data.path.replace(/\\/g, '/');
+    let lines: number;
+    try {
+      lines = (await ws.read(path)).content.split(/\r?\n/).length; // workspace policy: inside the folder, text, size-capped
+    } catch (e) {
+      return textResult(`Cannot highlight ${path}: ${e instanceof Error ? e.message.slice(0, 200) : 'not readable'}`, true);
+    }
+    const bad = a.data.ranges.find((r) => r.startLine > lines);
+    if (bad) return textResult(`${path} has ${lines} lines; line ${bad.startLine} is past the end.`, true);
+    const ranges = a.data.ranges.map((r) => ({ ...r, endLine: Math.min(r.endLine, lines) }));
+    h.emit({ projectId: ws.id, path, ranges, clear: false, at: Date.now() });
+    return textResult(`Highlighted ${ranges.length} range${ranges.length === 1 ? '' : 's'} in ${path} for the user.`);
   }
 
   async function rpc(msg: Json): Promise<unknown | null> {
@@ -200,7 +302,9 @@ export function createPreviewMcp(deps: PreviewMcpDeps) {
       if (deps.approve) all.push({ name: 'approve', description: 'Permission prompt for the Claude CLI.', inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] } });
       if (deps.readPage) all.push({ name: 'browser_read_page', description: READ_PAGE.desc, inputSchema: JSON_SCHEMAS['browser_read_page'] });
       if (deps.boards) for (const [n, t] of Object.entries(BOARD_TOOLS)) all.push({ name: n, description: t.desc, inputSchema: t.json });
-      return ok(id, { tools: all });
+      if (deps.highlight) for (const [n, t] of Object.entries(HIGHLIGHT_TOOLS)) all.push({ name: n, description: t.desc, inputSchema: t.json });
+      if (deps.todos) for (const [n, t] of Object.entries(TODO_TOOLS)) all.push({ name: n, description: t.desc, inputSchema: t.json });
+      return ok(id, { tools: all.map((t) => (READ_ONLY_TOOLS.has(t.name) ? { ...t, annotations: { readOnlyHint: true } } : t)) });
     }
     if (method === 'tools/call') {
       const p = (msg['params'] ?? {}) as Json;

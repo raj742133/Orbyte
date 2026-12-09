@@ -1,5 +1,6 @@
 // Phase 9 (Mission Control): the plan a user reviews before any worker runs. Pure data; nothing here executes anything.
 import { z } from 'zod';
+import { RoutePattern, TaskEffort } from './agent';
 
 export const MISSION_MAX_NODES = 20;
 export const MISSION_DEFAULT_CONCURRENCY = 2;
@@ -12,6 +13,29 @@ const OwnedPath = z
   .max(260)
   .refine((p) => !/^([a-zA-Z]:|[\\/])/.test(p) && !p.split(/[\\/]/).includes('..') && !p.includes('\0'), 'must be a relative path inside the project');
 
+const ModelSlug = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
+export const AgentKind = z.enum(['claude-code', 'agent-cli']);
+/** Which agent runs a step. locked = the user chose it (routing never changes a locked step). */
+export const NodeAgent = z.object({ kind: AgentKind, model: ModelSlug.optional(), effort: TaskEffort.optional(), locked: z.boolean().optional() }).strict();
+export type NodeAgent = z.infer<typeof NodeAgent>;
+/** A connected provider (by id only) plus the model and effort to run it with. */
+export const RouteTarget = z.object({ providerId: z.string().uuid(), model: ModelSlug.optional(), effort: TaskEffort.optional() }).strict();
+/**
+ * Per-step routing (provider-routing design): off = every step runs on the mission's provider; by-area = steps whose files
+ * are all frontend go to `frontend` (Antigravity), planning and everything else to `default` (Claude Code; providerId
+ * falls back to the provider the mission was started with).
+ */
+export const MissionRouting = z
+  .object({
+    mode: z.enum(['off', 'by-area']),
+    frontend: RouteTarget.optional(),
+    default: RouteTarget.partial({ providerId: true }).optional(),
+    patterns: z.array(RoutePattern).min(1).max(20).optional(),
+  })
+  .strict()
+  .refine((r) => r.mode === 'off' || !!r.frontend, { message: 'by-area routing needs a frontend provider', path: ['frontend'] });
+export type MissionRouting = z.infer<typeof MissionRouting>;
+
 export const MissionNode = z
   .object({
     id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
@@ -22,6 +46,7 @@ export const MissionNode = z
     ownedPaths: z.array(OwnedPath).max(50).default([]),
     timeoutMs: z.number().int().min(10_000).max(3_600_000).default(600_000),
     maxRetries: z.number().int().min(0).max(2).default(0),
+    agent: NodeAgent.optional(),
   })
   .strict();
 export type MissionNode = z.infer<typeof MissionNode>;
@@ -33,6 +58,7 @@ export const MissionPlan = z
     /** OUC-5: give workers the project's approved memory (read-only, pinned at mission start). false = isolated workers. */
     context: z.boolean().default(true),
     nodes: z.array(MissionNode).min(1).max(MISSION_MAX_NODES),
+    routing: MissionRouting.optional(),
   })
   .strict();
 export type MissionPlan = z.infer<typeof MissionPlan>;
@@ -49,6 +75,27 @@ export const MissionCheckResult = z.union([
 export const MissionStartRequest = z.object({ providerId: z.string().uuid(), plan: MissionPlan }).strict();
 export const MissionIdRequest = z.object({ missionId: MissionId }).strict();
 export const MissionStarted = z.object({ missionId: MissionId }).strict();
+/** Where a step runs and why (shown with a provider logo in the Missions panel). */
+export const NodeRoute = z
+  .object({
+    kind: AgentKind,
+    model: ModelSlug.optional(),
+    effort: TaskEffort.optional(),
+    reason: z.string().max(300),
+    matched: z.array(z.string().max(300)).max(5),
+    source: z.enum(['locked', 'by-area', 'off']),
+    /** Antigravity failed; the step waits for the user (Retry on Claude Code / give up). Never retried by itself. */
+    awaitingFallback: z.boolean().optional(),
+    fallback: z.object({ from: AgentKind, error: z.string().max(400), at: z.number() }).strict().optional(),
+  })
+  .strict();
+export type NodeRoute = z.infer<typeof NodeRoute>;
+export const MissionRouteRequest = z.object({ plan: MissionPlan, providerId: z.string().uuid().optional() }).strict();
+export const MissionRouteResult = z.object({ nodes: z.record(z.string(), NodeRoute) }).strict();
+/** Override one step's agent: a pending step is locked to it; a step waiting after an Antigravity failure retries on it (claude-code) or gives up (null). */
+export const MissionSetNodeAgentRequest = z
+  .object({ missionId: MissionId, nodeId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/), agent: NodeAgent.omit({ locked: true }).nullable() })
+  .strict();
 /** Renderer-facing view: the absolute worktree path stays in the main process. */
 export const MissionStatus = z
   .object({
@@ -58,7 +105,7 @@ export const MissionStatus = z
     memory: z.object({ parts: z.array(z.string()), pinnedAt: z.number() }).strict().optional(),
     nodes: z.record(
       z.string(),
-      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional(), taskId: z.string().optional() }).strict(),
+      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional(), taskId: z.string().optional(), route: NodeRoute.optional() }).strict(),
     ),
   })
   .strict();

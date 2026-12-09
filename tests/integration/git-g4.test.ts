@@ -1,11 +1,12 @@
 // G4 gate: history, stash, conflict resolution and clone guards against throwaway repos. No network.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cloneRepo, createGit } from '../../src/main/git';
 import { which } from '../../src/main/process';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const GIT = which('git')!;
 let base: string;
@@ -14,7 +15,7 @@ const run = (...a: string[]) => execFileSync(GIT, ['-C', repo, '-c', 'user.name=
 const commitFile = (name: string, body: string, msg: string) => (writeFileSync(join(repo, name), body), run('add', '.'), run('commit', '-q', '-m', msg));
 
 beforeEach(() => {
-  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-g4-')));
+  base = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-g4-')));
   repo = join(base, 'repo');
   execFileSync(GIT, ['init', '-q', '-b', 'main', repo]);
   execFileSync(GIT, ['-C', repo, 'config', 'core.autocrlf', 'false']);

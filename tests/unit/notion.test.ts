@@ -1,5 +1,5 @@
 // Optional Notion to-do sync with a fake fetch and a fake Notion server. No network, no real token, no real Notion workspace.
-import { mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import type { SecretsService } from '../../src/main/secrets';
 import { createWorkspace, type Workspace } from '../../src/main/workspace';
 import { CONTRACT } from '../../src/shared/ipc/contract';
 import { NotionConnectRequest, NotionSyncRequest } from '../../src/shared/schemas/notion';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const TOKEN = 'secret_' + 'Ab1'.repeat(10);
 const HEX = '0123456789abcdef0123456789abcdef';
@@ -139,7 +140,7 @@ afterEach(() => {
 });
 
 async function setup(server: Server = makeServer(), over: { paceMs?: number; sleep?: (ms: number) => Promise<void> } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-notion-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-notion-'));
   dirs.push(dir);
   const ws: Workspace = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)));
   const sec = fakeSecrets();
@@ -630,5 +631,25 @@ describe('Zod validation of Notion replies', () => {
     expect(e.code).toBe('INTERNAL');
     expect(e.message).toMatch(/Could not reach Notion/);
     expect(e.message).not.toContain('10.0.0.1');
+  });
+});
+
+describe('Today tab', () => {
+  it('filters by the date column when there is one, else by open items, and ticks one off', async () => {
+    const server = makeServer({ pages: [{ title: 'Write report' }, { title: 'Ship it', done: true }], properties: { Name: { type: 'title' }, Done: { type: 'checkbox' }, Due: { type: 'date' } } });
+    const t = await ready(server);
+    const r = await t.notion.today(t.ws, '2026-12-07');
+    expect(r.dateColumn).toBe('Due');
+    const q = server.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/query')).pop()!;
+    expect(q.body.filter).toEqual({ property: 'Due', date: { equals: '2026-12-07' } });
+    await t.notion.setDone(t.ws, r.items[0]!.id, true);
+    expect(server.pages[0]!.done).toBe(true);
+  });
+  it('uses the checkbox when the database has no date column', async () => {
+    const server = makeServer({ pages: [{ title: 'A' }] });
+    const t = await ready(server);
+    expect((await t.notion.today(t.ws, '2026-12-07')).dateColumn).toBeNull();
+    const q = server.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/query')).pop()!;
+    expect(q.body.filter).toEqual({ property: 'Done', checkbox: { equals: false } });
   });
 });

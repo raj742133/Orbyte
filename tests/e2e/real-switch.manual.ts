@@ -1,11 +1,12 @@
 // Manual (spends one real agy turn and one real Claude Code turn, in a temp fixture): memory must survive switching CLIs.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 (async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-real-switch-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-switch-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'README.md'), '# Fixture\n');

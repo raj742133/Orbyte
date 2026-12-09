@@ -1,5 +1,5 @@
 // TESTING.md #8 + #9: settings and secrets through the real router over real node:sqlite.
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import { createApprovalBroker } from '../../src/main/agent/runtime';
 import { createWorkspaceSession, workspaceHandlers } from '../../src/main/workspace-session';
 import { CONTEXT_KEYS } from '../../src/main/context/handlers';
 import { DEFAULT_SETTINGS } from '../../src/shared/schemas/app';
+import { makeTempDir } from '../fixtures/temp-dirs';
 const WEB = { tabs: [], activeTab: null, notice: null };
 const GH = () => ({ configured: false, phase: 'idle' as const, login: null, userCode: null, verificationUri: null, error: null });
 
@@ -44,7 +45,7 @@ afterEach(() => {
   }
 });
 
-function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryptor(), approve = true) {
+function boot(dir = makeTempDir(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryptor(), approve = true) {
   const store = openDatabase({ file: join(dir, 'orbyte.sqlite'), backupsDir: join(dir, 'backups') });
   stores.push(store);
   const redactor = createRedactor();
@@ -61,7 +62,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'app:getInfo': () => ({ version: '0.0.0', platform: 'test', safeMode: store.safeMode, safeModeReason: null, startupMs: null }),
     'app:setTranslucent': () => ({ applied: false }),
     'app:attention': () => ({ ok: true }),
-    'app:checkUpdate': () => ({ current: '0.1.0', latest: null, newer: false, url: null, note: null }),
+    'app:checkTools': () => ({ claude: false, agy: false, git: false }), 'app:toolStatus': () => ({ claude: { installed: false, version: null, signedIn: null }, agy: { installed: false, version: null, signedIn: null }, git: { installed: false, version: null } }), 'app:openDocs': () => ({ opened: false }), 'skills:toggles': () => ({ plugins: [], skillOverrides: {}, settingsExists: false }), 'skills:setToggles': () => ({ plugins: [], skillOverrides: {}, settingsExists: false, saved: false }), 'app:installUpdate': () => ({ started: false, note: '' }), 'app:checkUpdate': () => ({ current: '0.1.0', latest: null, newer: false, url: null, note: null }),
     'settings:get': () => settings.get(),
     'settings:update': (p) => settings.update(p),
     'secrets:status': () => secrets.status(),
@@ -80,7 +81,7 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'notion:disconnect': () => ({ connected: false }),
     'notion:link': () => ({ connected: false }),
     'notion:unlink': () => ({ connected: false }),
-    'notion:sync': () => ({ todos: [], created: 0, updated: 0, pulled: 0, skipped: 0 }),
+    'notion:today': () => ({ dateColumn: null, items: [] }), 'notion:setDone': () => ({ saved: false }), 'notion:sync': () => ({ todos: [], created: 0, updated: 0, pulled: 0, skipped: 0 }),
     ...providerHandlers(createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id))),
     ...agentHandlers(createRecorder(store.db, { redactor }), createApprovalBroker()),
     ...taskListHandlers(createRecorder(store.db, { redactor }), () => null),
@@ -120,14 +121,20 @@ function boot(dir = mkdtempSync(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'web:nav': () => WEB,
     'web:bounds': () => ({}),
     'web:clear': () => WEB,
-    'missions:check': () => ({ ok: true, order: [], layers: [] }), 'missions:list': () => [], 'missions:review': () => ({ patch: '', truncated: false, changed: [] }), 'missions:apply': () => ({ merged: true as const }), 'missions:discard': () => ({ removed: 0 }), 'missions:start': () => ({ missionId: 'm1' }), 'missions:status': () => ({ missionId: 'm1', running: false, nodes: {} }), 'missions:cancel': () => ({ cancelled: false }),
+    'missions:check': () => ({ ok: true, order: [], layers: [] }), 'missions:list': () => [], 'missions:review': () => ({ patch: '', truncated: false, changed: [] }), 'missions:apply': () => ({ merged: true as const }), 'missions:discard': () => ({ removed: 0 }), 'missions:start': () => ({ missionId: 'm1' }), 'missions:status': () => ({ missionId: 'm1', running: false, nodes: {} }), 'missions:cancel': () => ({ cancelled: false }), 'missions:route': () => ({ nodes: {} }), 'missions:setNodeAgent': () => ({ missionId: 'm1', running: false, nodes: {} }),
     'scm:draftCommit': () => ({ cancelled: true as const }), 'scm:draftCancel': () => ({ cancelled: false }),
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'proof:history': () => [],
-    'usage:agy': () => ({ available: false }), 'usage:claude': () => ({ available: false }), 'skills:config': () => ({ items: [], truncated: false }), 'skills:readConfig': () => ({ text: '', truncated: false }), 'skills:writeConfig': () => ({ saved: false }), 'skills:createConfig': () => ({ items: [], truncated: false }),
+    'usage:agy': () => ({ available: false }), 'usage:claude': () => ({ available: false }), 'skills:config': () => ({ items: [], truncated: false }), 'skills:readConfig': () => ({ text: '', truncated: false }), 'skills:writeConfig': () => ({ saved: false }), 'skills:createConfig': () => ({ items: [], truncated: false }), 'skills:copyConfig': () => ({ items: [], truncated: false }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:discover': () => ({ skills: [], truncated: false }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),
+    'ide:status': () => ({ enabled: false, port: null, clients: 0, error: null }),
+    'ide:selection': () => ({ sent: 0 }),
+    'ide:atMention': () => ({ sent: 0 }),
+    'ide:pending': () => [],
+    'ide:diffPreview': () => ({ path: 'a', base: '', proposed: '', diff: '' }),
+    'ide:diffDecide': () => null,
     ...(Object.fromEntries(CONTEXT_KEYS.map((k) => [k, () => { throw new Error('unused'); }])) as unknown as Pick<Handlers, (typeof CONTEXT_KEYS)[number]>),
     ...workspaceHandlers(createWorkspaceSession(), async () => null),
     ...terminalHandlers(createTerminalManager({ sink: { data: () => undefined, exit: () => undefined }, redactor: createRedactor(), cwd: () => null })),
@@ -140,12 +147,12 @@ describe('settings persistence', () => {
   it('defaults, round-trips, and survives a restart', async () => {
     const a = boot();
     expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
-    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '' } });
+    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true } });
     a.store.db!.close();
     stores.length = 0;
 
     const b = boot(a.dir);
-    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '' } });
+    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true } });
   });
 
   it('rejects invalid values and leaves stored settings unchanged', async () => {
@@ -154,7 +161,7 @@ describe('settings persistence', () => {
     for (const bad of [{ theme: 'neon' }, { accent: 'chartreuse' }, { theme: 'dark', fontSize: 99 }, 'dark', null, []]) {
       expect(await a.call('settings:update', bad)).toMatchObject({ ok: false, code: 'VALIDATION' });
     }
-    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '' } });
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true } });
   });
 
   it('falls back to defaults when a stored row is tampered with', async () => {
@@ -283,7 +290,7 @@ describe('secrets', () => {
 
 describe('startup health check', () => {
   it('checks a damaged DB read-only: the file is not modified and no journal is created', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'orbyte-int-'));
+    const dir = makeTempDir(join(tmpdir(), 'orbyte-int-'));
     const file = join(dir, 'orbyte.sqlite');
     const garbage = Buffer.concat([Buffer.from('SQLite format 3\0', 'latin1'), Buffer.alloc(4080, 0x5a)]);
     writeFileSync(file, garbage);

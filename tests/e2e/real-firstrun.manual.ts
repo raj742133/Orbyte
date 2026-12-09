@@ -1,11 +1,12 @@
 // Manual (spends one real Claude Code turn): an EMPTY folder + first prompt must create .orbyte/context memory and show live code.
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 (async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-real-first-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-first-'));
   const ws = join(base, 'empty');
   mkdirSync(ws, { recursive: true });
   const env = { ...process.env, ORBYTE_USER_DATA_DIR: join(base, 'userdata'), ORBYTE_E2E_WORKSPACE: ws } as Record<string, string>;

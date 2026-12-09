@@ -30,6 +30,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sherpa-onnx-node": "2.0.1",
+    "ws": "8.23.1",
     "zod": "4.6.7",
     "zustand": "5.0.16"
   },
@@ -40,6 +41,7 @@
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.1.2",
     "electron": "45.1.0",
     "electron-builder": "26.18.0",
@@ -81,6 +83,7 @@
     "npmRebuild": false,
     "electronFuses": {
       "runAsNode": false,
+      "enableCookieEncryption": true,
       "enableNodeOptionsEnvironmentVariable": false,
       "enableNodeCliInspectArguments": false,
       "grantFileProtocolExtraPrivileges": false,

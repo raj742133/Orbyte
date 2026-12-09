@@ -1,9 +1,16 @@
 // Design theme: a pure UI preference that swaps the whole look (layout, shapes, type, icons) while the app's
 // behaviour stays the same. Kept in localStorage and exposed as data-design on the root so CSS and the icon
 // renderer can switch without touching the theme (dark/light) or accent settings.
-export const DESIGNS = ['warp', 'drift', 'glass', 'bento'] as const;
+// Bento is the default and leads the list; the keys stay as they were so saved preferences keep working.
+export const DESIGNS = ['bento', 'warp', 'drift', 'glass'] as const;
 export type Design = (typeof DESIGNS)[number];
-export const DESIGN_LABELS: Record<Design, string> = { warp: 'Warp', drift: 'Drift', glass: 'Glass', bento: 'Bento' };
+export const DESIGN_LABELS: Record<Design, string> = { bento: 'Orbyte', warp: 'Mono', drift: 'Slate', glass: 'Aurora' };
+export const DEFAULT_DESIGN: Design = 'bento';
+/** A design key from its key or its shown name ("orbyte", "mono"), case-insensitive. */
+export const designFromName = (s: string): Design | null => {
+  const v = s.trim().toLowerCase();
+  return (DESIGNS as readonly string[]).includes(v) ? (v as Design) : (DESIGNS.find((d) => DESIGN_LABELS[d].toLowerCase() === v) ?? null);
+};
 export const DESIGN_KEY = 'orbyte:design';
 const LEGACY_GLASS_KEY = 'orbyte:glass';
 
@@ -18,9 +25,9 @@ function load(): Design {
     const v = localStorage.getItem(DESIGN_KEY);
     if (isDesign(v)) return v;
     // Earlier builds only had an on/off glass switch.
-    return localStorage.getItem(LEGACY_GLASS_KEY) === '1' ? 'glass' : 'warp';
+    return localStorage.getItem(LEGACY_GLASS_KEY) === '1' ? 'glass' : DEFAULT_DESIGN;
   } catch {
-    return 'warp';
+    return DEFAULT_DESIGN;
   }
 }
 

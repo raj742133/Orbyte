@@ -58,3 +58,19 @@ export function tabLabel(title: string, url: string): string {
     return url;
   }
 }
+
+export type BrowserKeyAction = 'new' | 'close' | 'reload' | 'back' | 'forward' | 'next' | 'prev' | 'address' | 'private';
+/** Keys pressed while a web page has focus (the page, not Orbyte, receives them, so main catches them before the page does). */
+export function browserKey(i: { type: string; key: string; control: boolean; meta: boolean; alt: boolean; shift: boolean }, mac = process.platform === 'darwin'): BrowserKeyAction | null {
+  if (i.type !== 'keyDown') return null;
+  const mod = mac ? i.meta : i.control;
+  const k = i.key.length === 1 ? i.key.toLowerCase() : i.key;
+  if (k === 'F5' && !mod) return 'reload';
+  if (i.alt && !mod && k === 'ArrowLeft') return 'back';
+  if (i.alt && !mod && k === 'ArrowRight') return 'forward';
+  if (!mod || i.alt) return null;
+  if (k === 'Tab' || k === 'PageDown' || k === 'PageUp') return (k === 'Tab' && i.shift) || k === 'PageUp' ? 'prev' : 'next';
+  if (k === 'n' && i.shift) return 'private';
+  if (i.shift) return null;
+  return k === 't' ? 'new' : k === 'w' ? 'close' : k === 'r' ? 'reload' : k === 'l' ? 'address' : null;
+}

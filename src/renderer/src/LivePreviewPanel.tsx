@@ -169,7 +169,7 @@ export function LivePreviewPanel() {
                   {t.error ? <span className="preview-tab-error" role="img" aria-label={`Failed: ${t.error}`} title={t.error}>⚠ </span> : null}
                   {t.title || t.url.replace(/^https?:\/\/[^/]+/, '') || 'Tab'}
                 </button>
-                {(status.tabs?.length ?? 0) > 1 && <button type="button" className="icon-btn ghost" aria-label="Close tab" title="Close tab" onClick={() => void tab('close', t.id)}>×</button>}
+                {(status.tabs?.length ?? 0) > 1 && <button type="button" className="icon-btn ghost" aria-label="Close tab" title="Close tab" onClick={() => void tab('close', t.id)}><Icon name="x" /></button>}
               </span>
             ))}
             <button type="button" className="icon-btn ghost" aria-label="New tab" title="New tab" onClick={() => void tab('new')}>+</button>
@@ -209,9 +209,9 @@ export function LivePreviewPanel() {
             <button type="button" className="icon-btn ghost" aria-label="Previous match" title="Previous match" disabled={!findText} onClick={() => void find('prev')}>↑</button>
             <button type="button" className="icon-btn ghost" aria-label="Next match" title="Next match" disabled={!findText} onClick={() => void find('next')}>↓</button>
             <span className="preview-zoom">
-              <button type="button" className="icon-btn ghost" aria-label="Zoom out" title="Zoom out" onClick={() => void zoom('out')}>−</button>
+              <button type="button" className="icon-btn ghost" aria-label="Zoom out" title="Zoom out" onClick={() => void zoom('out')}><Icon name="minus" /></button>
               <button type="button" className="ghost small" aria-label="Reset zoom" title="Reset zoom" data-testid="preview-zoom" onClick={() => void zoom('reset')}>{Math.round((status.zoom ?? 1) * 100)}%</button>
-              <button type="button" className="icon-btn ghost" aria-label="Zoom in" title="Zoom in" onClick={() => void zoom('in')}>+</button>
+              <button type="button" className="icon-btn ghost" aria-label="Zoom in" title="Zoom in" onClick={() => void zoom('in')}><Icon name="plus" /></button>
             </span>
           </div>
           <div className="preview-find" role="group" aria-label="Inspect tools">

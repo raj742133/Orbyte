@@ -1,13 +1,14 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAX_FILES, changedPaths, snapshotTree } from '../../src/main/agent/snapshot';
 import { conversationOf } from '../../src/main/agent/tasks';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 describe('direct edit detection', () => {
   it('reports added, changed and removed files, ignoring node_modules', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'orbyte-snap-'));
+    const root = makeTempDir(join(tmpdir(), 'orbyte-snap-'));
     try {
       writeFileSync(join(root, 'a.txt'), 'one');
       writeFileSync(join(root, 'gone.txt'), 'x');
@@ -25,13 +26,13 @@ describe('direct edit detection', () => {
   });
 
   it('flags a folder over the cap as truncated instead of silently skipping', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'orbyte-snap-big-'));
+    const root = makeTempDir(join(tmpdir(), 'orbyte-snap-big-'));
     try {
       for (let i = 0; i < MAX_FILES + 5; i++) writeFileSync(join(root, `f${i}.txt`), 'x');
       const s = await snapshotTree(root);
       expect(s.size).toBe(MAX_FILES);
       expect(s.truncated).toBe(true);
-      expect((await snapshotTree(mkdtempSync(join(tmpdir(), 'orbyte-snap-s-')))).truncated).toBeUndefined();
+      expect((await snapshotTree(makeTempDir(join(tmpdir(), 'orbyte-snap-s-')))).truncated).toBeUndefined();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -11,6 +11,8 @@ export interface ClientDeps {
   cwd: string;
   onRun: (r: RunReport) => void;
   onStep?: AgentCliDeps['onStep'];
+  /** Antigravity's `[[open:...]]` markers (unvalidated; main checks them). Claude Code uses the open_file MCP tool instead. */
+  onOpenFile?: AgentCliDeps['onOpenFile'];
   /** Tests inject a fake CLI. */
   resolve?: AgentCliDeps['resolve'];
   /** Test-only extra env names; see AgentCliDeps.passEnv. */
@@ -24,18 +26,20 @@ export interface ClientDeps {
   effort?: string;
   /** Saved attachment directories the agent may read. */
   addDirs?: readonly string[];
+  /** Lean chat turns (app setting): fewer built-in tools, no installed skills for propose-mode turns. */
+  lean?: boolean;
 }
 
 export async function modelClientFor(p: Provider, deps: ClientDeps): Promise<ModelClient> {
   if (p.kind === 'claude-code') {
     const c = parseClaudeCodeTarget(p.target);
     if (!c.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
-    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, addDirs: deps.addDirs, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv, mcpConfig: deps.mcpConfig, isolated: deps.isolated });
+    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, addDirs: deps.addDirs, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv, mcpConfig: deps.mcpConfig, isolated: deps.isolated, lean: deps.lean });
   }
   if (p.kind !== 'agent-cli') throw new AppError('PROVIDER_FAILED', `Tasks cannot run with a ${p.kind} provider yet`);
   const t = parseAgentCliTarget(p.target);
   if (!t.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
   // The key is read once per task and lives only in this closure and the child's environment.
   const key = t.value.mode === 'api-key' && p.secretRefId ? await deps.reveal(p.secretRefId) : undefined;
-  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, addDirs: deps.addDirs, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv });
+  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, addDirs: deps.addDirs, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, onOpenFile: deps.onOpenFile, resolve: deps.resolve, passEnv: deps.passEnv, lean: deps.lean });
 }

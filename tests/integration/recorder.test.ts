@@ -1,5 +1,4 @@
 // Phase 4 gate: Flight Recorder redaction, append-only events, recovery, export, safe mode. Real SQLite file.
-import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -7,9 +6,10 @@ import { openDatabase } from '../../src/main/persistence/db';
 import { createRedactor } from '../../src/main/redact';
 import { createRecorder, MAX_PAYLOAD_JSON, redactPayload } from '../../src/main/agent/recorder';
 import { TaskExport } from '../../src/shared/schemas/agent';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-rec-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-rec-'));
   const file = join(dir, 'orbyte.sqlite');
   const r = openDatabase({ file, backupsDir: join(dir, 'b') });
   if (!r.db) throw new Error('db did not open');

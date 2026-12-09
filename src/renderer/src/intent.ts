@@ -1,5 +1,5 @@
 // Plain-words commands for the command bar (Alt+Space): "open docs-site", "new chat in api", "send fix the tests to
-// mobile-app", "go to draw", "switch to chat", "design bento". Pure and local: no model, no network. The bar shows the
+// mobile-app", "go to board", "switch to agent", "design orbyte". Pure and local: no model, no network. The bar shows the
 // parsed plan and acts only on Enter; "send" only types into the prompt, it never sends.
 export type Intent =
   | { kind: 'project'; projectId: string; label: string }
@@ -14,7 +14,12 @@ export interface IntentProject {
   label: string;
 }
 
-export const PANELS = ['Explorer', 'Editor', 'Assistant', 'Terminal', 'Preview', 'Changes', 'Skills', 'Notes', 'Draw', 'Browser'] as const;
+export const PANELS = ['Explorer', 'Source Control', 'Editor', 'Assistant', 'Terminal', 'Changes', 'Skills', 'Notes', 'Board', 'Browser', 'Missions', 'Help', 'Code'] as const;
+/** The shell area each panel name opens. */
+export const PANEL_AREA: Record<(typeof PANELS)[number], string> = {
+  Explorer: 'explorer', 'Source Control': 'scm', Editor: 'editor', Assistant: 'assistant', Terminal: 'terminal', Changes: 'session',
+  Skills: 'skills', Notes: 'notes', Board: 'draw', Browser: 'browser', Missions: 'missions', Help: 'help', Code: 'editor',
+};
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -34,6 +39,7 @@ export function parseIntent(input: string, projects: readonly IntentProject[], c
   const s = input.trim();
   if (!s) return null;
   let m: RegExpMatchArray | null;
+  if (/^(?:help|\?|guide|docs|shortcuts|keyboard shortcuts)$/i.test(s)) return { kind: 'panel', panel: 'Help' };
   if ((m = s.match(/^(?:send|type|ask)\s+(.+?)\s+to\s+(.+)$/i))) {
     const p = matchProject(m[2]!, projects);
     if (p) return { kind: 'type', projectId: p.id, label: p.label, text: m[1]! };
@@ -43,13 +49,16 @@ export function parseIntent(input: string, projects: readonly IntentProject[], c
     const p = m[1] ? matchProject(m[1], projects) : current;
     return p ? { kind: 'new-chat', projectId: p.id, label: p.label } : null;
   }
-  if ((m = s.match(/^(?:switch to|use)\s+(ide|chat)(?:\s+layout)?$/i))) return { kind: 'layout', layout: m[1]!.toLowerCase() as 'ide' | 'chat' };
+  if ((m = s.match(/^(?:switch to|use)\s+(ide|chat|agent)(?:\s+layout)?$/i))) return { kind: 'layout', layout: m[1]!.toLowerCase() === 'ide' ? 'ide' : 'chat' };
   if ((m = s.match(/^(?:design|theme|style)\s+(\w+)$/i))) {
     const d = m[1]!.toLowerCase();
     if (designs.includes(d)) return { kind: 'design', design: d };
   }
-  if ((m = s.match(/^(?:go to|show|open)\s+(?:the\s+)?(\w+)(?:\s+(?:panel|tab|view))?$/i))) {
-    const panel = PANELS.find((x) => x.toLowerCase() === m![1]!.toLowerCase() || (x === 'Changes' && /^(session|diffs?)$/i.test(m![1]!)));
+  if ((m = s.match(/^(?:go to|show|open)\s+(?:the\s+)?(\w+(?:\s+control)?)(?:\s+(?:panel|tab|view))?$/i))) {
+    const w = m[1]!.toLowerCase();
+    const panel = PANELS.find(
+      (x) => x.toLowerCase() === w || (x === 'Changes' && /^(session|diffs?)$/.test(w)) || (x === 'Source Control' && /^(git|scm|source)$/.test(w)) || (x === 'Missions' && w === 'mission') || (x === 'Board' && /^(draw|drawing|whiteboard|boards)$/.test(w)),
+    );
     if (panel) return { kind: 'panel', panel };
   }
   if ((m = s.match(/^(?:open|go to|switch to)\s+(.+)$/i))) {
@@ -65,7 +74,7 @@ export function describeIntent(i: Intent): string {
     case 'new-chat': return `Start a new chat in ${i.label}`;
     case 'type': return `Type “${i.text}” into a new chat in ${i.label} (not sent)`;
     case 'panel': return `Show ${i.panel}`;
-    case 'layout': return `Switch to the ${i.layout === 'ide' ? 'IDE' : 'Chat'} layout`;
+    case 'layout': return `Switch to the ${i.layout === 'ide' ? 'IDE' : 'Agent'} layout`;
     case 'design': return `Use the ${i.design} design`;
   }
 }

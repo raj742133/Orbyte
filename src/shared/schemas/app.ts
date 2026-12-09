@@ -9,10 +9,10 @@ export const Accent = z.enum(ACCENTS);
 
 // githubClientId is a public OAuth App client ID (never a secret); empty means "use ORBYTE_GITHUB_CLIENT_ID or stay signed out".
 export const Settings = z
-  .object({ theme: Theme, accent: Accent, autoDraft: z.boolean(), autoFetch: z.boolean(), githubClientId: z.string().regex(/^([A-Za-z0-9._-]{8,64})?$/) })
+  .object({ theme: Theme, accent: Accent, autoDraft: z.boolean(), autoFetch: z.boolean(), githubClientId: z.string().regex(/^([A-Za-z0-9._-]{8,64})?$/), ideBridge: z.boolean(), leanChat: z.boolean() })
   .strict();
 export const SettingsPatch = Settings.partial().strict();
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '' };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true };
 
 export const SecretRef = z
   .object({
@@ -61,6 +61,8 @@ export const AppInfo = z
     safeMode: z.boolean(),
     safeModeReason: z.string().nullable(),
     startupMs: z.number().nullable(),
+    /** Unpackaged test run with an isolated user-data folder: the first-run dialog does not open by itself. */
+    testRun: z.boolean().optional(),
   })
   .strict();
 

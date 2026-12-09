@@ -4,6 +4,10 @@ export const CHANNELS = [
   'app:setTranslucent',
   'app:attention',
   'app:checkUpdate',
+  'app:checkTools',
+  'app:toolStatus',
+  'app:openDocs',
+  'app:installUpdate',
   'projects:list',
   'projects:open',
   'projects:close',
@@ -31,6 +35,8 @@ export const CHANNELS = [
   'notion:link',
   'notion:unlink',
   'notion:sync',
+  'notion:today',
+  'notion:setDone',
   'workspace:open',
   'workspace:current',
   'workspace:list',
@@ -77,6 +83,7 @@ export const CHANNELS = [
   'tasks:search',
   'tasks:fork',
   'tasks:external',
+  'tasks:searchExternal',
   'tasks:events',
   'tasks:export',
   'tasks:delete',
@@ -115,14 +122,19 @@ export const CHANNELS = [
   'missions:review',
   'missions:apply',
   'missions:discard',
+  'missions:route',
+  'missions:setNodeAgent',
   'proof:run',
   'proof:history',
   'skills:list',
   'skills:discover',
   'skills:config',
   'skills:readConfig',
+  'skills:toggles',
+  'skills:setToggles',
   'skills:writeConfig',
   'skills:createConfig',
+  'skills:copyConfig',
   'usage:agy',
   'usage:claude',
   'skills:inspect',
@@ -166,12 +178,19 @@ export const CHANNELS = [
   'web:clear',
   'approvals:pending',
   'approvals:decide',
+  'approvals:preview',
+  'ide:status',
+  'ide:selection',
+  'ide:atMention',
+  'ide:pending',
+  'ide:diffPreview',
+  'ide:diffDecide',
 ] as const;
 
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed', 'voice:text', 'voice:progress', 'chrome:frame', 'chrome:state-changed', 'web:state-changed'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed', 'voice:text', 'voice:progress', 'chrome:frame', 'chrome:state-changed', 'web:state-changed', 'editor:highlight', 'agent:changed', 'ide:status-changed', 'ide:diff'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>

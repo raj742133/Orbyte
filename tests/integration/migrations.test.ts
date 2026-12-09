@@ -1,11 +1,12 @@
 // TESTING.md #7: migrations against real node:sqlite in temp dirs.
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import { MAX_BACKUPS, openDatabase, type OpenResult } from '../../src/main/persistence/db';
 import { MIGRATIONS, type Migration } from '../../src/main/persistence/migrations';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const opened: Array<DatabaseSync | null> = [];
 function open(dir: string, migrations?: readonly Migration[], backupsDir = join(dir, 'backups'), now?: () => number): OpenResult {
@@ -25,7 +26,7 @@ afterEach(() => {
     }
   }
 });
-const tmp = () => mkdtempSync(join(tmpdir(), 'orbyte-db-'));
+const tmp = () => makeTempDir(join(tmpdir(), 'orbyte-db-'));
 const tables = (db: DatabaseSync) =>
   (db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name);
 

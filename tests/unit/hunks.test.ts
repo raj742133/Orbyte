@@ -29,3 +29,11 @@ describe('per-hunk revert', () => {
     expect(revertHunk('a\nc\n', hunks[0]!)).toBe('a\nb\nc\n');
   });
 });
+
+describe('gutterMarks', () => {
+  it('splits added, modified and deleted lines', async () => {
+    const { gutterMarks } = await import('../../src/renderer/src/hunks');
+    const diff = ['diff --git a/x b/x', '@@ -1,5 +1,6 @@', ' a', '-b', '+B', ' c', '+new', ' d', '-e', ' f'].join('\n');
+    expect(gutterMarks(diff)).toEqual({ added: [4], modified: [2], deleted: [5] });
+  });
+});

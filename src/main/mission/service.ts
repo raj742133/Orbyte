@@ -8,7 +8,9 @@ import { AppError } from '../errors';
 import type { TaskRunner, PinnedContext } from '../agent/tasks';
 import type { Workspace } from '../workspace';
 import { z } from 'zod';
-import { MissionId, type MissionStatus } from '../../shared/schemas/mission';
+import { MissionId, type MissionStatus, type NodeRoute } from '../../shared/schemas/mission';
+import { routeNode, routePlan } from './route';
+import type { RouteKind } from '../agent/route';
 import { checkPlan } from './dag';
 import { createMissionRunner, type MissionResult } from './runner';
 import { createWorktreeManager, type WorktreeManager } from './worktree';
@@ -24,15 +26,22 @@ export interface MissionServiceDeps {
   openWorktree: (path: string) => Promise<Workspace>;
   taskStatus: (taskId: string) => string;
   /** Native main-process yes/no. Declined means nothing starts. */
-  confirm: (info: { root: string; title: string; nodes: number; dirty: string[] }) => Promise<boolean>;
+  confirm: (info: { root: string; title: string; nodes: number; dirty: string[]; workers?: number }) => Promise<boolean>;
   /** Native main-process yes/no for merging a node into the checkout or deleting a mission's worktrees. */
   confirmAction: (info: { title: string; detail: string }) => Promise<boolean>;
-  /** Pilot gate: omitted = 1. Only the pilot test raises it; the app never does until recovery is accepted. */
+  /** Fixed worker cap (tests, E2E pilot). Omitted: missionWorkers(plan) decides (2 for routed plans whose steps all declare ownedPaths, else 1). */
   maxConcurrency?: number;
   /** OUC-5: approved project memory for the primary checkout, read once per mission. Null/empty = none. */
   pinContext?: (ws: Workspace, providerId: string) => Promise<PinnedContext | null>;
   worktrees?: (repoRoot: string, baseDir: string) => WorktreeManager;
+  /** Kind of a stored provider ('claude-code' | 'agent-cli' | …), or null when unknown. Used to check the routing targets. */
+  providerKind?: (providerId: string) => string | null;
+  /** Records the user's "Retry on Claude Code" on the retry's task (route.fallback). Best effort. */
+  recordFallback?: (taskId: string, info: { nodeId: string; missionId: string; fromKind: string; error: string }) => void;
 }
+
+/** The decision a step waits for after an Antigravity failure. null = give up (the step fails with the original error). */
+type FallbackDecision = { kind: 'claude-code'; model?: string; effort?: string } | null;
 
 // A state file is data on disk: validate before trusting it (it can be stale, truncated or edited).
 const Id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
@@ -58,6 +67,13 @@ export function createMissionService(deps: MissionServiceDeps) {
   /** Running step -> its agent task id, so the panel can say which step an approval belongs to. Never persisted. */
   const liveTasks = new Map<string, string>();
   const pinned = new Map<string, { ctx: PinnedContext; at: number }>();
+  /** missionId -> nodeId -> where the step runs (kept in memory for the panel; not persisted across restarts). */
+  const routes = new Map<string, Record<string, NodeRoute>>();
+  /** `${missionId}/${nodeId}` -> resolver of a step paused after an Antigravity failure. */
+  const fallbacks = new Map<string, (d: FallbackDecision) => void>();
+  /** missionId -> which provider runs a kind of agent in that mission (null = none named). */
+  const targets = new Map<string, (kind: RouteKind) => string | null>();
+  const kindOf = (id: string) => deps.providerKind?.(id) ?? null;
   const view = (id: string, r: MissionResult): MissionStatus => ({
     missionId: id,
     running: live.has(id),
@@ -65,7 +81,7 @@ export function createMissionService(deps: MissionServiceDeps) {
     nodes: Object.fromEntries(
       Object.entries(r.nodes).map(([k, n]) => [
         k,
-        { state: n.state, attempts: n.attempts, ...(n.error ? { error: n.error } : {}), changed: n.changed, ...(n.tree ? { branch: n.tree.branch } : {}), ...(n.merged ? { merged: true } : {}), ...(liveTasks.has(`${id}/${k}`) ? { taskId: liveTasks.get(`${id}/${k}`) } : {}) },
+        { state: n.state, attempts: n.attempts, ...(n.error ? { error: n.error } : {}), changed: n.changed, ...(n.tree ? { branch: n.tree.branch } : {}), ...(n.merged ? { merged: true } : {}), ...(liveTasks.has(`${id}/${k}`) ? { taskId: liveTasks.get(`${id}/${k}`) } : {}), ...(routes.get(id)?.[k] ? { route: routes.get(id)![k]! } : {}) },
       ]),
     ),
   });
@@ -188,17 +204,36 @@ export function createMissionService(deps: MissionServiceDeps) {
       const pf = await wt.preflight();
       if (!pf.isRepo) throw new AppError('VALIDATION', 'Missions need a git repository.');
       if (!pf.hasCommit) throw new AppError('VALIDATION', 'Missions need at least one commit.');
-      if (!(await deps.confirm({ root: ws.root, title: c.plan.title, nodes: c.plan.nodes.length, dirty: pf.primaryDirty }))) {
+      const workers = deps.maxConcurrency ?? missionWorkers(c.plan);
+      if (!(await deps.confirm({ root: ws.root, title: c.plan.title, nodes: c.plan.nodes.length, dirty: pf.primaryDirty, workers }))) {
         throw new AppError('VALIDATION', 'Mission not started: you did not confirm.');
       }
+      // Routing: each step's agent is decided now (and shown); the providers it names must be connected and of the right kind.
+      const startKind = kindOf(providerId);
+      const missionKind: RouteKind = startKind === 'agent-cli' ? 'agent-cli' : 'claude-code';
+      const routing = c.plan.routing;
+      const planned = routePlan(c.plan.nodes, routing, missionKind);
+      const providerFor = (kind: RouteKind): string | null => {
+        if (!routing || routing.mode === 'off') return kind === missionKind ? providerId : null;
+        if (kind === 'agent-cli') return routing.frontend?.providerId ?? null;
+        return routing.default?.providerId ?? (missionKind === 'claude-code' ? providerId : null);
+      };
+      for (const [id, r] of Object.entries(planned)) {
+        const pid = providerFor(r.kind);
+        if (!pid) throw new AppError('VALIDATION', `Step ${id} is routed to ${r.kind === 'agent-cli' ? 'Antigravity' : 'Claude Code'}, but the plan names no provider for it.`);
+        const k = kindOf(pid);
+        if (deps.providerKind && k !== r.kind) throw new AppError('VALIDATION', `Step ${id} is routed to ${r.kind === 'agent-cli' ? 'Antigravity' : 'Claude Code'}, but that provider is ${k ?? 'not connected'}.`);
+      }
       const missionId = `m${randomBytes(4).toString('hex')}`;
+      routes.set(missionId, planned);
+      targets.set(missionId, providerFor);
       if (c.plan.context && deps.pinContext) {
         const ctx = await deps.pinContext(ws, providerId);
         if (ctx) pinned.set(missionId, { ctx: { ...ctx, missionId }, at: Date.now() });
       }
       const runner = createMissionRunner({
         worktrees: wt,
-        maxConcurrency: deps.maxConcurrency ?? 1, // pilot gate: the app never sets this until two-worker recovery is accepted
+        maxConcurrency: workers,
         save: (r) => {
           results.set(missionId, r);
           void persist(r);
@@ -210,15 +245,51 @@ export function createMissionService(deps: MissionServiceDeps) {
             if (taskId) tr.cancel(taskId);
           };
           signal.addEventListener('abort', onAbort, { once: true });
-          try {
-            taskId = (await tr.start({ providerId, prompt, ...(pinned.has(missionId) ? { pinnedContext: pinned.get(missionId)!.ctx } : {}) })).id;
-            liveTasks.set(`${missionId}/${nodeId}`, taskId);
+          const key = `${missionId}/${nodeId}`;
+          const runOn = async (route: NodeRoute): Promise<string> => {
+            const pid = providerFor(route.kind);
+            if (!pid) throw new AppError('VALIDATION', `No ${route.kind === 'agent-cli' ? 'Antigravity' : 'Claude Code'} provider for step ${nodeId}`);
+            const pin = pinned.get(missionId)?.ctx;
+            taskId = (await tr.start({ providerId: pid, prompt, ...(route.model ? { model: route.model } : {}), ...(route.effort ? { effort: route.effort } : {}), ...(pin ? { pinnedContext: pin } : {}) })).id;
+            liveTasks.set(key, taskId);
             if (signal.aborted) onAbort();
             await tr.settled(taskId);
-            const s = deps.taskStatus(taskId);
-            return s === 'completed' ? { ok: true } : { ok: false, error: `Agent run ${s}` };
+            return deps.taskStatus(taskId);
+          };
+          try {
+            const route = routes.get(missionId)?.[nodeId] ?? routeNode(c.plan.nodes.find((n) => n.id === nodeId)!, routing, missionKind);
+            const s = await runOn(route);
+            if (s === 'completed') return { ok: true };
+            const error = `Agent run ${s}`;
+            // Antigravity failed: ASK FIRST. The step pauses until the user picks "Retry on Claude Code" or gives up.
+            if (route.kind !== 'agent-cli' || s === 'cancelled' || signal.aborted || !providerFor('claude-code')) return { ok: false, error };
+            route.awaitingFallback = true;
+            route.fallback = { from: 'agent-cli', error: error.slice(0, 400), at: Date.now() };
+            const decision = await new Promise<FallbackDecision>((resolve) => {
+              fallbacks.set(key, resolve);
+              const stop = () => resolve(null);
+              if (signal.aborted) stop();
+              else signal.addEventListener('abort', stop, { once: true });
+            });
+            fallbacks.delete(key);
+            route.awaitingFallback = false;
+            if (!decision || signal.aborted) return { ok: false, error: `${error} (Antigravity; not retried)` };
+            const retry: NodeRoute = { ...route, kind: 'claude-code', reason: `retry on Claude Code after Antigravity failed (${error})`.slice(0, 300), matched: [], source: 'locked', awaitingFallback: false, ...(decision.model ? { model: decision.model } : { model: undefined }), ...(decision.effort ? { effort: decision.effort as NodeRoute['effort'] } : { effort: undefined }) };
+            if (!retry.model) delete retry.model;
+            if (!retry.effort) delete retry.effort;
+            routes.get(missionId)![nodeId] = retry;
+            const s2 = await runOn(retry);
+            if (taskId) {
+              try {
+                deps.recordFallback?.(taskId, { nodeId, missionId, fromKind: 'agent-cli', error });
+              } catch {
+                /* best effort */
+              }
+            }
+            return s2 === 'completed' ? { ok: true } : { ok: false, error: `Agent run ${s2} (retried on Claude Code)` };
           } finally {
-            liveTasks.delete(`${missionId}/${nodeId}`);
+            fallbacks.delete(key);
+            liveTasks.delete(key);
             signal.removeEventListener('abort', onAbort);
           }
         },
@@ -237,6 +308,37 @@ export function createMissionService(deps: MissionServiceDeps) {
         });
       live.set(missionId, p);
       return { missionId };
+    },
+
+    /** Where each step of a plan would run, and why. Reads nothing but the plan and the provider kinds. */
+    route(plan: unknown, providerId?: string): { nodes: Record<string, NodeRoute> } {
+      const c = checkPlan(plan);
+      if (!c.ok) throw new AppError('VALIDATION', `Invalid mission plan: ${c.errors.join(' ')}`);
+      const missionKind: RouteKind = providerId && kindOf(providerId) === 'agent-cli' ? 'agent-cli' : 'claude-code';
+      return { nodes: routePlan(c.plan.nodes, c.plan.routing, missionKind) };
+    },
+
+    /**
+     * Per-step override. A pending step is locked to the agent; a step paused after an Antigravity failure retries on
+     * Claude Code (the only retry offered) or, with null, gives up. Anything else is refused.
+     */
+    setNodeAgent(missionId: string, nodeId: string, agent: { kind: RouteKind; model?: string; effort?: NodeRoute['effort'] } | null): MissionStatus {
+      const { r, n } = node(missionId, nodeId);
+      const key = `${missionId}/${nodeId}`;
+      const waiting = fallbacks.get(key);
+      if (waiting) {
+        if (agent && agent.kind !== 'claude-code') throw new AppError('VALIDATION', 'After an Antigravity failure the step can only be retried on Claude Code.');
+        waiting(agent ? { kind: 'claude-code', ...(agent.model ? { model: agent.model } : {}), ...(agent.effort ? { effort: agent.effort } : {}) } : null);
+        fallbacks.delete(key);
+        return view(missionId, r);
+      }
+      if (!live.has(missionId) || n.state !== 'pending') throw new AppError('VALIDATION', 'Only a step that has not started yet (or one waiting after an Antigravity failure) can change agent.');
+      if (!agent) throw new AppError('VALIDATION', 'Choose an agent for the step.');
+      if (!targets.get(missionId)?.(agent.kind)) throw new AppError('VALIDATION', `This mission has no ${agent.kind === 'agent-cli' ? 'Antigravity' : 'Claude Code'} provider in its routing.`);
+      const map = routes.get(missionId) ?? {};
+      map[nodeId] = { kind: agent.kind, ...(agent.model ? { model: agent.model } : {}), ...(agent.effort ? { effort: agent.effort } : {}), reason: 'chosen for this step', matched: [], source: 'locked' };
+      routes.set(missionId, map);
+      return view(missionId, r);
     },
 
     status(missionId: string): MissionStatus {
@@ -259,3 +361,14 @@ export function createMissionService(deps: MissionServiceDeps) {
   };
 }
 export type MissionService = ReturnType<typeof createMissionService>;
+
+/**
+ * Workers that may run at once. Two when the plan routes steps between agents (one Claude Code node and one Antigravity node
+ * can then work side by side) and every step declares ownedPaths: checkPlan already rejects two steps that could run together
+ * and own overlapping paths, each step runs in its own git worktree, and ownership is checked after each attempt. Otherwise one.
+ * A worktree is change isolation, not a sandbox. The plan's own concurrency still caps this.
+ */
+export function missionWorkers(plan: { routing?: { mode: string } | undefined; nodes: ReadonlyArray<{ ownedPaths: readonly string[] }> }): number {
+  const routed = !!plan.routing && plan.routing.mode !== 'off';
+  return routed && plan.nodes.length > 1 && plan.nodes.every((n) => n.ownedPaths.length > 0) ? 2 : 1;
+}

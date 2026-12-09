@@ -1,8 +1,9 @@
 // Notepad in the built app: the Notes view autosaves into NOTES.md in the project, reloads it, and nothing is blocked by the CSP.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
@@ -10,7 +11,7 @@ let ws: string;
 const consoleLines: string[] = [];
 
 test.beforeEach(async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-notes-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-notes-'));
   ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'readme.txt'), 'hello');
@@ -46,3 +47,6 @@ test('notes are typed, autosaved to NOTES.md in the project, and come back after
   await expect(page.getByRole('button', { name: 'Dictate into notes' })).toHaveAttribute('aria-pressed', 'false');
   expect(consoleLines.filter((l) => /Content Security Policy|Refused to/i.test(l))).toEqual([]);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

@@ -46,7 +46,8 @@ export function gateUrl(raw: string, approved: ReadonlySet<string>): 'allow' | '
   return LOOPBACK.has(u.hostname) || approved.has(u.origin) ? 'allow' : 'ask';
 }
 
-type Tab = { id: string; sessionId: string; title: string; url: string; width: number; height: number };
+// `ready` settles once the tab's Page/Fetch/Emulation setup is done; navigation must wait for it so the Fetch gate is on.
+type Tab = { id: string; sessionId: string; title: string; url: string; width: number; height: number; ready: Promise<void> };
 type Reply = { result?: any; error?: { message: string } };
 
 export function createLiveChrome(deps: LiveChromeDeps) {
@@ -101,16 +102,24 @@ export function createLiveChrome(deps: LiveChromeDeps) {
     tabs.clear();
     active = null;
     streaming = null;
-    proc?.kill();
+    const p = proc;
+    const dir = profile;
     proc = null;
-    if (profile) {
+    profile = null;
+    // Remove the profile once Chrome has exited: removing it right after kill() hit Windows file locks and left
+    // orbyte-live-* dirs in %TEMP%.
+    const rm = () => {
+      if (!dir) return;
       try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       } catch {
         /* temp dir; best effort */
       }
-      profile = null;
-    }
+    };
+    if (p && p.exitCode === null && p.signalCode === null) {
+      p.once('exit', rm);
+      p.kill();
+    } else rm();
   }
 
   function closed() {
@@ -183,13 +192,17 @@ export function createLiveChrome(deps: LiveChromeDeps) {
       return;
     }
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-    const t: Tab = { id: targetId, sessionId, title: '', url: '', width: 1100, height: 700 };
-    tabs.set(targetId, t);
-    await Promise.all([
+    const ready = Promise.all([
       send('Page.enable', {}, sessionId),
       send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] }, sessionId),
-      send('Emulation.setDeviceMetricsOverride', { width: t.width, height: t.height, deviceScaleFactor: 1, mobile: false }, sessionId),
-    ]).catch(() => {});
+      send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId),
+    ]).then(
+      () => {},
+      () => {},
+    );
+    const t: Tab = { id: targetId, sessionId, title: '', url: '', width: 1100, height: 700, ready };
+    tabs.set(targetId, t);
+    await ready;
     if (!active || !tabs.has(active)) active = targetId;
     emit();
     if (active === targetId) void startFrames(targetId);
@@ -318,7 +331,11 @@ export function createLiveChrome(deps: LiveChromeDeps) {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       await waitForTab(targetId);
     }
-    if (u) await send('Page.navigate', { url: u.href }, tab().sessionId);
+    // The tab is in `tabs` as soon as it is attached, but `active` is set only after its setup finishes; navigating
+    // before then threw "No such tab" (and would skip the Fetch gate), so wait for that setup first.
+    const first = tabs.get(active ?? '') ?? [...tabs.values()][0];
+    if (first) await first.ready;
+    if (u) await send('Page.navigate', { url: u.href }, tab(active ?? first?.id).sessionId);
     return state();
   }
 
@@ -329,6 +346,7 @@ export function createLiveChrome(deps: LiveChromeDeps) {
       const u = url ? withScheme(url) : null;
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       await waitForTab(targetId);
+      await tab(targetId).ready;
       active = targetId;
       emit();
       await startFrames(targetId);

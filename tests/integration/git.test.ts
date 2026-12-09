@@ -1,18 +1,19 @@
 // Phase 2 gate: Git status and diff against a real fixture repo; hostile repo config does not run.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createGit, parsePorcelainV2 } from '../../src/main/git';
 import { which } from '../../src/main/process';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const GIT = which('git');
 let repo: string;
 const g = (...args: string[]) => execFileSync(GIT!, ['-C', repo, ...args], { stdio: 'pipe' });
 
 beforeEach(() => {
-  repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-git-')));
+  repo = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-git-')));
 });
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 

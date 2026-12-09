@@ -3,7 +3,7 @@
 // project and a drawing edited elsewhere is never silently overwritten. The board itself is the same lazily loaded Excalidraw
 // component the editor uses, with the full menu (Open, export, command palette, library, theme, canvas background).
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { useApi } from './project-api';
+import { useApi, useProjectId } from './project-api';
 import { Icon } from './icons';
 import { DRAW_DIR, drawPath, drawingNames, nextDrawingName } from './draw';
 import { BLANK_SCENE } from './excalidraw-scene';
@@ -17,6 +17,9 @@ const LABEL: Record<Status, string> = { loading: 'Loading…', saved: 'Saved', d
 
 export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
   const api = useApi();
+  const projectId = useProjectId();
+  /** A drawing an agent changed that is not shown yet (unsaved edits here, or another drawing is open). */
+  const [agentNote, setAgentNote] = useState<string | null>(null);
   const root = useWs((s) => s.info?.root ?? null);
   const [names, setNames] = useState<string[] | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
@@ -49,6 +52,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
       clearTimeout(timer.current);
       currentRef.current = name;
       setCurrent(name);
+      setAgentNote((n2) => (n2 === name ? null : n2));
       setSt('loading');
       setError('');
       const r = await api.workspace.read({ path: drawPath(name) });
@@ -166,6 +170,32 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
     [api, root, refresh],
   );
 
+  // An agent tool (draw_flow / add_note) wrote a board: show it live. The open drawing is updated in place (viewport kept)
+  // only when it has no unsaved edits; otherwise, or when it is another drawing, a note offers to load it instead.
+  useEffect(
+    () =>
+      api.events?.on('agent:changed', (e) => {
+        if (e.kind !== 'board' || e.projectId !== projectId || !root) return;
+        const prefix = `${DRAW_DIR}/`;
+        if (!e.path.startsWith(prefix) || e.path.slice(prefix.length).includes('/')) return;
+        const name = e.path.slice(prefix.length);
+        void refresh().then(async (list) => {
+          if (!list.includes(name)) return;
+          const cur = currentRef.current;
+          if (!cur) return void open(name);
+          if (cur !== name) return setAgentNote(name);
+          if (statusRef.current !== 'saved' || writing.current) return setAgentNote(name);
+          const r = await api.workspace.read({ path: drawPath(name) });
+          if (r.ok && r.data.hash !== hash.current && statusRef.current === 'saved' && currentRef.current === name) {
+            hash.current = r.data.hash;
+            textRef.current = r.data.content;
+            setText(r.data.content);
+          }
+        });
+      }),
+    [api, root, refresh, open, projectId],
+  );
+
   // Leaving the view (or closing the project) saves what is pending.
   useEffect(
     () => () => {
@@ -178,7 +208,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
     return (
       <div className="draw-empty muted">
         <Icon name="pencil" />
-        <span>Open a folder to keep drawings in the project.</span>
+        <span>Open a folder to keep boards in the project.</span>
       </div>
     );
   }
@@ -189,7 +219,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
         {names && names.length > 0 ? (
           <select
             className="draw-select"
-            aria-label="Drawing"
+            aria-label="Board"
             value={current ?? ''}
             onChange={(e) => {
               if (statusRef.current === 'dirty') void save();
@@ -203,10 +233,10 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
             ))}
           </select>
         ) : (
-          <span className="muted small">No drawings yet</span>
+          <span className="muted small">No boards yet</span>
         )}
         <button type="button" className="btn small" onClick={() => void create()}>
-          <Icon name="plus" /> New drawing
+          <Icon name="plus" /> New board
         </button>
         <span className="draw-folder muted small">{DRAW_DIR}/</span>
         {current && (
@@ -215,9 +245,28 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
           </span>
         )}
       </div>
+      {agentNote && (
+        <div className="composer-note draw-agent-note" role="status">
+          <span>{agentNote === current ? 'Agent updated this board.' : `Agent updated ${agentNote}.`}{agentNote === current && status !== 'saved' ? ' Loading it replaces your unsaved changes.' : ''}</span>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              const name = agentNote;
+              setAgentNote(null);
+              void open(name);
+            }}
+          >
+            Load
+          </button>
+          <button type="button" className="btn small" onClick={() => setAgentNote(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {status === 'conflict' && (
         <div className="composer-note draw-conflict" role="alert">
-          <span>{current} changed on disk since it was opened. Your drawing is kept here and has not been saved.</span>
+          <span>{current} changed on disk since it was opened. Your board is kept here and has not been saved.</span>
           <button type="button" className="btn small" onClick={() => void save(true)}>
             Keep mine
           </button>
@@ -237,7 +286,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
         </p>
       )}
       {current && status !== 'loading' ? (
-        <Suspense fallback={<p className="editor-loading muted small">Loading the drawing board…</p>}>
+        <Suspense fallback={<p className="editor-loading muted small">Loading the board…</p>}>
           <ExcalidrawEditor key={`${current}:${rev}`} text={text} onChange={edit} onSave={() => void save()} standalone />
         </Suspense>
       ) : (
@@ -245,7 +294,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
           {names && names.length === 0 ? (
             <>
               <Icon name="pencil" />
-              <span>Draw diagrams and sketches. Each drawing is saved in this project.</span>
+              <span>Sketch diagrams, flows and kanban boards. Each board is saved in this project.</span>
             </>
           ) : (
             <span>Loading…</span>

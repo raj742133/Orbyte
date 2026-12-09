@@ -22,6 +22,12 @@ const ICONS = {
   folderOpen: (
     <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
   ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" />
+    </>
+  ),
   refresh: <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5" />,
   collapseAll: <path d="m7 20 5-5 5 5M7 4l5 5 5-5" />,
   fileCode: (
@@ -154,6 +160,15 @@ const ICONS = {
   palette: <><path d="M12 22a1 1 0 0 1 0-20a10 9 0 0 1 10 9a5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></>,
   star: <path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" />,
   sidebar: <><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></>,
+  minus: <path d="M5 12h14" />,
+  undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>,
+  more: <><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></>,
+  calendar: <><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" /></>,
+  listChecks: <path d="m3 7 2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8" />,
+  // Board (whiteboard on a stand with kanban columns) and fork: Lucide presentation + square-kanban strokes, git-fork.
+  board: <><path d="M2 3h20M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" /><path d="m7 21 5-5 5 5" /><path d="M8 7v4M12 7v2M16 7v5" /></>,
+  fork: <><circle cx="12" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3" /></>,
+  book: <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />,
 } satisfies Record<string, ReactNode>;
 
 /* Bento design: the same Lucide shapes, drawn rounder and with a soft duotone fill (DUO) so tiles read as filled objects
@@ -165,13 +180,14 @@ const BENTO: Partial<Record<keyof typeof ICONS, ReactNode>> = {
   chevronLeft: <path d="M15 5.5l-8 6.5 8 6.5z" />,
   chevronDown: <path d="M5.5 9h13L12 17z" />,
   square: <path d="M5 5h14v14H5z" />,
+  more: <path d="M3.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0m7 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0m7 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0" />,
 };
 
 /** Icons whose closed shapes take a translucent fill in Bento (see design.css .icon-duo). */
 const DUO = new Set<keyof typeof ICONS>([
   'folder', 'folderPlus', 'folderOpen', 'file', 'filePlus', 'fileText', 'fileCode', 'bot', 'terminal', 'preview', 'puzzle',
   'settings', 'box', 'cpu', 'sidebar', 'palette', 'message', 'layers', 'image', 'lock', 'shield', 'user', 'video', 'globe',
-  'flask', 'mic', 'sparkles', 'zap', 'panelTop',
+  'flask', 'mic', 'sparkles', 'zap', 'panelTop', 'calendar', 'book', 'rocket', 'board',
 ]);
 
 export type IconName = keyof typeof ICONS;

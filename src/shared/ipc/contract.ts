@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { ScmDraftOutcome, ScmDraftRequest } from '../schemas/scm';
 import { GithubRepos, GithubListRequest, GithubOpenUrlRequest, GithubOpenUrlResult, GithubCreatePullRequest, GithubIssues, GithubPulls, GithubCloneRequest, GithubCloneResult, GithubPublishCheck, GithubPublishRequest, GithubPublishResult, GithubState } from '../schemas/github';
-import { NotionConnectRequest, NotionLinkRequest, NotionStatus, NotionSyncRequest, NotionSyncResult } from '../schemas/notion';
+import { NotionConnectRequest, NotionLinkRequest, NotionSetDone, NotionStatus, NotionSyncRequest, NotionSyncResult, NotionToday, NotionTodayRequest } from '../schemas/notion';
 import { AppInfo, SecretRef, SecretStoreRequest, Settings, SettingsPatch } from '../schemas/app';
 import {
   FileContent,
@@ -48,16 +48,17 @@ import {
   TerminalWriteRequest,
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
-import { AgentEvent, ApprovalDecisionRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
+import { AgentEvent, ApprovalDecisionRequest, ApprovalPreview, ApprovalPreviewRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
 import { BrowserReadRequest, BrowserReadResult } from '../schemas/browser';
-import { WebBounds, WebEmpty, WebGo, WebNav, WebState, WebTabAction } from '../schemas/web';
+import { WebBounds, WebClear, WebEmpty, WebGo, WebNav, WebState, WebTabAction } from '../schemas/web';
 import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofHistoryRequest, ProofResult, ProofRunRequest } from '../schemas/proof';
-import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
-import { LocalSkillList, ClaudeItemList, ClaudeItemText, SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
+import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionRouteRequest, MissionRouteResult, MissionSetNodeAgentRequest, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
+import { LocalSkillList, ClaudeItemList, ClaudeItemText, ClaudeToggles, ClaudeTogglesChange, SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
+import { IdeDiffDecideRequest, IdeDiffIdRequest, IdeDiffInfo, IdeSelectionRequest, IdeSent, IdeStatus } from '../schemas/ide';
 import type { Channel } from './channels';
 
 /** read: allowed in safe mode. write: blocked in safe mode. */
@@ -76,10 +77,18 @@ const scoped = <S extends z.core.$ZodShape>(schema: z.ZodObject<S, z.core.$stric
 /** Same for channels that take no arguments: the argument may now be `{ projectId }`. */
 const scopedNone = z.object({ projectId: ProjectId.optional() }).strict().optional();
 
+const CliStatus = z.object({ installed: z.boolean(), version: z.string().max(40).nullable(), signedIn: z.boolean().nullable() }).strict();
+
 export const CONTRACT = {
   'app:getInfo': { request: NoArgs, response: AppInfo, permission: 'read' },
   'app:attention': { request: z.object({ waiting: z.number().int().min(0).max(999), done: z.number().int().min(0).max(999), failed: z.number().int().min(0).max(999) }).strict(), response: z.object({ ok: z.boolean() }).strict(), permission: 'write' },
   'app:setTranslucent': { request: z.object({ on: z.boolean() }).strict(), response: z.object({ applied: z.boolean() }).strict(), permission: 'write' },
+  'app:installUpdate': { request: NoArgs, response: z.object({ started: z.boolean(), note: z.string().max(300) }).strict(), permission: 'write' },
+  'app:checkTools': { request: NoArgs, response: z.object({ claude: z.boolean(), agy: z.boolean(), git: z.boolean() }).strict(), permission: 'read' },
+  // Onboarding: installed / version / signed in for claude and agy (fixed argv, read-only; no email or account data returned).
+  'app:toolStatus': { request: NoArgs, response: z.object({ claude: CliStatus, agy: CliStatus, git: z.object({ installed: z.boolean(), version: z.string().max(40).nullable(), userName: z.boolean().nullable().optional(), userEmail: z.boolean().nullable().optional() }).strict() }).strict(), permission: 'read' },
+  // Opens one of a fixed set of vendor install pages in the system browser (no URL comes from the renderer).
+  'app:openDocs': { request: z.object({ page: z.enum(['claude-setup', 'agy-cli']) }).strict(), response: z.object({ opened: z.boolean() }).strict(), permission: 'read' },
   'app:checkUpdate': { request: NoArgs, response: z.object({ current: z.string(), latest: z.string().nullable(), newer: z.boolean(), url: z.string().nullable(), note: z.string().nullable() }).strict(), permission: 'read' },
   'projects:list': { request: NoArgs, response: z.array(ProjectSummary), permission: 'read' },
   'projects:open': { request: NoArgs, response: ProjectSummary, permission: 'write' },
@@ -108,6 +117,8 @@ export const CONTRACT = {
   'notion:disconnect': { request: NoArgs, response: NotionStatus, permission: 'write' },
   'notion:link': { request: scoped(NotionLinkRequest), response: NotionStatus, permission: 'write' },
   'notion:unlink': { request: scopedNone, response: NotionStatus, permission: 'write' },
+  'notion:today': { request: scoped(NotionTodayRequest), response: NotionToday, permission: 'read' },
+  'notion:setDone': { request: scoped(NotionSetDone), response: z.object({ saved: z.boolean() }).strict(), permission: 'write' },
   'notion:sync': { request: scoped(NotionSyncRequest), response: NotionSyncResult, permission: 'write' },
   'github:pulls': { request: scoped(GithubListRequest).optional(), response: GithubPulls, permission: 'read' },
   'github:issues': { request: scoped(GithubListRequest).optional(), response: GithubIssues, permission: 'read' },
@@ -169,6 +180,7 @@ export const CONTRACT = {
   'providers:route': { request: RouteRequest, response: RouteDecision, permission: 'read' },
   // Flight Recorder reads are allowed in safe mode (they fail with SAFE_MODE when there is no DB at all).
   'tasks:list': { request: scopedNone, response: z.array(TaskRun), permission: 'read' },
+  'tasks:searchExternal': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ id: z.string().max(40), title: z.string().max(120), snippet: z.string().max(400) }).strict()).max(10), permission: 'read' },
   'tasks:search': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ taskId: z.string(), snippet: z.string() }).strict()), permission: 'read' },
   'tasks:external': { request: scopedNone, response: z.array(z.object({ id: z.string().uuid(), title: z.string().max(100), updatedAt: z.number() }).strict()), permission: 'read' },
   'tasks:fork': { request: scoped(TaskIdRequest), response: TaskRun, permission: 'write' },
@@ -200,6 +212,10 @@ export const CONTRACT = {
   'missions:review': { request: scoped(MissionNodeRef), response: MissionReview, permission: 'read' },
   'missions:apply': { request: scoped(MissionNodeRef), response: MissionApplyResult, permission: 'write' },
   'missions:discard': { request: scoped(MissionIdRequest), response: MissionDiscardResult, permission: 'write' },
+  // Where each step would run (provider kind, model, effort, why). Computes from the plan only.
+  'missions:route': { request: scoped(MissionRouteRequest), response: MissionRouteResult, permission: 'read' },
+  // Changes which agent runs a pending step, or answers a step paused after an Antigravity failure (retry on Claude Code / give up). Starts an agent run, so a write.
+  'missions:setNodeAgent': { request: scoped(MissionSetNodeAgentRequest), response: MissionStatus, permission: 'write' },
   'context:disable': { request: scopedNone, response: OkResult, permission: 'write' },
   'context:projectionPlan': { request: scopedNone, response: ProjectionPlan, permission: 'read' },
   'context:projectionApply': { request: scoped(ProjectionApplyRequest), response: ProjectionItem, permission: 'write' },
@@ -227,7 +243,11 @@ export const CONTRACT = {
   // Claude pane: read-only listing and preview of skills/agents/commands/rules Claude Code loads.
   'skills:config': { request: NoArgs, response: ClaudeItemList, permission: 'read' },
   'skills:writeConfig': { request: z.object({ id: z.string().min(1).max(300), text: z.string().max(64 * 1024) }).strict(), response: z.object({ saved: z.boolean() }).strict(), permission: 'write' },
+  'skills:copyConfig': { request: z.object({ id: z.string().min(1).max(300), to: z.enum(['user', 'project']) }).strict(), response: ClaudeItemList, permission: 'write' },
   'skills:createConfig': { request: z.object({ kind: z.enum(['agent', 'command', 'skill', 'rule']), scope: z.enum(['user', 'project']), name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) }).strict(), response: ClaudeItemList, permission: 'write' },
+  // Claude Code plugins on/off (enabledPlugins) and per-skill hide (skillOverrides). The write asks a native confirm and backs up settings.json.
+  'skills:toggles': { request: NoArgs, response: ClaudeToggles, permission: 'read' },
+  'skills:setToggles': { request: ClaudeTogglesChange, response: ClaudeToggles.extend({ saved: z.boolean() }), permission: 'write' },
   'skills:readConfig': { request: z.object({ id: z.string().min(1).max(300) }).strict(), response: ClaudeItemText, permission: 'read' },
   // Runs `agy usage --json` (fixed argv, the user's own CLI and sign-in). Orbyte never reads that sign-in.
   'usage:agy': { request: NoArgs, response: AgyQuota, permission: 'read' },
@@ -270,7 +290,7 @@ export const CONTRACT = {
   'web:tab': { request: WebTabAction, response: WebState, permission: 'write' },
   'web:nav': { request: WebNav, response: WebState, permission: 'write' },
   'web:bounds': { request: WebBounds, response: WebEmpty, permission: 'read' },
-  'web:clear': { request: WebEmpty, response: WebState, permission: 'write' },
+  'web:clear': { request: WebClear, response: WebState, permission: 'write' },
   'browser:read': { request: BrowserReadRequest, response: BrowserReadResult, permission: 'write' },
   'preview:open': { request: scoped(PreviewOpen), response: PreviewStatus, permission: 'write' },
   'preview:fullscreen': { request: scoped(PreviewFullscreen), response: PreviewStatus, permission: 'read' },
@@ -284,6 +304,16 @@ export const CONTRACT = {
   },
   // A decision lets a staged patch reach disk, so it is a write.
   'approvals:decide': { request: ApprovalDecisionRequest, response: z.null(), permission: 'write' },
+  // Reads the waiting patch's base and proposed text for the in-editor diff; only patches still waiting in the broker.
+  'approvals:preview': { request: ApprovalPreviewRequest, response: ApprovalPreview, permission: 'read' },
+  // Claude Code IDE bridge (src/main/ide-bridge). Selection and @-mention send the open file to connected CLI sessions.
+  'ide:status': { request: NoArgs, response: IdeStatus, permission: 'read' },
+  'ide:selection': { request: IdeSelectionRequest, response: IdeSent, permission: 'read' },
+  'ide:atMention': { request: IdeSelectionRequest, response: IdeSent, permission: 'read' },
+  'ide:pending': { request: NoArgs, response: z.array(IdeDiffInfo).max(64), permission: 'read' },
+  'ide:diffPreview': { request: IdeDiffIdRequest, response: ApprovalPreview, permission: 'read' },
+  // Accept lets the CLI write the file with the accepted text, so it is a write.
+  'ide:diffDecide': { request: IdeDiffDecideRequest, response: z.null(), permission: 'write' },
 } as const satisfies Record<Channel, { request: z.ZodType; response: z.ZodType; permission: Permission }>;
 
 export type Contract = typeof CONTRACT;

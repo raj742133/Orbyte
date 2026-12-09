@@ -6,12 +6,16 @@ import { Button } from '@astryxdesign/core/Button';
 import { ACCENTS, THEMES } from '../../shared/schemas/app';
 import type { GithubState } from '../../shared/schemas/github';
 import type { AppStore } from './store';
+import { AgentSetup } from './AgentSetup';
+import { OPEN_ONBOARDING_EVENT } from './Onboarding';
 
 export const SETTINGS_PANEL_ID = 'settings-panel';
 const SECTIONS = [
   ['appearance', 'Appearance'],
+  ['agents', 'Agents'],
   ['memory', 'Project memory'],
   ['scm', 'Source control'],
+  ['claude', 'Claude Code'],
   ['accounts', 'Accounts'],
 ] as const;
 
@@ -26,6 +30,12 @@ function GithubAccount({ clientId, onClientId }: { clientId: string; onClientId:
   const [draft, setDraft] = useState(clientId);
   const [gh, setGh] = useState<GithubState | null>(null);
   const [err, setErr] = useState('');
+  const idRef = useRef<HTMLInputElement>(null);
+  // The button stays enabled: without a client ID it points you at the field that unlocks sign-in.
+  const signIn = () => {
+    if (gh !== null && !gh.configured) return idRef.current?.focus();
+    void call('signIn');
+  };
   const call = async (fn: 'status' | 'signIn' | 'cancelSignIn' | 'signOut') => {
     const r = await window.orbyte.github[fn]();
     if (r.ok) (setGh(r.data), setErr(''));
@@ -63,7 +73,7 @@ function GithubAccount({ clientId, onClientId }: { clientId: string; onClientId:
         </div>
       ) : (
         <div className="gh-status">
-          <Button label="Sign in with GitHub" isDisabled={gh !== null && !gh.configured} onClick={() => void call('signIn')} />
+          <Button label="Sign in with GitHub" onClick={signIn} />
           {gh && !gh.configured && <span className="settings-hint">Enter your GitHub OAuth App client ID below to enable sign-in.</span>}
         </div>
       )}
@@ -71,6 +81,7 @@ function GithubAccount({ clientId, onClientId }: { clientId: string; onClientId:
         <span className="settings-hint">OAuth App client ID (public, not a secret; used for sign-in only)</span>
         <input
           className="scm-message mono"
+          ref={idRef}
           aria-label="GitHub OAuth client ID"
           placeholder="Ov23li…"
           value={draft}
@@ -183,11 +194,21 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
                 </label>
               ))}
             </div>
-            <p className="settings-hint">Warp: flat, dense panes. Drift: slate panes split by hairlines, the assistant in the middle and the editor on the right. Glass: translucent panels over a gradient. Bento: rounded tiles, mirrored sides, a bottom dock and its own icons.</p>
+            <p className="settings-hint">Orbyte: rounded tiles, mirrored sides, a bottom dock and its own icons. Mono: flat, dense panes. Slate: slate panes split by hairlines, the assistant in the middle and the editor on the right. Aurora: translucent panels over a gradient.</p>
           </fieldset>
           <BackgroundPicker />
           <TranslucentToggle />
           <UpdateCheck />
+          </section>
+          <section className="settings-card" id="settings-agents">
+          <h3 className="settings-section">
+            <Icon name="bot" /> Agents
+          </h3>
+          <p className="settings-hint">Orbyte runs the Claude Code and Antigravity CLIs installed on this computer, with their own sign-in. It never installs them and never reads that sign-in.</p>
+          <AgentSetup />
+          <button type="button" className="btn small settings-tour" onClick={() => { onClose(); window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT)); }}>
+            <Icon name="sparkles" /> Open the welcome tour
+          </button>
           </section>
           <section className="settings-card" id="settings-memory">
           <h3 className="settings-section">Project memory</h3>
@@ -207,6 +228,27 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
               <span className="settings-hint">Every 5 minutes while the window is focused, check the remote so the Sync button shows what is new. It never pulls or pushes.</span>
             </span>
             <input type="checkbox" role="switch" className="switch" aria-label="Fetch in the background" checked={settings.autoFetch} onChange={(e) => void update({ autoFetch: e.target.checked })} />
+          </label>
+          </section>
+          <section className="settings-card" id="settings-claude">
+          <h3 className="settings-section">Claude Code</h3>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Connect Claude Code in the terminal to Orbyte</strong>
+              <span className="settings-hint">
+                Running claude in an Orbyte terminal shows its proposed edits here for review (Accept lets Claude Code write the file; Reject refuses it) and shares the open file and selection. Ctrl+Alt+K in the editor @-mentions the selection. Local only (127.0.0.1, token in ~/.claude/ide). Applies to terminals opened after the change.
+              </span>
+            </span>
+            <input type="checkbox" role="switch" className="switch" aria-label="Connect Claude Code in the terminal to Orbyte" checked={settings.ideBridge} onChange={(e) => void update({ ideBridge: e.target.checked })} />
+          </label>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Lean chat turns</strong>
+              <span className="settings-hint">
+                For chat (propose-mode) turns, Claude Code gets only its read tools plus Orbyte&apos;s tools, and skips your installed skills, plugin commands and your own MCP servers, which cuts the input tokens of every turn. Antigravity skips slash-command and skill expansion. Edit-and-command mode always keeps everything.
+              </span>
+            </span>
+            <input type="checkbox" role="switch" className="switch" aria-label="Lean chat turns" checked={settings.leanChat} onChange={(e) => void update({ leanChat: e.target.checked })} />
           </label>
           </section>
           <section className="settings-card" id="settings-accounts">

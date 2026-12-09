@@ -1,8 +1,10 @@
 // Source control: changes, stage/unstage, commit (amend / undo last), discard, branch picker and Sync/Publish. No force push; pull is fast-forward only.
 // Paths and messages come from git / the user and are rendered as plain text.
+import { showEditor } from './show-editor';
 import { useEffect, useState } from 'react';
 import type { GithubIssues, GithubPublishCheck, GithubPulls, GithubRepos } from '../../shared/schemas/github';
 import type { GitCommit, GitCommitDetail, GitStash, GitStatus } from '../../shared/schemas/workspace';
+import { Icon } from './icons';
 import { useApi } from './project-api';
 import type { WorkspaceStore } from './workspace-store';
 
@@ -18,7 +20,7 @@ function Row({ useWs, f, staged }: { useWs: WorkspaceStore; f: Entry; staged: bo
         type="button"
         className="scm-file"
         title={f.path}
-        onClick={() => void openFile(f.path).then(() => showDiff(f.path, staged))}
+        onClick={() => void openFile(f.path).then(() => (showDiff(f.path, staged), showEditor()))}
       >
         <span className="scm-name">{name}</span>
         <span className="scm-dir">{f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''}</span>
@@ -33,11 +35,11 @@ function Row({ useWs, f, staged }: { useWs: WorkspaceStore; f: Entry; staged: bo
         title={staged ? 'Unstage' : 'Stage'}
         onClick={() => void (staged ? unstage([f.path]) : stage([f.path]))}
       >
-        {staged ? '−' : '+'}
+        <Icon name={staged ? 'minus' : 'plus'} />
       </button>
       {!staged && (
         <button type="button" className="icon-btn" aria-label={`Discard changes to ${f.path}`} title="Discard changes" onClick={() => void discard([f.path])}>
-          ↶
+          <Icon name="undo" />
         </button>
       )}
     </li>
@@ -139,7 +141,7 @@ function SyncBar({ useWs }: { useWs: WorkspaceStore }) {
       {check && <PublishDialog useWs={useWs} check={check} onClose={() => setCheck(null)} />}
       {!noRemote && (
         <button type="button" className="icon-btn" aria-label="Fetch" title="Fetch" disabled={busy !== null} onClick={() => void fetchRemote()}>
-          ⟳
+          <Icon name="refresh" />
         </button>
       )}
       {note && (
@@ -185,7 +187,7 @@ function BranchBar({ useWs }: { useWs: WorkspaceStore }) {
         ))}
       </select>
       <button type="button" className="icon-btn" aria-label="New branch" title="New branch" onClick={() => setCreating((v) => !v)}>
-        +
+        <Icon name="plus" />
       </button>
       {creating && (
         <input
@@ -256,7 +258,7 @@ function Extras({ useWs, conflicts }: { useWs: WorkspaceStore; conflicts: Entry[
       <h4 className="scm-group">
         Stashes
         <button type="button" className="icon-btn" aria-label="Stash changes" title="Stash changes (includes untracked files)" disabled={files === 0} onClick={() => void act(api.git.stashPush({}), 'Changes stashed.')}>
-          +
+          <Icon name="plus" />
         </button>
       </h4>
       {stashes.length === 0 ? (
@@ -280,7 +282,7 @@ function Extras({ useWs, conflicts }: { useWs: WorkspaceStore; conflicts: Entry[
       )}
       <h4 className="scm-group">
         <button type="button" className="linklike" aria-expanded={showLog} onClick={() => setShowLog((v) => !v)}>
-          {showLog ? '▾' : '▸'} History
+          <Icon name={showLog ? 'chevronDown' : 'chevronRight'} /> History
         </button>
       </h4>
       {showLog && (
@@ -373,7 +375,7 @@ function GithubPanel() {
     <>
       <h4 className="scm-group">
         <button type="button" className="linklike" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          {open ? '▾' : '▸'} Pull requests &amp; issues
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} /> Pull requests &amp; issues
         </button>
       </h4>
       {open && (
@@ -586,7 +588,6 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
 
   return (
     <section className="scm" aria-label="Source control">
-      <h3 className="scm-title">Source control</h3>
       <BranchBar useWs={useWs} />
       <textarea
         className="scm-message"
@@ -633,7 +634,7 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
           <h4 className="scm-group">
             Staged changes
             <button type="button" className="icon-btn" aria-label="Unstage all" title="Unstage all" onClick={() => void unstage(staged.map((f) => f.path))}>
-              −
+              <Icon name="minus" />
             </button>
           </h4>
           <ul className="scm-list" aria-label="Staged changes">
@@ -648,10 +649,10 @@ export function ScmPanel({ useWs }: { useWs: WorkspaceStore }) {
         {changes.length > 0 && (
           <>
             <button type="button" className="icon-btn" aria-label="Discard all changes" title="Discard all changes" onClick={() => void discard(changes.map((f) => f.path))}>
-              ↶
+              <Icon name="undo" />
             </button>
             <button type="button" className="icon-btn" aria-label="Stage all" title="Stage all" onClick={() => void stage(changes.map((f) => f.path))}>
-              +
+              <Icon name="plus" />
             </button>
           </>
         )}

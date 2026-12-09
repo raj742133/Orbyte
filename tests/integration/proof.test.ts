@@ -1,15 +1,16 @@
 // Phase 6 Proof Mode: evidence states must be accurate and a green summary must never hide skipped/unverified.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanEnv, createProof, defaultNpm } from '../../src/main/proof';
 import { ProofResult } from '../../src/shared/schemas/proof';
 import type { Workspace } from '../../src/main/workspace';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'orbyte-proof-'));
+  dir = makeTempDir(join(tmpdir(), 'orbyte-proof-'));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

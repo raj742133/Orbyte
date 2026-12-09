@@ -14,7 +14,7 @@ type Params = {
   id: string;
   redactor: TerminalManagerOptions['redactor'];
   workspace: Parameters<typeof createWorkspaceSession>;
-  terminals: Pick<TerminalManagerOptions, 'sink' | 'nextId' | 'canCreate'>;
+  terminals: Pick<TerminalManagerOptions, 'sink' | 'nextId' | 'canCreate' | 'extraEnv'>;
   runner: Omit<TaskRunnerDeps, 'workspace'>;
   /** Phase 6: stored Proof Mode results; this context only reads and writes its own project id. */
   proofHistory?: ProofHistory;

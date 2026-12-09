@@ -1,12 +1,13 @@
 // Manual check (needs internet): loads real sites in the Browser tab with a throw-away profile and reports what each page shows.
 // Not part of the automated suite. Run: npm run build && env -u ELECTRON_RUN_AS_NODE npx tsx tests/e2e/real-browser.manual.ts
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 async function main(): Promise<void> {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-real-browser-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-browser-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'readme.txt'), 'hi');

@@ -25,8 +25,9 @@ describe('layout mode preferences', () => {
     expect(loadModePrefs({ getItem: () => { throw new Error('blocked'); } })).toEqual({ layout: 'ide', side: 'draw' });
   });
   it('knows which areas can dock', () => {
-    expect(['draw', 'browser', 'notes', 'preview', 'skills'].every(isSideArea)).toBe(true);
+    expect(['draw', 'browser', 'notes', 'skills'].every(isSideArea)).toBe(true);
     expect(isSideArea('terminal')).toBe(false);
+    expect(isSideArea('preview')).toBe(false); // the Preview view was removed; a saved 'preview' side falls back to Draw
   });
 });
 

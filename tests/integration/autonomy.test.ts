@@ -1,5 +1,5 @@
 // Phase 5 gate: bounded autonomy, budgets, cancellation, checkpoints/undo and adversarial permission cases.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { openDatabase } from '../../src/main/persistence/db';
 import { createRecorder } from '../../src/main/agent/recorder';
 import { createAgentRuntime, createApprovalBroker, isSensitivePath, type Autonomy, type ModelClient } from '../../src/main/agent/runtime';
 import { ModelTurn, TaskRunRequest } from '../../src/shared/schemas/agent';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 async function until(cond: () => boolean) {
@@ -20,13 +21,13 @@ async function until(cond: () => boolean) {
 const BIG: Autonomy = { maxSteps: 20, maxPatches: 10, maxFiles: 10, maxMs: 600_000 };
 
 async function setup(turns: unknown[], files: Record<string, string>, autonomy?: Autonomy) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-auto-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-auto-'));
   for (const [n, c] of Object.entries(files)) {
     mkdirSync(join(dir, n, '..'), { recursive: true });
     writeFileSync(join(dir, n), c);
   }
   const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)));
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-auto-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-auto-db-'));
   const recorder = createRecorder(openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!);
   const broker = createApprovalBroker();
   const engine = createPatchEngine(ws);
@@ -170,11 +171,11 @@ describe('undo (engine checkpoints)', () => {
 describe('task runner undo', () => {
   it('runs autonomously, undoes newest-first, skips edited files; BUSY while running; NOT_FOUND unknown', async () => {
     const { createTaskRunner } = await import('../../src/main/agent/tasks');
-    const dir = mkdtempSync(join(tmpdir(), 'orbyte-undo-'));
+    const dir = makeTempDir(join(tmpdir(), 'orbyte-undo-'));
     writeFileSync(join(dir, 'a.txt'), 'a');
     writeFileSync(join(dir, 'b.txt'), 'b');
     const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)));
-    const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-undo-db-'));
+    const dbDir = makeTempDir(join(tmpdir(), 'orbyte-undo-db-'));
     const recorder = createRecorder(openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!);
     const turns: unknown[] = [turn(patch('a.txt', 'a', 'A'), patch('b.txt', 'b', 'B'))];
     const runner = createTaskRunner({

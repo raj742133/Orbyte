@@ -1,9 +1,10 @@
 // Excalidraw drawing board in the built app: a .excalidraw file opens on the board, drawing and Ctrl+S write the scene back,
 // and nothing is blocked by the CSP (fonts and the board itself load from the app, no network host is contacted).
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
@@ -24,7 +25,7 @@ const scene = {
 };
 
 test.beforeEach(async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-excali-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-excali-'));
   ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'diagram.excalidraw'), JSON.stringify(scene, null, 2));
@@ -58,9 +59,10 @@ test('opens a .excalidraw file on the drawing board, draws, and saves it back', 
   // Draw a rectangle with the toolbar tool and a drag.
   const box = (await board.locator('canvas.interactive').boundingBox())!;
   await board.getByTestId('toolbar-rectangle').click({ force: true });
-  await page.mouse.move(box.x + 60, box.y + 290);
+  // Inside the canvas whatever its size (the default Orbyte design gives the editor a shorter card).
+  await page.mouse.move(box.x + 60, box.y + box.height * 0.45);
   await page.mouse.down();
-  await page.mouse.move(box.x + 180, box.y + 370, { steps: 5 });
+  await page.mouse.move(box.x + 180, box.y + box.height * 0.7, { steps: 5 });
   await page.mouse.up();
   await expect(page.getByRole('tab', { name: /diagram\.excalidraw/ }).getByLabel('Unsaved changes')).toHaveCount(1, { timeout: 5_000 });
 
@@ -131,3 +133,6 @@ test('exporting the board as an image works under the strict CSP', async () => {
   expect(violations).toEqual([]);
   expect(failedRequests).toEqual([]);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

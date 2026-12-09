@@ -1,14 +1,15 @@
 // Phase 4 gate: no disk change pre-approval; stale patch blocked. Real files in a temp workspace.
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createWorkspace } from '../../src/main/workspace';
 import { createWorkspacePolicy, openWorkspaceRoot } from '../../src/main/fs-policy';
 import { applySearchReplace, createPatchEngine, makeDiff } from '../../src/main/patch/engine';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 async function setup(files: Record<string, string>) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-patch-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-patch-'));
   for (const [n, c] of Object.entries(files)) writeFileSync(join(dir, n), c);
   const root = await openWorkspaceRoot(dir);
   const ws = createWorkspace(createWorkspacePolicy(root));
@@ -139,5 +140,16 @@ describe('patch engine', () => {
     const { dir, engine } = await setup({});
     writeFileSync(join(dir, 'b.bin'), Buffer.from([1, 0, 2, 0, 3]));
     await expect(engine.prepare({ path: 'b.bin', search: 'x', replace: 'y' })).rejects.toMatchObject({ code: 'BINARY' });
+  });
+});
+
+describe('per-change accept', () => {
+  it('writes only the kept change blocks', async () => {
+    const { dir, engine } = await setup({ 'a.txt': 'one\ntwo\nthree\nfour\nfive\n' });
+    const p = await engine.prepare({ path: 'a.txt', search: 'one\ntwo\nthree\nfour\nfive\n', replace: 'ONE\ntwo\nthree\nfour\nFIVE\n' });
+    engine.narrow(p.id, [1]);
+    engine.approve(p.id);
+    await engine.apply(p.id);
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('one\ntwo\nthree\nfour\nFIVE\n');
   });
 });

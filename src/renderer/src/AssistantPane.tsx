@@ -3,7 +3,7 @@
 // Everything shown here (prompts, paths, diffs, messages) is rendered as text only. Approve/Reject/Delete go
 // through the validated IPC contract; main decides what happens.
 import { Button } from '@astryxdesign/core/Button';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDictation } from './dictation';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
@@ -14,8 +14,23 @@ import { DictationNotes, VoiceWave } from './DictationNotes';
 import { MAX_ITEMS, prepareFile, type Attached } from './attach';
 import { ChatTree } from './ChatTree';
 import { UsageMeters, kfmt, reset, type DayTotals } from './UsageMeters';
+import { diffBlocks } from '../../shared/diff-blocks';
+import { setOpenChat } from './open-chat';
+import { GO_PANE_EVENT, STEP_CHAT_EVENT } from './app-shortcuts';
+import { Welcome } from './Welcome';
+import { AgentSetup, CheckAgain, CopyCommand } from './AgentSetup';
+import { autoRouteState, cliState, INSTALL, STATE_LABEL, usable, useToolStatus, type AgentCli } from './tool-status';
+import { openSetup } from './sign-in';
+import { openReview } from './review-diff';
+import { activeEditorLabel, useActiveEditor } from './active-editor';
+
+const INCLUDE_FILE_KEY = 'orbyte.includeOpenFile';
+import { CLOSE_CHAT_EVENT, closeChatKeep } from './sidebar-layout';
 import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, useProjects, type OpenChatDetail } from './projects-context';
 import { useProjectId } from './project-api';
+import { AGENT_NAME, agentKindOf, ProviderLogo, type AgentKind } from './provider-logos';
+import { agentModelLabel, splitFences, turnsOf, type Turn } from './assistant-turns';
+import { AGY_BASE_MODEL, AGY_EFFORTS, AGY_MODELS, slugHasEffort } from '../../shared/agy-models';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
 type Pending = { taskId: string; patch: PatchArtifact };
@@ -51,17 +66,9 @@ const payload = (e: AgentEvent): Record<string, unknown> => {
     return {};
   }
 };
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
-/** Slugs from `agy models` (2026-11). The CLI stays the authority: an unknown slug fails there with its own message. */
-const MODELS: [string, string][] = [
-  ['gemini-3.8-flash-low', 'Gemini 3.8 Flash (Low), fastest'],
-  ['gemini-3.8-flash-medium', 'Gemini 3.8 Flash (Medium)'],
-  ['gemini-3.8-flash-high', 'Gemini 3.8 Flash (High)'],
-  ['claude-sonnet-4-6', 'Claude Sonnet 4.6 (Thinking)'],
-  ['claude-opus-4-6-thinking', 'Claude Opus 4.6 (Thinking)'],
-  ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
-];
+/** Ids from `agy models` (agy 1.5.25, 2026-12-08). The CLI stays the authority: an unknown id fails there with its own message. */
+const MODELS = AGY_MODELS;
 /** Explicit Claude model IDs. Aliases (haiku/sonnet/opus) are resolved by the CLI and were observed serving a different model (2026-11: `haiku` ran claude-sonnet-5), so the dropdown pins IDs. The CLI still rejects any ID it does not support. */
 const CLAUDE_MODELS: [string, string][] = [
   ['claude-haiku-4-5-20251001', 'Claude Haiku 4.5, fastest'],
@@ -81,8 +88,9 @@ const took = (summary: string) => {
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 /** Adds an Antigravity CLI provider. Only the mode and model are chosen here; the command is always `agy`. */
-function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void }) {
-  const [mode, setMode] = useState<'login' | 'adc' | 'claude'>('login');
+function ConnectCli({ api, onAdded, onCancel, initialMode = 'login' }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void; initialMode?: 'login' | 'adc' | 'claude' }) {
+  const [mode, setMode] = useState<'login' | 'adc' | 'claude'>(initialMode);
+  useEffect(() => setMode(initialMode), [initialMode]);
   const [model, setModel] = useState('');
   const [ack, setAck] = useState(false);
   const [act, setAct] = useState(false);
@@ -113,7 +121,7 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
       }}
     >
       <p className="connect-title">
-        <Icon name="bot" /> Connect Antigravity CLI
+        <ProviderLogo kind={mode === 'claude' ? 'claude-code' : 'agent-cli'} /> {mode === 'claude' ? 'Connect Claude Code' : 'Connect Antigravity CLI'}
       </p>
       <p className="muted small">Runs use the agy CLI installed on this computer and its own sign-in. Orbyte never reads that sign-in.</p>
       <label className="field">
@@ -158,6 +166,87 @@ function ConnectCli({ api, onAdded, onCancel }: { api: Api; onAdded: (p: Provide
         )}
       </div>
     </form>
+  );
+}
+
+const AGENT_CARDS: { kind: AgentKind; mode: 'login' | 'claude'; can: string; signIn: 'agy' | 'claude auth login' }[] = [
+  { kind: 'claude-code', mode: 'claude', can: 'Plans, explains and edits across the whole project. Every change comes back as a patch you approve.', signIn: 'claude auth login' },
+  { kind: 'agent-cli', mode: 'login', can: 'Fast frontend work with Gemini 4 Hydrogen. Edits also come back as patches you approve.', signIn: 'agy' },
+];
+
+/** Empty state when an agent is missing: one card per agent with its status, what it does and Sign in / Connect. */
+function ConnectCards({ connected, chosen, onPick }: { connected: ReadonlySet<AgentKind>; chosen: 'login' | 'adc' | 'claude'; onPick: (mode: 'login' | 'claude') => void }) {
+  const tools = useToolStatus();
+  return (
+    <ul className="agent-cards" aria-label="Agents">
+      {AGENT_CARDS.map((c) => {
+        const on = connected.has(c.kind);
+        const cli: AgentCli = c.kind === 'claude-code' ? 'claude' : 'agy';
+        const st = cliState(tools?.[cli]);
+        return (
+          <li key={c.kind} className="agent-card" data-connected={on || undefined} data-chosen={(chosen === c.mode || (c.mode === 'login' && chosen === 'adc')) || undefined}>
+            <span className="agent-card-head">
+              <ProviderLogo kind={c.kind} size="lg" />
+              <span className="agent-card-name">{AGENT_NAME[c.kind]}</span>
+              <span className="agent-card-status" data-on={on || undefined}>
+                <span className="dot" aria-hidden="true" />
+                {on ? 'Connected' : 'Not connected'}
+              </span>
+            </span>
+            <span className="agent-card-tool small" data-state={st} data-testid={`card-tool-${cli}`}>
+              {STATE_LABEL[st]}
+              {tools?.[cli].installed && tools[cli].version ? ` · v${tools[cli].version}` : ''}
+            </span>
+            <span className="agent-card-can small">{c.can}</span>
+            {st === 'missing' ? (
+              <span className="agent-card-install">
+                <span className="small">Not installed on this computer. Install it, then Check again:</span>
+                <CopyCommand cmd={INSTALL[cli].commands[0]!.cmd} label={INSTALL[cli].commands[0]!.os} />
+                <button type="button" className="link-btn small" onClick={openSetup}>Other systems and the official guide</button>
+              </span>
+            ) : null}
+            <span className="agent-card-actions">
+              {st === 'missing' ? (
+                <CheckAgain />
+              ) : st === 'ready' ? null : (
+                <button type="button" className={st === 'signed-out' ? 'btn small primary' : 'btn small'} onClick={() => requestSignIn(c.signIn)} title={`Opens the Terminal and runs ${c.signIn}, which signs you in through your browser`}>
+                  <Icon name="terminal" /> Sign in
+                </button>
+              )}
+              {!on && (
+                <button type="button" className="btn primary small" onClick={() => onPick(c.mode)} aria-label={`Connect ${AGENT_NAME[c.kind]}`}>
+                  Connect
+                </button>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Reply text with ``` fenced code shown as code blocks. Plain text only. */
+function RichText({ text }: { text: string }) {
+  const parts = splitFences(text);
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.code ? (
+          <div key={i} className="msg-code">
+            <div className="code-head">
+              <span>{p.lang || 'code'}</span>
+              <CopyButton text={p.text} />
+            </div>
+            <pre className="msg-code-pre" tabIndex={0}>{p.text}</pre>
+          </div>
+        ) : (
+          <p key={i} className="msg-text">
+            {p.text.replace(/^\n+|\n+$/g, '')}
+          </p>
+        ),
+      )}
+    </>
   );
 }
 
@@ -239,8 +328,16 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject') => void }) {
+function PatchCard({ patch, pending, busy, onDecide, onReview }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject', keep?: number[]) => void; onReview?: () => void }) {
   const lines = patch.diff.split(String.fromCharCode(10));
+  // Per-change accept or skip: each run of changed lines is one block.
+  const blocks = useMemo(() => {
+    const out: string[][] = [];
+    for (const { line, block } of diffBlocks(patch.diff)) if (block >= 0) (out[block] ??= []).push(line);
+    return out;
+  }, [patch.diff]);
+  const [skip, setSkip] = useState<ReadonlySet<number>>(new Set());
+  const kept = blocks.map((_, i) => i).filter((i) => !skip.has(i));
   const adds = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
   const dels = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
   return (
@@ -258,19 +355,50 @@ function PatchCard({ patch, pending, busy, onDecide }: { patch: PatchArtifact; p
         </span>
       </div>
       <CodeBlock diff={patch.diff} label={`Proposed change to ${patch.path}`} />
+      {pending && blocks.length > 1 ? (
+        <ol className="hunk-pick" aria-label="Changes in this edit">
+          {blocks.map((b, i) => (
+            <li key={i} data-skip={skip.has(i) ? '' : undefined}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!skip.has(i)}
+                  aria-label={`Keep change ${i + 1}`}
+                  onChange={() =>
+                    setSkip((cur) => {
+                      const next = new Set(cur);
+                      if (!next.delete(i)) next.add(i);
+                      return next;
+                    })
+                  }
+                />
+                <span className="small">Change {i + 1}</span>
+              </label>
+              <pre className="hunk-pre">{b.slice(0, 8).join(String.fromCharCode(10))}{b.length > 8 ? `${String.fromCharCode(10)}… ${b.length - 8} more lines` : ''}</pre>
+            </li>
+          ))}
+        </ol>
+      ) : null}
       {pending && (
         <div className="msg-card-actions">
-          <Button variant="secondary" label="Approve and write" icon={<Icon name="check" />} isDisabled={busy} onClick={() => onDecide('approve')} tooltip="Writes this file only if it has not changed since the patch was prepared. Runs nothing." />
+          <Button
+            variant="secondary"
+            label={skip.size === 0 ? 'Approve and write' : `Write ${kept.length} of ${blocks.length} changes`}
+            icon={<Icon name="check" />}
+            isDisabled={busy || kept.length === 0}
+            onClick={() => (skip.size === 0 ? onDecide('approve') : onDecide('approve', kept))}
+            tooltip="Writes this file only if it has not changed since the patch was prepared. Skipped changes keep the old lines. Runs nothing."
+          />
           <Button variant="ghost" label="Reject" icon={<Icon name="x" />} isDisabled={busy} onClick={() => onDecide('reject')} />
+          {onReview ? <Button variant="ghost" label="Review in editor" icon={<Icon name="fileCode" />} isDisabled={busy} onClick={onReview} tooltip="Open the proposed change as a side-by-side diff in the editor, with a checkbox per change." /> : null}
         </div>
       )}
     </div>
   );
 }
 
-/** Asks the shell to open the Terminal and run `agy`, which does its own browser sign-in. Orbyte never sees the credentials. */
-export const SIGN_IN_EVENT = 'orbyte:agy-sign-in';
-/** The Terminal may not be mounted while the Assistant is shown, so the request is also remembered until it is. */
+export { SIGN_IN_EVENT, signInRequest, requestSignIn, requestResume } from './sign-in';
+import { requestSignIn } from './sign-in';
 /** Usage a CLI reported on its last run. Shows only what the CLI exposes; plain text. */
 function UsageLine({ usage, cli }: { usage?: UsageEvent; cli: 'claude' | 'agy' }) {
   if (!usage) return <p className="muted small composer-note">{cli === 'claude' ? 'Usage shows here after the first run.' : 'Token use shows here after a run; account limits are in the Usage card.'}</p>;
@@ -295,21 +423,19 @@ function UsageLine({ usage, cli }: { usage?: UsageEvent; cli: 'claude' | 'agy' }
   );
 }
 
-export const signInRequest: { pending: boolean; cmd: string } = { pending: false, cmd: 'agy' };
-/** Only these two fixed commands can ever be typed into the Terminal by a sign-in request. */
-const requestSignIn = (cmd: 'agy' | 'claude auth login') => {
-  signInRequest.pending = true;
-  signInRequest.cmd = cmd;
-  window.dispatchEvent(new Event(SIGN_IN_EVENT));
-};
-/** Resumes a Claude Code session in the Terminal. Only a UUID gets through, so the typed line is always "claude --resume <uuid>". */
-export const requestResume = (sessionId: string): boolean => {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) return false;
-  signInRequest.pending = true;
-  signInRequest.cmd = `claude --resume ${sessionId}`;
-  window.dispatchEvent(new Event(SIGN_IN_EVENT));
-  return true;
-};
+/** Short picker name: the product name, plus the rest of the label only when two providers would read the same. */
+export function shortProviderName(p: Provider, all: readonly Provider[] = [p]): string {
+  const base = (q: Provider): string => {
+    if (q.kind === 'claude-code') return 'Claude Code';
+    if (q.kind === 'agent-cli' && /antigravity|\bagy\b/i.test(`${q.label} ${q.target}`)) return 'Antigravity';
+    return q.label.replace(/\s*\([^)]*\)\s*$/, '').trim() || q.label;
+  };
+  const name = base(p);
+  if (all.filter((q) => base(q) === name).length < 2) return name;
+  const extra = /\(([^)]*)\)\s*$/.exec(p.label)?.[1];
+  return extra ? `${name} (${extra})` : p.label;
+}
+
 function isLoginCli(p: Provider | null): boolean {
   if (p?.kind === 'claude-code') return true;
   if (!p || p.kind !== 'agent-cli') return false;
@@ -344,6 +470,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     return { day: today, inTokens: 0, outTokens: 0, runs: 0 };
   });
   const [tasks, setTasks] = useState<TaskRun[] | null>(null);
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -385,6 +513,24 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [runModel, setRunModel] = useState('');
   const [runEffort, setRunEffort] = useState('');
   const [autonomous, setAutonomous] = useState(false);
+  // Include open file (default on): the editor's open file / selection goes with each message as quoted context.
+  const [includeFile, setIncludeFile] = useState(() => {
+    try {
+      return localStorage.getItem(INCLUDE_FILE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const openFile = useActiveEditor(useProjectId());
+  const toggleIncludeFile = () =>
+    setIncludeFile((v) => {
+      try {
+        localStorage.setItem(INCLUDE_FILE_KEY, v ? '0' : '1');
+      } catch {
+        /* a preference only */
+      }
+      return !v;
+    });
   const [undoNote, setUndoNote] = useState<string | null>(null);
   const [skillList, setSkillList] = useState<SkillList | null>(null);
   const [skillsOpen, setSkillsOpen] = useState(false);
@@ -401,6 +547,28 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     if (r?.ok) setSkillList(r.data);
   };
   const [connecting, setConnecting] = useState(false);
+  // Shown when Send could not start a turn because no agent can run it (none connected, CLI missing or signed out).
+  const [blocked, setBlocked] = useState<null | { why: 'none' | 'missing' | 'signed-out'; cli: AgentCli }>(null);
+  const tools = useToolStatus();
+  const [connectMode, setConnectMode] = useState<'login' | 'adc' | 'claude'>('login');
+  // Auto-route per chat (default off), keyed by chat id; '' is the next new chat. Main makes the per-turn decision.
+  const [routes, setRoutes] = useState<Record<string, { on: boolean; effort: string }>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('orbyte:auto-route') ?? '{}') as unknown;
+      return raw && typeof raw === 'object' ? (raw as Record<string, { on: boolean; effort: string }>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [routeNote, setRouteNote] = useState<string | null>(null);
+  const saveRoutes = (next: Record<string, { on: boolean; effort: string }>) => {
+    setRoutes(next);
+    try {
+      localStorage.setItem('orbyte:auto-route', JSON.stringify(Object.fromEntries(Object.entries(next).slice(-200))));
+    } catch {
+      /* storage is optional */
+    }
+  };
   const [histOpen, setHistOpen] = useState(false);
   const [histQuery, setHistQuery] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -452,6 +620,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   // Chat layout's folder tree: it can ask this pane (the one for its own folder) to show a chat or start a fresh one,
   // and tells every pane when a chat was deleted so one showing it goes back to the empty state.
   const myProjectId = useProjectId();
+  useEffect(() => setOpenChat(myProjectId, open), [myProjectId, open]);
   useEffect(() => {
     const onOpen = (e: Event) => {
       const d = (e as CustomEvent<OpenChatDetail>).detail;
@@ -468,10 +637,33 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
       setPrompt((cur) => (cur && !/\s$/.test(cur) ? `${cur} ${d.text} ` : `${cur}${d.text} `).slice(0, 8000));
       requestAnimationFrame(() => [...document.querySelectorAll<HTMLTextAreaElement>('#asst-prompt')].find((el) => el.offsetParent !== null)?.focus());
     };
+    // Ctrl+Alt+Down / Up (app-wide): the next or previous chat of this folder, newest first as listed.
+    const onStep = (e: Event) => {
+      const d = (e as CustomEvent<{ projectId: string; dir: 1 | -1 }>).detail;
+      if (d.projectId !== myProjectId) return;
+      const list = tasksRef.current ?? [];
+      if (!list.length) return;
+      setOpen((cur) => {
+        const at = list.findIndex((t) => t.id === cur);
+        return list[at < 0 ? (d.dir > 0 ? 0 : list.length - 1) : (at + d.dir + list.length) % list.length]!.id;
+      });
+    };
+    window.addEventListener(STEP_CHAT_EVENT, onStep);
+    // Ctrl+W in a chat: close it but keep it (hidden from the sidebar, listed under Past chats).
+    const onClose = (e: Event) => {
+      if ((e as CustomEvent<{ projectId: string }>).detail.projectId !== myProjectId) return;
+      setOpen((cur) => {
+        if (cur) closeChatKeep(cur);
+        return null;
+      });
+    };
+    window.addEventListener(CLOSE_CHAT_EVENT, onClose);
     window.addEventListener(OPEN_CHAT_EVENT, onOpen);
     window.addEventListener(CHAT_DELETED_EVENT, onDeleted);
     window.addEventListener(INSERT_PROMPT_EVENT, onInsert);
     return () => {
+      window.removeEventListener(STEP_CHAT_EVENT, onStep);
+      window.removeEventListener(CLOSE_CHAT_EVENT, onClose);
       window.removeEventListener(INSERT_PROMPT_EVENT, onInsert);
       window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
       window.removeEventListener(CHAT_DELETED_EVENT, onDeleted);
@@ -534,10 +726,42 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     }
   })();
   // A model picked for another provider (e.g. a Claude ID left over after switching to Antigravity) must not be sent.
-  const modelList = selected?.kind === 'claude-code' ? CLAUDE_MODELS : MODELS;
+  const modelList: ReadonlyArray<readonly [string, string]> = selected?.kind === 'claude-code' ? CLAUDE_MODELS : MODELS;
   const model = modelList.some(([v]) => v === runModel) ? runModel : '';
-  // Antigravity's Gemini/GPT-OSS slugs already carry the effort (-low/-medium/-high); --effort would conflict.
-  const effortFixed = selected?.kind !== 'claude-code' && /-(low|medium|high)$/.test(model);
+  // Fixed-effort slugs (gemini-4-hydrogen-low/-medium/-high/-xhigh) already carry the effort; --effort would conflict.
+  const effortFixed = selected?.kind !== 'claude-code' && slugHasEffort(model);
+  const effortList: readonly string[] = selected?.kind === 'claude-code' ? EFFORTS : AGY_EFFORTS;
+  const effort = effortList.includes(runEffort) ? runEffort : '';
+
+  // Provider switch (Claude Code | Antigravity) and per-chat auto-route.
+  const selectedKind = agentKindOf(selected);
+  const connectedKinds = new Set(providers.map(agentKindOf).filter((k): k is AgentKind => k !== null));
+  const agyProvider = providers.find((p) => p.kind === 'agent-cli') ?? null;
+  const claudeProvider = providers.find((p) => p.kind === 'claude-code') ?? null;
+  const chatKey = open ?? '';
+  const routeCfg = routes[chatKey] ?? { on: false, effort: 'high' };
+  const autoTools = autoRouteState(tools);
+  const canAuto = !!agyProvider && !!claudeProvider && autoTools.allowed;
+  const autoActive = routeCfg.on && canAuto && selectedKind === 'claude-code';
+  // Auto on but Antigravity cannot run: every turn stays on Claude Code (no frontend route is sent) and the note says so.
+  const autoFallback = autoActive && autoTools.fallback;
+  const setRoute = (patch: Partial<{ on: boolean; effort: string }>) => saveRoutes({ ...routes, [chatKey]: { ...routeCfg, ...patch } });
+  const sameKind = providers.filter((p) => p.kind === selected?.kind);
+  const switchTo = (k: AgentKind) => {
+    const target = providers.find((p) => p.kind === k);
+    if (!target) {
+      setConnectMode(k === 'claude-code' ? 'claude' : 'login');
+      setConnecting(true);
+      return;
+    }
+    if (selectedKind === k) return;
+    setProviderId(target.id);
+    // A manual choice always wins over auto-route: it turns auto off for this chat.
+    if (routeCfg.on) {
+      setRoute({ on: false });
+      setRouteNote(`Auto-route is off for this chat: you chose ${AGENT_NAME[k]}.`);
+    } else setRouteNote(null);
+  };
 
   // Reload the open chat when it is first opened and on every poll while it is still running.
   const openStatus = openTask?.status;
@@ -554,8 +778,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   useEffect(() => {
     const el = chatRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [detail]);
+    // Only a conversation sticks to its end; the welcome / connect screens start at the top.
+    if (el && open) el.scrollTop = el.scrollHeight;
+  }, [detail, open]);
 
   const canSee = (p: Provider | null) => p?.kind === 'claude-code' || p?.kind === 'agent-cli';
   const frameCount = attached.reduce((n, a) => n + a.items.length, 0);
@@ -585,20 +810,48 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   };
 
   const runTask = async () => {
+    const cli: AgentCli = selected?.kind === 'agent-cli' ? 'agy' : 'claude';
+    if (!providerId || !selected) {
+      setBlocked({ why: 'none', cli: tools && !usable(tools.claude) && usable(tools.agy) ? 'agy' : 'claude' });
+      return;
+    }
+    if (canSee(selected) && tools && !usable(tools[cli])) {
+      setBlocked({ why: tools[cli].installed ? 'signed-out' : 'missing', cli });
+      return;
+    }
+    setBlocked(null);
     setBusy(true);
     const sent = attached.flatMap((a) => a.items);
     const text = prompt.trim() || (attached.some((a) => a.kind === 'video') ? 'Look at the attached video and tell me what you see and how to fix or improve it.' : 'Look at the attached image(s) and tell me what you see and how to fix or improve it.');
-    const r = await api.tasks.run({ providerId, prompt: text, ...(sent.length ? { attachments: sent } : {}), ...(open && openTask ? { taskId: open } : {}), ...(model ? { model } : {}), ...(runEffort && !effortFixed ? { effort: runEffort as (typeof EFFORTS)[number] } : {}), ...(autonomous ? { autonomous: true } : {}) });
+    const auto = autoActive && !autoFallback && agyProvider ? { autoRoute: { frontendProviderId: agyProvider.id, model: AGY_BASE_MODEL, effort: routeCfg.effort as (typeof AGY_EFFORTS)[number] } } : {};
+    const r = await api.tasks.run({ providerId, prompt: text, ...(sent.length ? { attachments: sent } : {}), ...(open && openTask ? { taskId: open } : {}), ...(model ? { model } : {}), ...(effort && !effortFixed ? { effort: effort as (typeof EFFORTS)[number] } : {}), ...(autonomous ? { autonomous: true } : {}), ...auto, ...(includeFile && openFile ? { activeFile: openFile } : {}) });
     setBusy(false);
     setUndoNote(null);
     setError(r.ok ? null : r.message);
     if (r.ok) {
+      // A new chat keeps the auto-route choice it was started with.
+      if (!open && routes['']) {
+        const { ['']: draft, ...rest } = routes;
+        saveRoutes({ ...rest, [r.data.id]: draft! });
+      }
+      setRouteNote(null);
       setPrompt('');
       attachedRef.current = [];
       setAttached([]);
       setAttachError(null);
       setOpen(r.data.id);
     }
+    await refresh();
+  };
+
+  /** After an Antigravity failure: the same prompt again in the same chat, on Claude Code. Only on the user's click. */
+  const retryOnClaude = async (asked: string) => {
+    if (!claudeProvider || !open || !asked.trim()) return;
+    setBusy(true);
+    const r = await api.tasks.run({ providerId: claudeProvider.id, prompt: asked.slice(0, 8000), taskId: open, ...(autonomous ? { autonomous: true } : {}) });
+    setBusy(false);
+    setError(r.ok ? null : r.message);
+    if (r.ok) setProviderId(claudeProvider.id);
     await refresh();
   };
 
@@ -618,9 +871,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     await refresh();
   };
 
-  const decide = async (item: Pending, decision: 'approve' | 'reject') => {
+  const decide = async (item: Pending, decision: 'approve' | 'reject', keep?: number[]) => {
     setBusy(true);
-    const r = await api.approvals.decide({ taskId: item.taskId, patchId: item.patch.id, decision });
+    const r = await api.approvals.decide({ taskId: item.taskId, patchId: item.patch.id, decision, ...(keep ? { keep } : {}) });
     setBusy(false);
     setError(r.ok ? null : r.message);
     await refresh();
@@ -676,18 +929,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     }
   }, [chat, onApplied]);
   // The chat as turns: each prompt (first message or follow-up) with the replies that came after it.
-  const turns: Array<{ asked: string; replies: string[] }> = [];
-  for (const e of chat?.events ?? []) {
-    if (e.type === 'task.created' || e.type === 'user.message') turns.push({ asked: str(payload(e).prompt), replies: [] });
-    else if (e.type === 'model.response') {
-      const m = str(payload(e).message);
-      if (m) (turns[turns.length - 1] ?? turns[turns.push({ asked: '', replies: [] }) - 1]!).replies.push(m);
-    }
-  }
-  const replies = turns[turns.length - 1]?.replies ?? [];
-  const failures = chat ? chat.events.filter((e) => e.type === 'error' || e.type === 'patch.failed') : [];
-  const runs = chat ? chat.events.filter((e) => e.type === 'provider.run') : [];
-  const supplied = chat ? chat.events.filter((e) => e.type === 'context.supplied') : [];
+  const turns: Turn<AgentEvent>[] = turnsOf(chat?.events ?? []);
+  // Patches belong to the turn whose events name them; any not named (older records) show under the last turn.
+  const claimed = new Set((chat?.events ?? []).map((e) => e.artifactId).filter((x): x is string => !!x));
   const pendingIds = new Set(pending.map((p) => p.patch.id));
   // Orbyte cannot ask agy whether it is signed in, so Sign in is offered only on evidence that it is not:
   // a failure in the open chat, or the most recently finished task having failed.
@@ -698,21 +942,88 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const lastReply = evs.reduce((n, e, i) => (e.type === 'model.response' ? i : n), -1);
   const showSignIn = isLoginCli(selected) && (lastFail > lastReply || (!chat && lastDone?.status === 'failed'));
 
+  // The composer picker shows a short product name ("Claude Code", "Antigravity"); the full label is the tooltip.
+  // Several providers of the chosen agent (e.g. two Antigravity sign-ins): a picker among them, with the agent's logo.
   const providerSelect = (id: string) =>
-    providers.length > 0 && (
-      <label className="pill-select">
+    sameKind.length > 1 && (
+      <label className="pill-select provider-pill" title={selected ? `Provider: ${selected.label}` : 'Provider'}>
         <span className="visually-hidden">Provider</span>
-        <Icon name="bot" />
+        <ProviderLogo kind={selectedKind} size="sm" />
         <select id={id} value={providerId} onChange={(e) => setProviderId(e.target.value)}>
-          {providers.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label.replace(/\s*\(signed in\)/i, '')}
+          {sameKind.map((p) => (
+            <option key={p.id} value={p.id} title={p.label}>
+              {shortProviderName(p, providers)}
             </option>
           ))}
         </select>
         <Icon name="chevronDown" />
       </label>
     );
+  // Claude Code | Antigravity, one click, same chat. A missing agent opens its Connect card instead.
+  const providerSwitch = (
+    <div className="agent-switch" role="radiogroup" aria-label="Agent for the next message">
+      {(['claude-code', 'agent-cli'] as const).map((k) => {
+        const has = connectedKinds.has(k);
+        const on = selectedKind === k;
+        return (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            className="agent-seg"
+            data-missing={has ? undefined : ''}
+            title={!has ? `Connect ${AGENT_NAME[k]}` : on ? `${AGENT_NAME[k]} answers the next message` : `Switch this chat to ${AGENT_NAME[k]}`}
+            onClick={() => switchTo(k)}
+          >
+            <ProviderLogo kind={k} size="sm" />
+            <span className="agent-seg-name">{AGENT_NAME[k]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+  const autoTitle = !autoTools.allowed
+    ? (autoTools.note ?? 'Auto needs Claude Code.')
+    : autoFallback
+      ? (autoTools.note ?? '')
+      : canAuto
+    ? 'Auto: frontend → Antigravity. A turn whose files are all frontend (src/renderer/**, *.tsx, *.jsx, *.css, *.scss, *.html) goes to Antigravity; planning and mixed turns stay on Claude Code. Choosing an agent yourself turns this off for the chat.'
+    : 'Connect both Claude Code and Antigravity to route frontend turns automatically.';
+  const autoControl = (
+    <span className="auto-route">
+      <button
+        type="button"
+        className="auto-chip"
+        aria-pressed={autoActive}
+        disabled={!canAuto}
+        title={autoTitle}
+        onClick={() => {
+          const on = !autoActive;
+          setRoute({ on });
+          if (on && claudeProvider && selectedKind !== 'claude-code') setProviderId(claudeProvider.id);
+          setRouteNote(null);
+        }}
+      >
+        <Icon name="zap" />
+        <span className="auto-chip-long">Auto: frontend → Antigravity</span>
+        <span className="auto-chip-short" aria-hidden="true">Auto</span>
+      </button>
+      {autoActive && (
+        <label className="auto-effort" title="Effort for turns routed to Antigravity (Gemini 4 Hydrogen)">
+          <span className="visually-hidden">Auto-route effort</span>
+          <select aria-label="Auto-route effort" value={routeCfg.effort} onChange={(e) => setRoute({ effort: e.target.value })}>
+            {AGY_EFFORTS.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevronDown" />
+        </label>
+      )}
+    </span>
+  );
 
   return (
     <div className="asst">
@@ -823,12 +1134,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           )}
 
           {showConnect && (
-            <div className="msg msg-assistant">
-              <span className="avatar" aria-hidden="true">
-                <Icon name="logo" />
-              </span>
+            <section className="asst-connect" aria-label="Connect an agent">
+              <p className="asst-connect-title">{providers.length ? 'Add an agent' : 'Connect an agent to start'}</p>
+              <p className="muted small asst-connect-sub">Both run on this computer with their own sign-in. Orbyte never reads that sign-in, and every edit waits for your approval.</p>
+              <ConnectCards connected={connectedKinds} chosen={connectMode} onPick={setConnectMode} />
               <ConnectCli
                 api={api}
+                initialMode={connectMode}
                 onCancel={providers.length > 0 ? () => setConnecting(false) : undefined}
                 onAdded={(p) => {
                   setConnecting(false);
@@ -836,103 +1148,192 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                   void loadProviders();
                 }}
               />
-            </div>
+            </section>
           )}
 
-          {!open && !showConnect && (
+          {!open && !hasFolder ? (
+            <Welcome onBoard={() => void window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { projectId: myProjectId, area: 'draw' } }))} />
+          ) : null}
+          {!open && !showConnect && hasFolder && (
             <div className="asst-empty">
               <span className="asst-empty-icon" aria-hidden="true">
                 <Icon name="logo" />
               </span>
               <p className="asst-empty-title">What should we build?</p>
               <p className="muted">Describe a change below. {actMode ? 'This assistant can edit files and run commands, and asks you before each one.' : 'Edits come back as patches you approve before anything is written.'}</p>
+              <ul className="asst-empty-agents" aria-label="Agents">
+                {(['claude-code', 'agent-cli'] as const).map((k) => (
+                  <li key={k}>
+                    <ProviderLogo kind={k} size="sm" />
+                    <span>{AGENT_NAME[k]}</span>
+                    {connectedKinds.has(k) ? (
+                      <span className="agent-card-status" data-on="">
+                        <span className="dot" aria-hidden="true" />
+                        Connected
+                      </span>
+                    ) : (
+                      <button type="button" className="link-btn" onClick={() => switchTo(k)}>
+                        Connect
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
           {open && !chat && <p className="muted">Loading…</p>}
 
-          {chat && openTask && (
-            <>
-              {turns.slice(0, -1).map((t, i) => (
-                <Fragment key={i}>
+          {chat && openTask &&
+            turns.map((t, i) => {
+              const last = i === turns.length - 1;
+              const kind = t.agent.kind ?? (last ? selectedKind : null);
+              const ids = new Set(t.events.map((e) => e.artifactId).filter(Boolean));
+              const arts = chat.artifacts.filter((p) => ids.has(p.id) || (last && !claimed.has(p.id)));
+              const fails = t.events.filter((e) => e.type === 'error' || e.type === 'patch.failed');
+              const runsT = t.events.filter((e) => e.type === 'provider.run');
+              const sup = t.events.filter((e) => e.type === 'context.supplied');
+              const running = last && OPEN.includes(openTask.status);
+              const modelLabel = agentModelLabel(t.agent);
+              const routeLine = t.agent.routeReason ? `Auto-routed — ${t.agent.routeReason}` : t.agent.switched === 'manual' ? 'Switched to this agent' : null;
+              const stepList = last ? visibleSteps(steps[openTask.id]) : [];
+              const quiet = !last && t.replies.length === 0 && arts.length === 0 && fails.length === 0;
+              return (
+                <Fragment key={t.events[0]?.id ?? i}>
                   <div className="msg msg-user">
                     <span className="avatar user" aria-hidden="true">
                       <Icon name="user" />
                     </span>
                     <p className="bubble">{t.asked || <span className="muted">Prompt not recorded for this task.</span>}</p>
                   </div>
-                  {t.replies.length > 0 && (
-                    <div className="msg msg-assistant">
-                      <span className="avatar" aria-hidden="true">
-                        <Icon name="logo" />
+                  {!quiet && (
+                    <div className="msg msg-assistant" data-agent={kind ?? undefined}>
+                      <span className="avatar agent-avatar" aria-hidden="true">
+                        {kind ? <ProviderLogo kind={kind} size="md" /> : <Icon name="logo" />}
                       </span>
                       <div className="msg-body">
+                        <p className="msg-author">
+                          <span className="msg-agent">{kind ? AGENT_NAME[kind] : 'Assistant'}</span>
+                          {modelLabel && (
+                            <span className="msg-model" title={[t.agent.model ?? modelLabel, t.agent.effort ? `effort ${t.agent.effort}` : null].filter(Boolean).join(' · ')}>
+                              {modelLabel}
+                            </span>
+                          )}
+                          {last && (
+                            <span className="task-status" data-status={openTask.status}>
+                              {statusLabel(openTask.status)}
+                            </span>
+                          )}
+                        </p>
+                        {routeLine && <p className="msg-route small" title={routeLine}>{routeLine}</p>}
                         {t.replies.map((m, j) => (
-                          <p key={j} className="msg-text">
-                            {m}
+                          <RichText key={j} text={m} />
+                        ))}
+                        {arts.map((p) => {
+                          const item = pending.find((x) => x.patch.id === p.id);
+                          return (
+                            <PatchCard
+                              key={p.id}
+                              patch={p}
+                              pending={pendingIds.has(p.id)}
+                              busy={busy}
+                              onDecide={(d, keep) => item && void decide(item, d, keep)}
+                              onReview={() => {
+                                if (!item) return;
+                                window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { projectId: myProjectId, area: 'editor' } }));
+                                openReview({ projectId: myProjectId, taskId: item.taskId, patchId: p.id, path: p.path });
+                              }}
+                            />
+                          );
+                        })}
+                        {fails.map((e) => (
+                          <p key={e.id} className="msg-text error">
+                            {took(e.summary)}
                           </p>
                         ))}
+                        {last && !running && t.failed && kind === 'agent-cli' && claudeProvider && (
+                          <div className="msg-retry" role="group" aria-label="Antigravity failed">
+                            <span className="small muted">Antigravity did not finish this turn. Nothing was retried.</span>
+                            <button type="button" className="btn small" disabled={busy || !!active} onClick={() => void retryOnClaude(t.asked)}>
+                              <ProviderLogo kind="claude-code" size="sm" /> Retry on Claude Code
+                            </button>
+                          </div>
+                        )}
+                        {running && t.replies.length === 0 && arts.length === 0 && (
+                          <div className="typing" aria-live="polite">
+                            <p className="typing-line muted">
+                              <span className="think-dots" aria-hidden="true">
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                              <span className="typing-text">Working with {kind ? AGENT_NAME[kind] : 'the assistant'}…</span>
+                              <span className="elapsed">
+                                <Elapsed since={openTask.createdAt} />
+                              </span>
+                              <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>
+                                Cancel
+                              </button>
+                            </p>
+                            {live[openTask.id] ? (
+                              <div className="live-code" aria-label="Code being written">
+                                <div className="live-code-head">{live[openTask.id]?.title}</div>
+                                <pre ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }}>{live[openTask.id]?.code}</pre>
+                              </div>
+                            ) : (
+                              <div className="skeleton" aria-hidden="true">
+                                <i />
+                                <i />
+                                <i />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {stepList.length > 0 && (
+                          <details className="agent-steps-box">
+                            <summary className="small">
+                              <span className="agent-steps-count">{stepList.length} step{stepList.length === 1 ? '' : 's'}</span>
+                              <span className="agent-steps-last muted">{stepList[stepList.length - 1]}</span>
+                            </summary>
+                            <ul className="agent-steps" aria-label="Agent steps">
+                              {stepList.map((s, k) => (
+                                <li key={k} className={k === stepList.length - 1 ? 'current' : undefined}>
+                                  {s}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                        {last && openTask.status === 'completed' && t.replies.length === 0 && arts.length === 0 && fails.length === 0 && <p className="muted">The assistant finished without a reply or a change.</p>}
+                        {(runsT.length > 0 || sup.length > 0) && (
+                          <div className="msg-meta">
+                            {runsT.map((e) => (
+                              <span key={e.id} className="muted small">
+                                {took(e.summary)}
+                              </span>
+                            ))}
+                            {sup.map((e) => {
+                              const pl = payload(e) as { parts?: { name: string; chars: number }[]; dropped?: string[]; flags?: string[]; handoffFrom?: string | null };
+                              return (
+                                <details key={e.id} className="muted small" data-testid="context-sent">
+                                  <summary>Context sent: {(pl.parts ?? []).map((x) => x.name).join(', ') || 'nothing'}</summary>
+                                  <p>
+                                    {(pl.parts ?? []).map((x) => `${x.name} (${x.chars} characters)`).join(', ')}
+                                    {pl.handoffFrom ? ' · includes a handoff' : ''}
+                                    {pl.dropped?.length ? ` · left out for space: ${pl.dropped.join(', ')}` : ''}
+                                    {pl.flags?.length ? ` · ${pl.flags.join('; ')}` : ''}
+                                  </p>
+                                </details>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
                 </Fragment>
-              ))}
-              <div className="msg msg-user">
-                <span className="avatar user" aria-hidden="true">
-                  <Icon name="user" />
-                </span>
-                <p className="bubble">{turns[turns.length - 1]?.asked || <span className="muted">Prompt not recorded for this task.</span>}</p>
-              </div>
-              <div className="msg msg-assistant">
-                <span className="avatar" aria-hidden="true">
-                  <Icon name="logo" />
-                </span>
-                <div className="msg-body">
-                  <p className="msg-author">
-                    {selected?.label.replace(/\s*\(.*\)$/, '') ?? 'Antigravity CLI'}
-                    <span className="task-status" data-status={openTask.status}>
-                      {statusLabel(openTask.status)}
-                    </span>
-                  </p>
-                  {replies.map((m, i) => (
-                    <p key={i} className="msg-text">
-                      {m}
-                    </p>
-                  ))}
-                  {chat.artifacts.map((p) => {
-                    const item = pending.find((x) => x.patch.id === p.id);
-                    return <PatchCard key={p.id} patch={p} pending={pendingIds.has(p.id)} busy={busy} onDecide={(d) => item && void decide(item, d)} />;
-                  })}
-                  {failures.map((e) => (
-                    <p key={e.id} className="msg-text error">
-                      {took(e.summary)}
-                    </p>
-                  ))}
-                  {OPEN.includes(openTask.status) && replies.length === 0 && chat.artifacts.length === 0 && <div className="muted typing" aria-live="polite"><p><span className="think-dots" aria-hidden="true"><i /><i /><i /></span> Working with {selected?.label ?? "the assistant"}… <Elapsed since={openTask.createdAt} /> <button type="button" className="link-btn" onClick={() => void cancelTask(openTask.id)}>Cancel</button></p>{live[openTask.id] ? <div className="live-code" aria-label="Code being written"><div className="live-code-head">{live[openTask.id]?.title}</div><pre ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }}>{live[openTask.id]?.code}</pre></div> : <div className="skeleton" aria-hidden="true"><i /><i /><i /></div>}{visibleSteps(steps[openTask.id]).length > 0 && <ul className="agent-steps" aria-label="Agent steps">{visibleSteps(steps[openTask.id]).map((t, i, all) => <li key={i} className={i === all.length - 1 ? 'current' : undefined}>{t}</li>)}</ul>}</div>}
-                  {openTask.status === 'completed' && replies.length === 0 && chat.artifacts.length === 0 && failures.length === 0 && <p className="muted">The assistant finished without a reply or a change.</p>}
-                  {runs.map((e) => (
-                    <p key={e.id} className="muted small">
-                      {took(e.summary)}
-                    </p>
-                  ))}
-                  {supplied.map((e) => {
-                    const pl = payload(e) as { parts?: { name: string; chars: number }[]; dropped?: string[]; flags?: string[]; handoffFrom?: string | null };
-                    return (
-                      <details key={e.id} className="muted small" data-testid="context-sent">
-                        <summary>Context sent: {(pl.parts ?? []).map((x) => x.name).join(', ') || 'nothing'}</summary>
-                        <p>
-                          {(pl.parts ?? []).map((x) => `${x.name} (${x.chars} characters)`).join(', ')}
-                          {pl.handoffFrom ? ' · includes a handoff from the previous chat' : ''}
-                          {pl.dropped?.length ? ` · left out for space: ${pl.dropped.join(', ')}` : ''}
-                          {pl.flags?.length ? ` · ${pl.flags.join('; ')}` : ''}
-                        </p>
-                      </details>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
+              );
+            })}
         </div>
 
         {!hasFolder && (
@@ -940,6 +1341,36 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             No folder is open, so the agent has nothing to work on. Use File &gt; Open Folder first.
           </p>
         )}
+        {blocked ? (
+          <section className="no-agent-card" role="alert" aria-label="No agent can run this" data-testid="no-agent-card">
+            <div className="no-agent-head">
+              <Icon name="circleAlert" />
+              <strong>
+                {blocked.why === 'none'
+                  ? 'Connect an agent to send this'
+                  : blocked.why === 'missing'
+                    ? `${INSTALL[blocked.cli].name} is not installed`
+                    : `${INSTALL[blocked.cli].name} is not signed in`}
+              </strong>
+              <button type="button" className="icon-btn ghost" aria-label="Dismiss" title="Dismiss" onClick={() => setBlocked(null)}>
+                <Icon name="x" />
+              </button>
+            </div>
+            <p className="small muted">
+              {blocked.why === 'none'
+                ? 'Your message is kept. Orbyte runs Claude Code or the Antigravity CLI on this computer; install one, sign in, then connect it.'
+                : blocked.why === 'missing'
+                  ? 'Your message is kept. Install it with the official command, press Check again, then Send.'
+                  : 'Your message is kept. Sign in (it opens the Terminal), then Send again.'}
+            </p>
+            <AgentSetup only={[blocked.cli]} />
+            {blocked.why === 'none' ? (
+              <button type="button" className="btn small primary" onClick={() => { setBlocked(null); setConnecting(true); }}>
+                Connect an agent
+              </button>
+            ) : null}
+          </section>
+        ) : null}
         <form
           className="composer"
           aria-label={open ? 'Follow-up' : 'New task'}
@@ -949,7 +1380,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               setError('Open a folder first (File > Open Folder). The agent works inside a folder, so Send does nothing without one.');
               return;
             }
-            if (!active && (prompt.trim() || attached.length) && providerId && !attaching) void runTask();
+            if (!active && (prompt.trim() || attached.length) && !attaching) void runTask();
           }}
           onDragOver={(e) => {
             if (canSee(selected) && e.dataTransfer.types.includes('Files')) {
@@ -966,8 +1397,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           }}
           data-dragging={dragging || undefined}
         >
-          <ComposerTop />
+          {/* One card: agent switch, Auto and target on top, the prompt, then the toolbar. */}
           <div className="composer-box">
+          <ComposerTop>
+            {providerSwitch}
+            {autoControl}
+          </ComposerTop>
           <label className="visually-hidden" htmlFor="asst-prompt">
             Task
           </label>
@@ -983,7 +1418,6 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             value={prompt}
             maxLength={8000}
             rows={2}
-            disabled={providers.length === 0}
             onChange={(e) => setPrompt(e.target.value)}
             onPaste={(e) => {
               const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
@@ -998,7 +1432,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 e.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={providers.length === 0 ? 'Connect a provider to start.' : 'Ask anything, @file to mention. Enter to send, Shift+Enter for a new line.'}
+            placeholder={providers.length === 0 ? 'No agent connected yet. Type your request; Send shows how to set one up.' : 'Ask anything, @file to mention. Enter to send, Shift+Enter for a new line.'}
           />
           {(attached.length > 0 || attaching > 0) && (
             <ul className="attach-chips" aria-label="Attachments">
@@ -1056,7 +1490,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             {providerSelect('provider-composer')}
             {isLoginCli(selected) && (
               <>
-                <label className="pill-select" title="Model for this run">
+                <label className="pill-select model-pill" title={`Model for this run: ${model ? (modelList.find(([v]) => v === model)?.[1] ?? model) : 'the CLI default'}`}>
+                <Icon name="sparkles" />
                 <select aria-label="Model" value={model} onChange={(e) => setRunModel(e.target.value)}>
                   <option value="">Default model</option>
                   {modelList.map(([v, l]) => (
@@ -1079,9 +1514,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <div className="opts-pop" role="dialog" aria-label="Options" onKeyDown={(e) => { if (e.key === 'Escape') setOptsOpen(false); }}>
                 {isLoginCli(selected) && !effortFixed && (
                 <label className="pill-select" title="Reasoning effort for this run">
-                <select aria-label="Effort" value={runEffort} onChange={(e) => setRunEffort(e.target.value)}>
+                <select aria-label="Effort" value={effort} onChange={(e) => setRunEffort(e.target.value)}>
                   <option value="">Default effort</option>
-                  {EFFORTS.map((v) => (
+                  {effortList.map((v) => (
                     <option key={v} value={v}>{v}</option>
                   ))}
                 </select>
@@ -1131,6 +1566,18 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </span>
             )}
             <span className="composer-spacer" />
+            <button
+              type="button"
+              className="pill-select mode-pill file-chip"
+              aria-label="Include open file"
+              aria-pressed={includeFile}
+              data-testid="include-open-file"
+              title={openFile ? (includeFile ? `Sending ${openFile.path}${openFile.startLine ? ` (selected lines)` : ''} with the message as quoted context. Click to stop.` : `Click to send ${openFile.path} with the message.`) : includeFile ? 'Include open file: no file is open in the editor.' : 'Include open file is off.'}
+              onClick={toggleIncludeFile}
+            >
+              <Icon name="fileCode" />
+              <span>{openFile ? activeEditorLabel(openFile) : 'Open file'}</span>
+            </button>
             <button type="button" className="pill-select mode-pill" aria-label="Approval mode" aria-pressed={autonomous} title={autonomous ? 'Autonomous: safe file changes apply by themselves; sensitive files, commands and network still ask. Click for Ask first.' : 'Ask first: every change waits for your approval. Click for Autonomous.'} onClick={() => setAutonomous(!autonomous)}>
               <Icon name={autonomous ? 'zap' : 'shield'} />
               <span>{autonomous ? 'Autonomous' : 'Ask first'}</span>
@@ -1152,22 +1599,41 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </button>
             )}
             {active ? (
-              <Button variant="secondary" label={`Cancel task ${short(active.id)}`} icon={<Icon name="square" />} onClick={() => void cancelTask(active.id)} />
+              <button type="button" className="icon-btn primary send stop" aria-label={`Cancel task ${short(active.id)}`} title="Stop this run" onClick={() => void cancelTask(active.id)}>
+                <Icon name="square" />
+              </button>
             ) : (
-              <button type="submit" className="icon-btn primary send" aria-label="Run" title="Run" disabled={busy || (!prompt.trim() && !attached.length) || !providerId || attaching > 0 || (attached.length > 0 && !canSee(selected))}>
+              <button type="submit" className="icon-btn primary send" aria-label="Run" title="Run" disabled={busy || (!prompt.trim() && !attached.length) || attaching > 0 || (attached.length > 0 && !!selected && !canSee(selected))}>
                 <Icon name="send" />
               </button>
             )}
           </div>
           </div>
           <DictationNotes dictation={dictation} />
-          <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
-          {open && !active && chat && canUndo(chat.events) && (
-            <p className="muted small composer-note">
-              <Button variant="ghost" label="Undo this run" onClick={() => void undoRun(open)} isDisabled={busy} tooltip="Reverts this chat's applied changes, newest first. Files you edited since are left alone." />
-              {undoNote ? ` ${undoNote}` : ''}
-            </p>
-          )}
+          {/* Reserved-height status line: usage, routing note and undo never push the composer around. */}
+          <div className="composer-status" aria-live="polite">
+            {routeNote ? (
+              <p className="muted small composer-note route-note">
+                <Icon name="info" /> {routeNote}
+              </p>
+            ) : autoFallback || (routeCfg.on && !autoTools.allowed) ? (
+              <p className="muted small composer-note route-note" data-testid="auto-fallback-note">
+                <Icon name="info" /> {autoTools.note}
+              </p>
+            ) : autoActive ? (
+              <p className="muted small composer-note route-note">
+                <Icon name="zap" /> Auto-route on: frontend-only turns go to Antigravity · Hydrogen {routeCfg.effort}
+              </p>
+            ) : (
+              <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
+            )}
+            {open && !active && chat && canUndo(chat.events) && (
+              <p className="muted small composer-note">
+                <Button variant="ghost" label="Undo this run" onClick={() => void undoRun(open)} isDisabled={busy} tooltip="Reverts this chat's applied changes, newest first. Files you edited since are left alone." />
+                {undoNote ? ` ${undoNote}` : ''}
+              </p>
+            )}
+          </div>
         </form>
       </div>
 
@@ -1290,12 +1756,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 }
 
 /** Antigravity-style header over the prompt box: where the agent runs and which project it works in. */
-function ComposerTop() {
+function ComposerTop({ children }: { children?: ReactNode }) {
   const projects = useProjects();
   const myId = useProjectId();
   const folders = projects?.list.filter((p) => p.name !== null) ?? [];
   return (
     <div className="composer-top">
+      {children}
+      <span className="composer-top-spacer" />
       <span className="composer-env" title="Agents run on this computer, inside the open folder">
         <Icon name="cpu" /> This Computer
       </span>

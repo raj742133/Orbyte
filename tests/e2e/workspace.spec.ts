@@ -1,10 +1,11 @@
 // TESTING.md Phase 2 E2E: fixture edit + save, Git diff, terminal process cleanup, path security, in the built app.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { OrbyteBridge } from '../../src/shared/ipc/api';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=Orbyte E2E', '-c', 'user.email=e2e@orbyte.invalid', '-c', 'core.autocrlf=false', ...args], {
@@ -28,7 +29,7 @@ let outside: string;
 let consoleLines: string[] = [];
 
 test.beforeEach(async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-ws-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-ws-'));
   ws = join(base, 'fixture');
   outside = join(base, 'outside.txt');
   mkdirSync(join(ws, 'src'), { recursive: true });
@@ -109,15 +110,17 @@ test('Assistant provider and model choices survive the periodic project refresh'
   await f.locator('select').selectOption('login');
   await f.locator('input[type=checkbox]').check();
   await f.getByRole('button', { name: 'Connect' }).click();
-  const provider = page.locator('select#provider-composer');
-  await expect(provider.locator('option')).toHaveCount(2);
-  const ids = await provider.locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
-  await provider.selectOption(ids[1]!);
-  await page.locator('select[aria-label="Model"]').selectOption('gemini-3.8-flash-low');
+  // One Claude Code and one Antigravity provider: the composer's agent switch picks between them.
+  const agy = page.getByRole('radio', { name: 'Antigravity' });
+  await page.getByRole('radio', { name: 'Claude Code' }).click();
+  await expect(page.getByRole('radio', { name: 'Claude Code' })).toHaveAttribute('aria-checked', 'true');
+  await agy.click();
+  await expect(agy).toHaveAttribute('aria-checked', 'true');
+  await page.locator('select[aria-label="Model"]').selectOption('gemini-4-hydrogen');
   await page.locator('#asst-prompt').fill('draft kept');
   await page.waitForTimeout(5000); // longer than the 4 s project-list refresh that used to remount the pane
-  await expect(provider).toHaveValue(ids[1]!);
-  await expect(page.locator('select[aria-label="Model"]')).toHaveValue('gemini-3.8-flash-low');
+  await expect(agy).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('select[aria-label="Model"]')).toHaveValue('gemini-4-hydrogen');
   await expect(page.locator('#asst-prompt')).toHaveValue('draft kept');
 });
 
@@ -140,6 +143,7 @@ test('rejects paths outside the workspace through the bridge', async () => {
 test('runs a terminal, and kill leaves no shell process behind', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'Go to Terminal' }).click(); // the terminal panel starts collapsed
   await page.getByRole('button', { name: 'New terminal' }).click();
   const status = page.locator('.terminal-status');
   await expect(status).toContainText('Running');
@@ -161,6 +165,7 @@ test('runs a terminal, and kill leaves no shell process behind', async () => {
 test('closing the app kills a running terminal', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'Go to Terminal' }).click(); // the terminal panel starts collapsed
   await page.getByRole('button', { name: 'New terminal' }).click();
   const status = page.locator('.terminal-status');
   await expect(status).toContainText('Running');
@@ -187,16 +192,16 @@ test('Assistant Sign in opens the Terminal with a running shell (it types only t
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 10_000 });
-  await expect(page.locator('.terminal-host .xterm-rows')).toContainText(/agy|Accessing workspace|trust the contents/, { timeout: 15_000 });
+  await expect(page.locator('.terminal-host .xterm-rows')).toContainText(/agy|Accessing workspace|trust the contents|Gemini \d|Navigate · enter/, { timeout: 15_000 }); // agy's full-screen UI redraws over the typed command
 });
 
 test('Explorer New file creates and opens a file, and the Assistant is docked beside the editor', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
-  // The Assistant is a right-hand dock in the workspace view, not a separate full-screen page.
+  // The Assistant is a side dock in the workspace view (left in the mirrored Orbyte design), not a separate full-screen page.
   const dock = await page.locator('.area-assistant').boundingBox();
   const editor = await page.locator('.area-editor').boundingBox();
-  expect(dock && editor && dock.x >= editor.x + editor.width - 1).toBeTruthy();
+  expect(dock && editor && (dock.x >= editor.x + editor.width - 1 || dock.x + dock.width <= editor.x + 1)).toBeTruthy();
   await expect(page.locator('.area-assistant .asst-main')).toBeVisible();
 
   await page.getByRole('button', { name: 'New file' }).click();
@@ -326,6 +331,8 @@ test('Source control stages a saved change, shows the staged diff, and commits i
   await page.keyboard.press('Control+s');
   await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
 
+  // Explorer and Source Control share one side panel; the rail switches to it.
+  await page.getByRole('button', { name: 'Go to Source Control' }).click();
   const scm = page.getByRole('region', { name: 'Source control' });
   const commit = scm.getByRole('button', { name: /^Commit/ });
   await expect(scm.getByRole('list', { name: 'Changes' })).toContainText('hello.ts');
@@ -347,6 +354,7 @@ test('Source control stages a saved change, shows the staged diff, and commits i
 test('terminals open in tabs and each keeps its own shell', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'Go to Terminal' }).click(); // the terminal panel starts collapsed
   await page.getByRole('button', { name: 'New terminal' }).first().click();
   await expect(page.locator('.terminal-status')).toContainText('Running', { timeout: 20_000 });
   await page.getByRole('button', { name: 'New terminal' }).click();
@@ -379,6 +387,7 @@ test('command palette runs commands, Go to line moves the caret, and the bottom 
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Go to line' })).toHaveCount(0);
 
+  await page.getByRole('button', { name: 'Go to Terminal' }).click(); // the terminal panel starts collapsed
   await page.getByRole('button', { name: 'Problems' }).click();
   await expect(page.getByRole('button', { name: 'Problems' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Output' }).click();
@@ -431,8 +440,8 @@ test('menu bar: File lists its actions and View opens the command palette and sw
 
   await bar.getByRole('menuitem', { name: 'View' }).click();
   await expect(page.getByRole('menu', { name: 'View' })).toBeVisible();
-  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
-  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
+  await expect(page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Browser' })).toBeVisible();
+  await expect(page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' })).toHaveCount(0);
 });
 
 test('file watcher: files changed outside the app appear in the tree and refresh a clean open editor', async () => {
@@ -447,18 +456,6 @@ test('file watcher: files changed outside the app appear in the tree and refresh
 
   writeFileSync(join(ws, 'src', 'hello.ts'), 'export const replaced = true;\n');
   await expect(page.locator('.view-lines')).toContainText('replaced', { timeout: 15_000 });
-});
-
-test('Preview renders the open HTML file in a fully sandboxed frame', async () => {
-  writeFileSync(join(ws, 'page.html'), '<h1>Hello preview</h1><script>document.title="ran"</script>');
-  await page.getByRole('button', { name: 'Open folder' }).click();
-  await page.locator('.explorer .tree-row[title="page.html"]').click();
-  const bar = page.getByRole('menubar', { name: 'Application menu' });
-  await bar.getByRole('menuitem', { name: 'View' }).click();
-  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
-  const frame = page.locator('iframe.preview-frame');
-  await expect(frame).toHaveAttribute('sandbox', '');
-  await expect(page.frameLocator('iframe.preview-frame').locator('h1')).toHaveText('Hello preview');
 });
 
 test('chat history: search, open, rename and delete from the History dropdown', async () => {
@@ -520,3 +517,6 @@ test('chat history: search, open, rename and delete from the History dropdown', 
   await menu.getByRole('button', { name: /Login work/ }).first().click();
   await expect(page.locator('.hist-menu')).toHaveCount(0);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

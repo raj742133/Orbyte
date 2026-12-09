@@ -7,14 +7,14 @@ import { workspaceKey } from './workspace-key';
 import { AppError } from '../errors';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { listClaudeSessions } from '../claude-sessions';
+import { listClaudeSessions, searchClaudeSessions } from '../claude-sessions';
 
 /**
  * The chats of one folder. The Chat sidebar is a per-folder tree (each folder, then only its chats), so the list is
  * scoped to the project's workspace: a folder never shows another folder's history. No folder open means no chats.
  * Optional-only request: scopedHandlers strips projectId, so this receives undefined (R52).
  */
-export function taskListHandlers(recorder: Recorder, workspace: () => Workspace | null): Pick<Handlers, 'tasks:list' | 'tasks:search' | 'tasks:fork' | 'tasks:external'> {
+export function taskListHandlers(recorder: Recorder, workspace: () => Workspace | null): Pick<Handlers, 'tasks:list' | 'tasks:search' | 'tasks:fork' | 'tasks:external' | 'tasks:searchExternal'> {
   const mine = () => {
     const ws = workspace();
     if (!ws) return [];
@@ -27,6 +27,10 @@ export function taskListHandlers(recorder: Recorder, workspace: () => Workspace 
     'tasks:external': () => {
       const ws = workspace();
       return ws ? listClaudeSessions(join(homedir(), '.claude'), ws.root) : [];
+    },
+    'tasks:searchExternal': async ({ query }) => {
+      const ws = workspace();
+      return ws ? searchClaudeSessions(join(homedir(), '.claude'), ws.root, query) : [];
     },
     // Message text of this folder's chats (the user's prompts and the replies), already redacted when recorded.
     'tasks:search': ({ query }) => {
@@ -79,7 +83,7 @@ function turnsOf(events: ReadonlyArray<{ type: string; redactedPayloadJson: stri
   return out;
 }
 
-export type AgentChannels = 'tasks:events' | 'tasks:export' | 'tasks:delete' | 'tasks:rename' | 'approvals:pending' | 'approvals:decide';
+export type AgentChannels = 'tasks:events' | 'tasks:export' | 'tasks:delete' | 'tasks:rename' | 'approvals:pending' | 'approvals:decide' | 'approvals:preview';
 
 export function agentHandlers(recorder: Recorder, broker: ApprovalBroker): Pick<Handlers, AgentChannels> {
   return {
@@ -93,9 +97,10 @@ export function agentHandlers(recorder: Recorder, broker: ApprovalBroker): Pick<
         const patch = recorder.patches(taskId).find((p) => p.id === patchId);
         return patch ? [{ taskId, patch }] : [];
       }),
-    'approvals:decide': ({ taskId, patchId, decision }) => {
-      broker.decide(taskId, patchId, decision);
+    'approvals:decide': ({ taskId, patchId, decision, keep }) => {
+      broker.decide(taskId, patchId, decision === 'approve' && keep ? { keep: [...new Set(keep)] } : decision);
       return null;
     },
+    'approvals:preview': ({ taskId, patchId }) => broker.preview(taskId, patchId),
   };
 }

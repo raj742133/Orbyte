@@ -31,3 +31,23 @@ export function findPaths(text: string): PathHit[] {
   }
   return out;
 }
+
+/** Next (or previous) case-insensitive match of q in the terminal lines, wrapping around; null when there is none. */
+export function findInLines(lines: readonly string[], q: string, from: { row: number; col: number }, back = false): { row: number; col: number } | null {
+  const needle = q.toLowerCase();
+  if (!needle || !lines.length) return null;
+  const n = lines.length;
+  for (let k = 0; k <= n; k++) {
+    const row = (((back ? from.row - k : from.row + k) % n) + n) % n;
+    const hay = lines[row]!.toLowerCase();
+    let col: number;
+    if (back) col = k === 0 ? (from.col <= 0 ? -1 : hay.lastIndexOf(needle, from.col - 1)) : hay.lastIndexOf(needle);
+    else col = hay.indexOf(needle, k === 0 ? from.col + 1 : 0);
+    if (k === 0 && col < 0) continue;
+    if (col >= 0) return { row, col };
+  }
+  return null;
+}
+
+export const TERM_FONT = { min: 9, max: 28, base: 13 } as const;
+export const clampFont = (n: number): number => Math.min(TERM_FONT.max, Math.max(TERM_FONT.min, Math.round(n)));

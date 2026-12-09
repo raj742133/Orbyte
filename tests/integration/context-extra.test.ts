@@ -1,5 +1,5 @@
 // OUC-1 remaining tests: UT1 manifest, UT5 proposal states, UT7 redaction, I3 restart, R5 no DB, S6 paths, S11 import boundary, I8 overhead.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,12 +11,12 @@ import { createContextService } from '../../src/main/context/service';
 import { ContextManifest, ContextFileRequest, DIGEST_BUDGET } from '../../src/shared/schemas/context';
 
 async function rig() {
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-ctx2-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-ctx2-db-'));
   const file = join(dbDir, 'o.sqlite');
   const backupsDir = join(dbDir, 'b');
   const store = openDatabase({ file, backupsDir });
   const svc = createContextService({ db: store.db, redactor: createRedactor() });
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-ctx2-ws-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-ctx2-ws-'));
   const policy = createWorkspacePolicy(await openWorkspaceRoot(dir));
   const ws = createWorkspace(policy, { trash: async (abs) => rmSync(abs, { recursive: true, force: true }) });
   return { svc, ws, dir, file, backupsDir, store };
@@ -138,6 +138,7 @@ describe('S11 import boundary', () => {
 
 import { existsSync, writeFileSync } from 'node:fs';
 import { buildHandoff } from '../../src/main/context/injection';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 async function seedIntent(r: Rig, content: string) {

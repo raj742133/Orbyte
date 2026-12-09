@@ -87,3 +87,17 @@ describe('web schemas', () => {
     expect(WebBounds.safeParse({ x: -1, y: 0, width: 1, height: 1, visible: true }).success).toBe(false);
   });
 });
+
+describe('browserKey', () => {
+  it('maps the usual browser keys and ignores the rest', async () => {
+    const { browserKey } = await import('../../src/main/browser-policy');
+    const k = (key: string, m: Partial<{ control: boolean; meta: boolean; alt: boolean; shift: boolean }> = {}) => ({ type: 'keyDown', key, control: false, meta: false, alt: false, shift: false, ...m });
+    expect(browserKey(k('t', { control: true }), false)).toBe('new');
+    expect(browserKey(k('W', { control: true }), false)).toBe('close');
+    expect(browserKey(k('Tab', { control: true, shift: true }), false)).toBe('prev');
+    expect(browserKey(k('ArrowLeft', { alt: true }), false)).toBe('back');
+    expect(browserKey(k('l', { meta: true }), true)).toBe('address');
+    expect(browserKey(k('c', { control: true }), false)).toBeNull();
+    expect(browserKey({ ...k('t', { control: true }), type: 'keyUp' }, false)).toBeNull();
+  });
+});

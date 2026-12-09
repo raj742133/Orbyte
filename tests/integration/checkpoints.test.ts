@@ -1,5 +1,5 @@
 // Phase 5: undo checkpoints survive an app restart (a fresh DB handle, store, runner and workspace on the same files).
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { createRecorder } from '../../src/main/agent/recorder';
 import { createApprovalBroker } from '../../src/main/agent/runtime';
 import { createTaskRunner } from '../../src/main/agent/tasks';
 import { createCheckpointStore, MAX_CHECKPOINT_BYTES, MAX_TASK_ROWS } from '../../src/main/patch/checkpoints';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const patch = (path: string, search: string, replace: string) => ({ path, search, replace });
 const turn = (...ops: ReturnType<typeof patch>[]) => ({ type: 'patch', message: 'edit', ops });
@@ -35,12 +36,12 @@ async function boot(dir: string, dbFile: string, turns: unknown[] = []) {
 }
 
 function project(files: Record<string, string>) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-cp-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-cp-'));
   for (const [n, c] of Object.entries(files)) {
     mkdirSync(join(dir, n, '..'), { recursive: true });
     writeFileSync(join(dir, n), c);
   }
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-cp-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-cp-db-'));
   return { dir, dbFile: join(dbDir, 'o.sqlite'), read: (n: string) => readFileSync(join(dir, n), 'utf8') };
 }
 

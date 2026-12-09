@@ -1,14 +1,15 @@
-import { mkdir, mkdtemp, rm, writeFile, symlink } from 'node:fs/promises';
+import { mkdir, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { discoverSkills, parseFrontmatter } from '../../src/main/skills/discover';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 let home: string;
 let proj: string;
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'orb-home-'));
-  proj = await mkdtemp(join(tmpdir(), 'orb-proj-'));
+  home = makeTempDir(join(tmpdir(), 'orb-home-'));
+  proj = makeTempDir(join(tmpdir(), 'orb-proj-'));
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });

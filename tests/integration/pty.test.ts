@@ -1,11 +1,12 @@
 // Phase 2 gate: terminal sessions run in the workspace, output is redacted, and kill leaves no process behind.
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { descendants, isAlive, processTable } from '../../src/main/process';
 import { createTerminalManager, MAX_TERMINALS, terminalEnv, type SpawnPty, type TerminalManager } from '../../src/main/pty';
 import { createRedactor } from '../../src/main/redact';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const SECRET = 'sk-test-terminal-SECRET-0123456789abcdef';
 const win = process.platform === 'win32';
@@ -16,7 +17,7 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function setup(cwd: string | null = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-pty-'))), spawn?: SpawnPty) {
+function setup(cwd: string | null = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-pty-'))), spawn?: SpawnPty) {
   if (cwd) dirs.push(cwd);
   const redactor = createRedactor();
   redactor.register(SECRET);

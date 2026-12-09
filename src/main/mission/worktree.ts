@@ -141,6 +141,29 @@ export function createWorktreeManager(deps: { repoRoot: string; baseDir: string;
       const touched = new Set(changed);
       const dirty = pf.primaryDirty.filter((f) => touched.has(f));
       if (dirty.length) return { merged: false, reason: 'dirty', files: dirty };
+      // The step's own changes, read from its branch.
+      const recs = (await must(deps.repoRoot, ['diff', '--name-status', '-z', '--no-renames', t.baseSha, t.branch], 'diff')).split('\0').filter(Boolean);
+      const delta: Array<{ path: string; deleted: boolean }> = [];
+      for (let i = 0; i + 1 < recs.length; i += 2) delta.push({ path: recs[i + 1]!, deleted: recs[i]!.startsWith('D') });
+      if (!delta.length) return { merged: false, reason: 'empty', files: [] };
+      const head = (await must(deps.repoRoot, ['rev-parse', 'HEAD'], 'rev-parse')).trim();
+      const moved = head === t.baseSha ? new Set<string>() : new Set((await must(deps.repoRoot, ['diff', '--name-only', '-z', '--no-renames', t.baseSha, head], 'diff')).split('\0').filter(Boolean));
+      const overlap = delta.map((f) => f.path).filter((p) => moved.has(p));
+      if (!overlap.length) {
+        // None of these files changed in the checkout since the step started, so the three-way result is the step's own
+        // version: take it directly. Unlike `git merge --no-commit` this leaves no merge in progress, so a second step can
+        // be merged before the first is committed (a second `git merge` refused, and its `merge --abort` undid the first).
+        const keep = delta.filter((f) => !f.deleted).map((f) => f.path);
+        const gone = delta.filter((f) => f.deleted).map((f) => f.path);
+        for (let i = 0; i < keep.length; i += 100) await must(deps.repoRoot, ['checkout', t.branch, '--', ...keep.slice(i, i + 100)], 'checkout');
+        for (let i = 0; i < gone.length; i += 100) await must(deps.repoRoot, ['rm', '-q', '--', ...gone.slice(i, i + 100)], 'rm');
+        return { merged: true };
+      }
+      // The checkout changed the same files: a real merge is needed, and git refuses one while an earlier merge is
+      // uncommitted. Say so instead of aborting (an abort would also undo the earlier, uncommitted merge).
+      const inMerge = (await git(deps.repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])).code === 0;
+      const staged = (await git(deps.repoRoot, ['diff', '--cached', '--quiet'])).code !== 0;
+      if (inMerge || staged) return { merged: false, reason: 'dirty', files: overlap };
       const r = await git(deps.repoRoot, ['merge', '--no-ff', '--no-commit', '--no-verify', t.branch]);
       if (r.code === 0) {
         // A clean merge that stages nothing (branch already contained, or the worker's edits never reached the branch) must not report success.

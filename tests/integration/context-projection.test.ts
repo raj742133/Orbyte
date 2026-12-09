@@ -1,5 +1,5 @@
 // OUC-2: projection of approved memory into the user's AGENTS.md / CLAUDE.md through the real service and a temp workspace.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,11 +9,12 @@ import { openDatabase } from '../../src/main/persistence/db';
 import { createContextService } from '../../src/main/context/service';
 import { createRedactor } from '../../src/main/redact';
 import type { Workspace } from '../../src/main/workspace';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 async function setup() {
-  const root = mkdtempSync(join(tmpdir(), 'orbyte-proj-ws-'));
+  const root = makeTempDir(join(tmpdir(), 'orbyte-proj-ws-'));
   const ws: Workspace = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(root)));
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-proj-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-proj-db-'));
   const db = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!;
   const svc = createContextService({ db, redactor: createRedactor() });
   const init = await svc.init(ws);

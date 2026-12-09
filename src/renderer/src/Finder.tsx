@@ -1,6 +1,8 @@
 // Quick open (Ctrl+P) and Search in files (Ctrl+Shift+F). One overlay, two modes. Results come from the main process;
 // file names and matched text are untrusted and rendered as plain text only.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { requestResume } from './AssistantPane';
+import { showEditor } from './show-editor';
 import type { OrbyteApi } from '../../shared/ipc/api';
 import type { WorkspaceStore } from './workspace-store';
 import { openChat, useProjects } from './projects-context';
@@ -15,6 +17,8 @@ interface Hit {
   chat?: { projectId: string; taskId: string; project: string };
   /** A match in a chat's message text rather than its title. */
   said?: boolean;
+  /** A match in a Claude Code session of that folder (also one started outside Orbyte); opening it resumes it in the Terminal. */
+  ext?: string;
 }
 
 /** Subsequence score: higher is better, -1 = no match. Rewards basename hits, consecutive runs and word starts. */
@@ -62,10 +66,13 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
     const t = setTimeout(() => {
       void Promise.all(
         projects.list.filter((p) => p.name !== null).map(async (p) => {
-          const r = await scopedApi(window.orbyte, p.id).tasks.search({ query: q }).catch(() => null);
-          return r && r.ok ? r.data.map((h) => ({ path: h.snippet, chat: { projectId: p.id, taskId: h.taskId, project: projects.labelOf(p.id) }, said: true })) : [];
+          const api = scopedApi(window.orbyte, p.id);
+          const [r, x] = await Promise.all([api.tasks.search({ query: q }).catch(() => null), api.tasks.searchExternal?.({ query: q }).catch(() => null)]);
+          const mine: Hit[] = r && r.ok ? r.data.map((h) => ({ path: h.snippet, chat: { projectId: p.id, taskId: h.taskId, project: projects.labelOf(p.id) }, said: true })) : [];
+          const outside: Hit[] = x && x.ok ? x.data.map((h) => ({ path: h.snippet, chat: { projectId: p.id, taskId: `ext:${h.id}`, project: `${projects.labelOf(p.id)} · ${h.title}` }, said: true, ext: h.id })) : [];
+          return [...mine, ...outside];
         }),
-      ).then((rows) => live && setSaid(rows.flat().slice(0, 8)));
+      ).then((rows) => live && setSaid(rows.flat().slice(0, 12)));
     }, 200);
     return () => {
       live = false;
@@ -158,12 +165,18 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
   const choose = (h: Hit | undefined) => {
     if (!h) return;
     close();
+    if (h.ext && h.chat) {
+      projects?.select(h.chat.projectId);
+      const id = h.ext;
+      requestAnimationFrame(() => requestResume(id));
+      return;
+    }
     if (h.chat) {
       projects?.select(h.chat.projectId);
       openChat(h.chat.projectId, h.chat.taskId);
       return;
     }
-    void useWs.getState().openAt(h.path, h.line);
+    void useWs.getState().openAt(h.path, h.line).then(showEditor);
   };
 
   if (!mode) return null;
@@ -218,7 +231,7 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
               onMouseMove={() => setSel(i)}
               onClick={() => choose(h)}
             >
-              <span className="finder-name">{h.chat ? <><span className="finder-kind">{h.said ? 'Message' : 'Chat'}</span> {h.path}</> : h.line ? `${h.path}:${h.line}` : h.path.slice(h.path.lastIndexOf('/') + 1)}</span>
+              <span className="finder-name">{h.chat ? <><span className="finder-kind">{h.ext ? 'Claude Code' : h.said ? 'Message' : 'Chat'}</span> {h.path}</> : h.line ? `${h.path}:${h.line}` : h.path.slice(h.path.lastIndexOf('/') + 1)}</span>
               <span className="finder-sub">{h.chat ? h.chat.project : h.line ? h.text : h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''}</span>
             </li>
           ))}

@@ -2,6 +2,7 @@
 // Rules: prepare() never touches disk; apply() needs an explicit approval and re-checks the base hash, so a stale
 // patch is blocked by Workspace.write (CONFLICT). The diff is generated here, never taken from the model.
 import { randomUUID } from 'node:crypto';
+import { applyBlocks } from '../../shared/diff-blocks';
 import { AppError } from '../errors';
 import { sha256, type Workspace } from '../workspace';
 
@@ -88,6 +89,8 @@ export interface PatchEngine {
   approve(id: string): StagedPatch;
   reject(id: string): StagedPatch;
   apply(id: string): Promise<StagedPatch>;
+  /** Keeps only some change blocks of a pending patch (per-hunk accept); the rest of the file stays as it was. */
+  narrow(id: string, keep: readonly number[]): StagedPatch;
   /** Restores the checkpoint of an applied patch; refuses if the file changed since (CONFLICT). */
   revert(id: string): Promise<StagedPatch>;
   get(id: string): StagedPatch;
@@ -183,5 +186,17 @@ export function createPatchEngine(ws: Workspace, newId: () => string = randomUUI
     return { ...p };
   }
 
-  return { prepare, revert, approve: (id) => transition(id, 'pending', 'approved'), reject: (id) => transition(id, 'pending', 'rejected'), apply, get: (id) => ({ ...get(id) }) };
+  function narrow(id: string, keep: readonly number[]): StagedPatch {
+    const p = get(id);
+    if (p.state !== 'pending') throw new AppError('VALIDATION', `Patch is ${p.state}, not pending`);
+    const full = makeDiff(p.path, p.before ?? '', p.newContent);
+    const eol = p.newContent.includes('\r\n') ? '\r\n' : '\n';
+    const after = applyBlocks(full, new Set(keep), eol);
+    p.newContent = after;
+    p.newHash = sha256(Buffer.from(after));
+    p.diff = makeDiff(p.path, p.before ?? '', after);
+    return { ...p };
+  }
+
+  return { prepare, revert, narrow, approve: (id) => transition(id, 'pending', 'approved'), reject: (id) => transition(id, 'pending', 'rejected'), apply, get: (id) => ({ ...get(id) }) };
 }

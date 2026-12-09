@@ -1,9 +1,10 @@
 import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useIsActive } from './project-api';
+import { useIsActive, useProjectId } from './project-api';
 import { SIGN_IN_EVENT } from './AssistantPane';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { getDesign, mirrorsSides, subscribeDesign } from './design';
-import { type LayoutMode, type SideArea, SIDE_AREAS, TOGGLE_LAYOUT_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
+import { GO_PANE_EVENT } from './app-shortcuts';
+import { type LayoutMode, type SideArea, SIDE_AREAS, TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
 import { applyAppearance } from './theme';
@@ -14,20 +15,75 @@ const PANELS = [
   { name: 'Editor', area: 'editor', icon: 'fileCode', hint: 'Open a file to start editing.' },
   { name: 'Assistant', area: 'assistant', icon: 'bot', hint: 'No provider connected.' },
   { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'No terminal running.' },
-  { name: 'Preview', area: 'preview', icon: 'preview', hint: 'Nothing to preview.' },
   { name: 'Changes', area: 'session', icon: 'layers', hint: 'Nothing to show yet.' },
   { name: 'Skills', area: 'skills', icon: 'puzzle', hint: 'No skills installed.' },
   { name: 'Notes', area: 'notes', icon: 'fileText', hint: 'Open a folder to keep notes.' },
-  { name: 'Draw', area: 'draw', icon: 'pencil', hint: 'Open a folder to keep drawings.' },
+  { name: 'Board', area: 'draw', icon: 'board', hint: 'Open a folder to keep boards.' },
   { name: 'Browser', area: 'browser', icon: 'globe', hint: 'Browse the web.' },
+  { name: 'Missions', area: 'missions', icon: 'rocket', hint: 'Open a folder to plan missions.' },
+  { name: 'Help', area: 'help', icon: 'help', hint: 'Loading the guide…' },
 ] as const;
+// The Chat layout's Code side tab is not a region of its own: it shows the Explorer and Editor regions in the side pane.
+const CODE_TAB = { name: 'Code', icon: 'code' } as const;
+// In the Agent layout the Changes pane also holds Source control (a Git tab), so its tab says so.
+const CHANGES_TAB = { name: 'Changes & Git', icon: 'layers' } as const;
+const sideMeta = (a: SideArea): { name: string; icon: IconName } => (a === 'code' ? CODE_TAB : a === 'session' ? CHANGES_TAB : PANELS.find((x) => x.area === a)!);
+type ChangesTab = 'changes' | 'git';
+const CODE_TREE_KEY = 'orbyte:code-tree';
 
 type Area = (typeof PANELS)[number]['area'];
-// Source Control is a tile of its own in the workspace, but it has no rail button (the Explorer's button reaches it).
-const RAIL = PANELS.filter((p) => p.area !== 'scm');
+// IDE rail (Alt+1..9 follows it). Code is the Explorer (the editor is always beside it, so it has no button of its own);
+// Search opens Find in files. Explorer and Source Control share one side panel; the rail switches between them.
+// Rarely used views sit in the More menu.
+type RailItem = { key: string; name: string; icon: IconName; area?: Area; search?: true };
+const panelItem = (a: Area, name?: string): RailItem => {
+  const p = PANELS.find((x) => x.area === a)!;
+  return { key: a, name: name ?? p.name, icon: p.icon, area: a };
+};
+const RAIL: RailItem[] = [
+  { ...panelItem('explorer', 'Code'), icon: 'code' },
+  { key: 'search', name: 'Search', icon: 'search', search: true },
+  panelItem('scm'),
+  panelItem('assistant'),
+  panelItem('terminal'),
+  panelItem('draw'),
+  panelItem('browser'),
+  panelItem('notes'),
+  panelItem('missions'),
+  panelItem('skills'),
+];
+const MORE: RailItem[] = [panelItem('session'), { ...panelItem('editor'), name: 'Editor' }];
+const findInFiles = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, shiftKey: true, bubbles: true }));
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
-type View = 'workspace' | 'assistant' | 'preview' | 'session' | 'skills' | 'notes' | 'draw' | 'browser';
-const viewOf = (a: Area): View => (a === 'assistant' || a === 'preview' || a === 'session' || a === 'skills' || a === 'notes' || a === 'draw' || a === 'browser' ? a : 'workspace');
+type View = 'workspace' | 'assistant' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help';
+const FULL_VIEWS: readonly string[] = ['assistant', 'session', 'skills', 'notes', 'draw', 'browser', 'missions', 'help'];
+const viewOf = (a: Area): View => (FULL_VIEWS.includes(a) ? (a as View) : 'workspace');
+// Panels that are only mounted once opened (large bundles, web views, polling).
+const LAZY: readonly Area[] = ['notes', 'draw', 'browser', 'missions', 'help'];
+
+// IDE workspace panels: which side panel shows (Explorer or Source Control) and whether the terminal is open.
+// A UI preference shared by every project; the terminal starts collapsed until it is used.
+type SidePanel = 'explorer' | 'scm';
+interface PanelPrefs {
+  side: SidePanel;
+  term: boolean;
+}
+const PANELS_KEY = 'orbyte:panels';
+function loadPanelPrefs(): PanelPrefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') as Record<string, unknown>;
+    return { side: raw['side'] === 'scm' ? 'scm' : 'explorer', term: raw['term'] === true };
+  } catch {
+    return { side: 'explorer', term: false };
+  }
+}
+function savePanelPrefs(p: PanelPrefs): void {
+  try {
+    localStorage.setItem(PANELS_KEY, JSON.stringify(p));
+  } catch {
+    /* a convenience; ignore a full or blocked store */
+  }
+}
 
 // Draggable dividers. Each one owns a CSS size variable on the workbench; defaults stay in tokens.css.
 const SPLITS = [
@@ -69,21 +125,48 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   const info = useStore((s) => s.info);
   const loaded = useStore((s) => s.loaded);
   const isActive = useIsActive();
+  const projectId = useProjectId();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [active, setActive] = useState<Area>('editor');
   const [view, setView] = useState<View>('workspace');
-  // The notepad is only mounted once it has been opened, so projects that never use it pay nothing.
-  const [notesSeen, setNotesSeen] = useState(false);
-  const [drawSeen, setDrawSeen] = useState(false); // same for the drawing board (a large bundle)
-  const [browserSeen, setBrowserSeen] = useState(false); // and the browser (no web view is created until it is opened)
+  // Notes, Draw, Browser and Missions are only mounted once opened, so projects that never use them pay nothing.
+  const [seen, setSeen] = useState<ReadonlySet<Area>>(() => new Set());
   const prefs = useSyncExternalStore(subscribeModePrefs, getModePrefs);
   const [sideFull, setSideFull] = useState(false); // chat layout: the side pane takes the whole width
   const [sideOpen, setSideOpen] = useState(true); // chat layout: the side pane is shown (the top-right tabs open and close it)
+  const [changesTab, setChangesTab] = useState<ChangesTab>('changes'); // Agent layout: Changes & Git pane shows Changes or Git
+  const [moreOpen, setMoreOpen] = useState(false); // IDE rail: the More menu
+  const moreRef = useRef<HTMLDivElement>(null);
+  const [panelPrefs, setPanelPrefsState] = useState<PanelPrefs>(loadPanelPrefs);
+  // Chat layout, Code side pane: the file tree beside the editor can be hidden (kept for every project).
+  const [treeShown, setTreeShownState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CODE_TREE_KEY) !== 'hidden';
+    } catch {
+      return true;
+    }
+  });
+  const setTreeShown = (v: boolean) => {
+    setTreeShownState(v);
+    try {
+      localStorage.setItem(CODE_TREE_KEY, v ? 'shown' : 'hidden');
+    } catch {
+      /* a convenience */
+    }
+  };
+  const sideTabsRef = useRef<HTMLDivElement>(null);
+  const setPanelPrefs = (p: Partial<PanelPrefs>) =>
+    setPanelPrefsState((cur) => {
+      const next = { ...cur, ...p };
+      if (next.side === cur.side && next.term === cur.term) return cur;
+      savePanelPrefs(next);
+      return next;
+    });
   const { layout, side } = prefs;
-  const markSeen = (area: Area) => {
-    if (area === 'notes') setNotesSeen(true);
-    if (area === 'draw') setDrawSeen(true);
-    if (area === 'browser') setBrowserSeen(true);
+  const markSeen = (a: Area | SideArea) => {
+    if (a === 'code') return; // the Explorer and Editor are always mounted
+    const area: Area = a;
+    if (LAZY.includes(area)) setSeen((s) => (s.has(area) ? s : new Set([...s, area])));
   };
   // The layout is shared by every project (see layout-mode.ts); a flip made elsewhere is followed by the effect below.
   const seenLayout = useRef(layout);
@@ -109,7 +192,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
     markSeen(area);
     setModePrefs({ layout, side: area });
     setSideOpen(true);
-    setActive(area);
+    setActive(area === 'code' ? 'editor' : area);
   };
   // A top-right tab: the pane that is showing closes, any other one opens.
   const toggleSide = (area: SideArea) => {
@@ -120,6 +203,29 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
     } else setSide(area);
   };
   const goTo = (area: Area) => {
+    // Agent layout: every pane has an equivalent here, so nothing switches layouts. Source control is the Git tab of
+    // Changes & Git; the Terminal opens under the editor in the Code pane.
+    if (layout === 'chat' && (area === 'scm' || area === 'session')) {
+      setChangesTab(area === 'scm' ? 'git' : 'changes');
+      setSide('session');
+      setActive(area);
+      requestAnimationFrame(() => document.getElementById(`region-${area}`)?.focus());
+      return;
+    }
+    if (layout === 'chat' && area === 'terminal') {
+      setSide('code');
+      setPanelPrefs({ term: true });
+      setActive('terminal');
+      requestAnimationFrame(() => document.getElementById('region-terminal')?.focus());
+      return;
+    }
+    if (layout === 'chat' && (area === 'editor' || area === 'explorer')) {
+      // The Chat layout shows the Explorer and Editor in its Code side pane instead of switching layouts.
+      setSide('code');
+      if (area === 'explorer') setTreeShown(true);
+      requestAnimationFrame(() => document.getElementById(`region-${area}`)?.focus());
+      return;
+    }
     if (layout === 'chat' && (area === 'assistant' || isSideArea(area))) {
       // Both panes are already on screen: choose what the side pane shows and focus.
       if (isSideArea(area)) setSide(area);
@@ -128,17 +234,25 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       requestAnimationFrame(() => document.getElementById(`region-${area}`)?.focus());
       return;
     }
-    if (layout === 'chat') {
-      // Explorer, Editor and Terminal only exist in the IDE layout.
-      seenLayout.current = 'ide';
-      setModePrefs({ layout: 'ide', side });
-      setSideFull(false);
-    }
     markSeen(area);
+    if (area === 'explorer' || area === 'scm') setPanelPrefs({ side: area });
+    if (area === 'terminal') setPanelPrefs({ term: true });
     setView(viewOf(area));
     setActive(area);
     // Focus after the view switch has rendered the region visible.
     requestAnimationFrame(() => document.getElementById(`region-${area}`)?.focus());
+  };
+  // Ctrl+` and the rail's Terminal button: open the terminal panel, or collapse it when it is already on screen.
+  const toggleTerminal = () => {
+    if (layout === 'chat' && sideOpen && side === 'code' && panelPrefs.term) {
+      setPanelPrefs({ term: false });
+      setActive('editor');
+      requestAnimationFrame(() => document.getElementById('region-editor')?.focus());
+    } else if (layout === 'ide' && view === 'workspace' && panelPrefs.term) {
+      setPanelPrefs({ term: false });
+      setActive('editor');
+      requestAnimationFrame(() => document.getElementById('region-editor')?.focus());
+    } else goTo('terminal');
   };
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [sizes, setSizes] = useState<Sizes>(loadSizes);
@@ -157,12 +271,13 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       return next;
     });
   const measure = (s: Split) => {
-    const r = document.getElementById(`region-${s.key === 'side' ? side : s.area}`)?.getBoundingClientRect();
+    const r = (s.key === 'side' ? sideTabsRef.current : document.getElementById(`region-${s.area}`))?.getBoundingClientRect();
     return r ? (s.axis === 'x' ? r.width : r.height) : s.min;
   };
   // A design that swaps the Explorer and Assistant sides also swaps which way their splitters grow.
   const mirrored = mirrorsSides(useSyncExternalStore(subscribeDesign, getDesign));
-  const signOf = (s: Split) => (mirrored && s.axis === 'x' ? -s.sign : s.sign);
+  // The Chat layout keeps the Assistant on the left in every design, so the side pane's splitter is never mirrored.
+  const signOf = (s: Split) => (mirrored && s.axis === 'x' && s.key !== 'side' ? -s.sign : s.sign);
   const onSplitDown = (s: Split) => (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -186,6 +301,8 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   };
   const sizeStyle: Record<string, string> = {};
   for (const s of SPLITS) if (sizes[s.key] != null) sizeStyle[s.cssVar] = `${sizes[s.key]}px`;
+  // A collapsed terminal gives its row back to the editor.
+  if (!panelPrefs.term) sizeStyle['--bottom-panel-height'] = '0px';
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   useEffect(() => applyAppearance(settings, document.documentElement), [settings]);
@@ -212,15 +329,68 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         flip();
+      } else if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.code === 'Backquote') {
+        // Ctrl+`: show or hide the terminal (capture phase, so it also works while the terminal has focus).
+        e.preventDefault();
+        e.stopPropagation();
+        toggleTerminal();
       }
     };
     window.addEventListener(TOGGLE_LAYOUT_EVENT, flip);
-    window.addEventListener('keydown', key);
+    window.addEventListener(TOGGLE_TERMINAL_EVENT, toggleTerminal);
+    window.addEventListener('keydown', key, true);
     return () => {
       window.removeEventListener(TOGGLE_LAYOUT_EVENT, flip);
-      window.removeEventListener('keydown', key);
+      window.removeEventListener(TOGGLE_TERMINAL_EVENT, toggleTerminal);
+      window.removeEventListener('keydown', key, true);
     };
   });
+
+  // App-wide shortcuts: Alt+1..9 jump to a pane, F6 / Shift+F6 cycle focus through the panes on screen, Ctrl+N shows the Assistant.
+  useEffect(() => {
+    if (!isActive) return;
+    const h = (e: Event) => {
+      const d = (e as CustomEvent<{ area?: Area; index?: number; cycle?: 1 | -1; auto?: boolean; projectId?: string }>).detail;
+      if (d.auto) {
+        // The agent opened or changed a file: the Agent layout shows its Code tab, focus stays where the user is typing.
+        if (layout === 'chat' && d.area === 'editor' && d.projectId === projectId) {
+          setSide('code');
+          setActive('assistant');
+        }
+        return;
+      }
+      if (d.area) goTo(d.area);
+      else if (d.index != null) {
+        const p = RAIL[d.index];
+        if (p?.search) findInFiles();
+        else if (p?.area) goTo(p.area);
+      } else if (d.cycle) {
+        const regions = [...document.querySelectorAll<HTMLElement>('[id^="region-"]')].filter((el) => el.offsetParent !== null && el.getClientRects().length > 0);
+        if (!regions.length) return;
+        const at = regions.findIndex((el) => el.contains(document.activeElement));
+        const next = regions[(at + d.cycle + regions.length) % regions.length]!;
+        next.focus();
+        const area = next.id.slice('region-'.length) as Area;
+        if (PANELS.some((p) => p.area === area)) setActive(area);
+      }
+    };
+    window.addEventListener(GO_PANE_EVENT, h);
+    return () => window.removeEventListener(GO_PANE_EVENT, h);
+  });
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const away = (e: MouseEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const esc = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setMoreOpen(false);
+    window.addEventListener('mousedown', away);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('mousedown', away);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [moreOpen]);
 
   // The rail highlights the panel that holds focus.
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
@@ -237,6 +407,10 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       data-side={layout === 'chat' ? side : undefined}
       data-sidefull={layout === 'chat' && sideOpen && sideFull ? '' : undefined}
       data-sideclosed={layout === 'chat' && !sideOpen ? '' : undefined}
+      data-sidepanel={panelPrefs.side}
+      data-codetree={layout === 'chat' && side === 'code' ? (treeShown ? 'shown' : 'hidden') : undefined}
+      data-changestab={layout === 'chat' && side === 'session' ? changesTab : undefined}
+      data-term={panelPrefs.term ? 'open' : 'closed'}
       data-resizing={dragging ? '' : undefined}
       style={sizeStyle as CSSProperties}
       onFocus={onFocus}
@@ -254,19 +428,21 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
           {layout === 'chat' && (
             <div role="tablist" aria-label="Side pane" className="side-tablist">
               {SIDE_AREAS.map((a) => {
-                const p = PANELS.find((x) => x.area === a)!;
+                const p = sideMeta(a);
+                const iconOnly = a === 'help';
                 return (
                   <button
                     key={a}
                     type="button"
                     role="tab"
                     className="side-tab"
+                    data-icon-only={iconOnly ? '' : undefined}
                     aria-selected={sideOpen && side === a}
-                    title={sideOpen && side === a ? `Close ${p.name}` : `Open ${p.name}`}
+                    title={sideOpen && side === a ? `Close ${p.name}` : a === 'help' ? 'Help (F1)' : `Open ${p.name}`}
                     onClick={() => toggleSide(a)}
                   >
                     <Icon name={p.icon} />
-                    {p.name}
+                    {iconOnly ? <span className="visually-hidden">{p.name}</span> : p.name}
                   </button>
                 );
               })}
@@ -275,7 +451,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
           <div className="layout-toggle" role="group" aria-label="Layout" title="Switch layout (Ctrl+Alt+L)">
             {(['ide', 'chat'] as const).map((m) => (
               <button key={m} type="button" className="layout-btn" aria-pressed={layout === m} onClick={() => setLayout(m)}>
-                {m === 'ide' ? 'IDE' : 'Chat'}
+                {m === 'ide' ? 'IDE' : 'Agent'}
               </button>
             ))}
           </div>
@@ -297,22 +473,67 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
         </div>
       </header>
       {layout !== 'chat' && (
-      <nav className="rail" aria-label="Panels" style={{ '--rail-index': Math.max(0, RAIL.findIndex((p) => p.area === (active === 'scm' ? 'explorer' : active))) } as CSSProperties}>
+      <nav className="rail" aria-label="Panels" data-off={RAIL.some((p) => p.area === active) ? undefined : ''} style={{ '--rail-index': Math.max(0, RAIL.findIndex((p) => p.area === active)) } as CSSProperties}>
         <span className="rail-indicator" aria-hidden="true" />
         {RAIL.map((p) => (
           <button
-            key={p.area}
+            key={p.key}
             type="button"
             className="rail-btn"
-            aria-label={`Go to ${p.name}`}
-            aria-current={active === p.area ? 'true' : undefined}
-            title={p.name}
-            onClick={() => goTo(p.area)}
+            aria-label={p.search ? 'Search in files' : `Go to ${p.name}`}
+            aria-current={p.area && active === p.area ? 'true' : undefined}
+            data-open={p.area === 'terminal' && panelPrefs.term && view === 'workspace' ? '' : undefined}
+            title={p.area === 'terminal' ? `${p.name} (Ctrl+\`)` : p.search ? 'Search in files (Ctrl+Shift+F)' : p.name}
+            onClick={() => (p.search ? findInFiles() : p.area === 'terminal' && active === 'terminal' ? toggleTerminal() : p.area && goTo(p.area))}
           >
             <Icon name={p.icon} />
           </button>
         ))}
+        <div className="rail-more" ref={moreRef}>
+          <button
+            type="button"
+            className="rail-btn"
+            aria-label="More views"
+            title="More views"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            aria-current={MORE.some((m) => m.area === active) ? 'true' : undefined}
+            onClick={() => setMoreOpen((o) => !o)}
+          >
+            <Icon name="more" />
+          </button>
+          {moreOpen ? (
+            <ul className="ctx-menu rail-more-menu" role="menu" aria-label="More views">
+              {MORE.map((m) => (
+                <li key={m.key} role="none">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`Go to ${m.name}`}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      if (m.area) goTo(m.area);
+                    }}
+                  >
+                    <Icon name={m.icon} />
+                    <span>{m.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
         <span className="rail-spacer" />
+        <button
+          type="button"
+          className="rail-btn"
+          aria-label="Go to Help"
+          aria-current={active === 'help' ? 'true' : undefined}
+          title="Help (F1)"
+          onClick={() => goTo('help')}
+        >
+          <Icon name="help" />
+        </button>
         <button
           ref={triggerRef}
           type="button"
@@ -329,12 +550,32 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       </nav>
       )}
       {layout === 'chat' && sideOpen && (
-        <div className="side-tabs">
+        <div className="side-tabs" ref={sideTabsRef}>
           <span className="side-title">
-            <Icon name={PANELS.find((x) => x.area === side)!.icon} />
-            {PANELS.find((x) => x.area === side)!.name}
+            <Icon name={sideMeta(side).icon} />
+            {sideMeta(side).name}
           </span>
           <span className="side-actions">
+            {side === 'session' ? (
+              <span className="changes-switch" role="tablist" aria-label="Changes or Git">
+                {(['changes', 'git'] as const).map((t) => (
+                  <button key={t} type="button" role="tab" className="side-subtab" aria-selected={changesTab === t} onClick={() => { setChangesTab(t); setActive(t === 'git' ? 'scm' : 'session'); }}>
+                    <Icon name={t === 'git' ? 'gitBranch' : 'layers'} />
+                    {t === 'git' ? 'Git' : 'Changes'}
+                  </button>
+                ))}
+              </span>
+            ) : null}
+            {side === 'code' ? (
+              <button type="button" className="icon-btn ghost" aria-pressed={panelPrefs.term} aria-label={panelPrefs.term ? 'Hide terminal' : 'Show terminal'} title={panelPrefs.term ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'} onClick={toggleTerminal}>
+                <Icon name="terminal" />
+              </button>
+            ) : null}
+            {side === 'code' ? (
+              <button type="button" className="icon-btn ghost" aria-pressed={treeShown} aria-label={treeShown ? 'Hide file tree' : 'Show file tree'} title={treeShown ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeShown(!treeShown)}>
+                <Icon name="sidebar" />
+              </button>
+            ) : null}
             <button type="button" className="side-full" aria-pressed={sideFull} onClick={() => setSideFull((f) => !f)}>
               {sideFull ? 'Split view' : 'Full width'}
             </button>
@@ -359,7 +600,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
               <Icon name={p.icon} />
               {p.name}
             </h2>
-            {slots[p.area] && (p.area !== 'notes' || notesSeen) && (p.area !== 'draw' || drawSeen) && (p.area !== 'browser' || browserSeen) ? (
+            {slots[p.area] && (!LAZY.includes(p.area) || seen.has(p.area)) ? (
               <div className="panel-body panel-body-fill">{slots[p.area]}</div>
             ) : (
               <div className="panel-body empty">
@@ -399,7 +640,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
               Safe mode: {info.safeModeReason || 'unknown cause'}
             </span>
           )}
-          <span>{info?.version ? `v${info.version}` : loaded ? 'Unknown version' : 'Loading…'}</span>
+          <span className="status-version">{info?.version ? `v${info.version}` : loaded ? 'Unknown version' : 'Loading…'}</span>
         </span>
         <span className="status-end">
           {statusEnd}

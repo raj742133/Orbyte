@@ -71,6 +71,7 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-pill: 999px;
+  --text-2xs: 10px; /* badges and dense mono labels only */
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -80,6 +81,15 @@
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  --weight-bold: 700; /* brand and display headings only */
+  /* Control heights: icon buttons default to sm, standard buttons and inputs to md. */
+  --control-h-sm: 24px;
+  --control-h-md: 28px;
+  --control-h-lg: 32px;
+  /* Icon sizes: inline UI icons md, dense rows sm, rail lg. */
+  --icon-sm: 12px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
   --hairline: 1px;
   --tracking-tight: -0.011em;
   --tracking-caps: 0.07em;
@@ -92,10 +102,14 @@
 }
 
 /* ── Layer 2: semantic (per theme) ─────────────────────────────────── */
-[data-theme='dark'] {
+/* Root only: the Astryx <Theme> wrapper div also carries data-theme, and re-declaring the tokens there would
+   override every per-design palette set on <html> ([data-design=…]). :where() keeps specificity at (0,1,0)
+   so design.css blocks that come later still win. */
+:where(:root)[data-theme='dark'] {
   color-scheme: dark;
   --chrome-raw: var(--ink-1000); /* behind the panels */
   --surface-0: var(--ink-950); /* editor, terminal, conversation: the deepest working surface */
+  --code-bg: var(--surface-0); /* Monaco and xterm background; must be opaque (designs may tint it) */
   --surface-1: var(--ink-925); /* panels, cards */
   --surface-2: var(--ink-900); /* sidebars, headers */
   --surface-3: var(--ink-850); /* inputs, hovered rows */
@@ -106,6 +120,7 @@
   --elev-2: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 14px rgb(0 0 0 / 0.45);
   --focus-color: var(--blue-300);
   --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.04); /* popovers, menus, floating bars */
   --text-primary: #ececf1;
   --text-secondary: #b4b4be;
   --text-muted: #8f8f9b;
@@ -119,10 +134,11 @@
   --term-black: #26262b; --term-red: #f0785d; --term-green: #7ee787; --term-yellow: #f6d053; --term-blue: #5aa2ff; --term-magenta: #f2629f; --term-cyan: #4fd1c5; --term-white: #d6d6de;
 }
 
-[data-theme='light'] {
+:where(:root)[data-theme='light'] {
   color-scheme: light;
   --chrome-raw: var(--slate-100);
   --surface-0: var(--slate-0);
+  --code-bg: var(--surface-0);
   --surface-1: var(--slate-0);
   --surface-2: var(--slate-50);
   --surface-3: var(--slate-100);
@@ -133,6 +149,7 @@
   --elev-2: 0 4px 14px rgb(15 23 42 / 0.1), 0 1px 2px rgb(15 23 42 / 0.08);
   --focus-color: var(--blue-700);
   --shadow-overlay: 0 18px 48px rgb(15 23 42 / 0.18), 0 0 0 1px rgb(15 23 42 / 0.06);
+  --shadow-menu: 0 8px 24px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.08);
   --text-primary: var(--slate-900);
   --text-secondary: var(--slate-600);
   --text-muted: var(--slate-500);
@@ -173,6 +190,7 @@
   --rail-width: 46px;
   --titlebar-height: 36px;
   --tab-height: 32px;
+  --pane-head-h: var(--tab-height); /* every pane header (panel h2, assistant head, chat side tabs) */
   --sidebar-width: 256px;
   --context-width: 300px;
   --dock-width: 380px;
@@ -180,9 +198,9 @@
   --bottom-panel-height: 260px;
   --settings-width: 720px;
   --settings-height: 680px;
-  --control-min-height: 30px;
+  --control-min-height: var(--control-h-md);
   --swatch-size: 20px;
-  --icon-size: 15px;
+  --icon-size: var(--icon-md);
   --radius-lg: 8px;
   --radius-xl: 10px;
   --radius-panel: 0px;
