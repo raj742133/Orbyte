@@ -472,6 +472,8 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
                           </span>
                         ) : null}
                       </button>
+                      {/* Row actions show on hover or keyboard focus, so titles get the full width. */}
+                      <span className="row-actions" data-pinned={confirm === t.id || undefined}>
                       <button
                         type="button"
                         className="icon-btn ghost"
@@ -493,6 +495,7 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
                       >
                         <Icon name={confirm === t.id ? 'check' : 'trash'} />
                       </button>
+                      </span>
                     </li>
                   );
                 })}

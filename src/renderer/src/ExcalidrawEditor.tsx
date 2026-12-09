@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Excalidraw, MainMenu, getSceneVersion, restore, serializeAsJSON, useHandleLibrary } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types';
 import { parseScene } from './excalidraw-scene';
+import { prefersReducedMotion, revealFrame, revealOrder, revealTiming, type RevealEl } from './board-reveal';
 
 const LIBRARY_KEY = 'orbyte.excalidraw.library';
 const libraryAdapter = {
@@ -34,17 +35,23 @@ interface Props {
   onSave(): void;
   /** The Draw tab: the full Excalidraw menu (Open, command palette) instead of the trimmed one used inside the editor. */
   standalone?: boolean;
+  /** An agent just drew this board: start empty and draw its elements in one by one (see board-reveal.ts). */
+  reveal?: boolean;
 }
 
-export default function ExcalidrawEditor({ text, onChange, onSave, standalone = false }: Props) {
+export default function ExcalidrawEditor({ text, onChange, onSave, standalone = false, reveal = false }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
   // The text this editor last produced or loaded, and the scene version it belongs to. Only a real change in the drawing is reported.
-  const lastText = useRef(text);
+  // A board to reveal starts from nothing, so the effect below draws the whole file in.
+  const lastText = useRef(reveal ? '' : text);
   const lastVersion = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const drawTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const frame = useRef(0);
   const drawGen = useRef(0);
+  /** True while elements are being drawn in: the scene on screen is not the file, so nothing is reported or flushed. */
+  const revealing = useRef(false);
+  const host = useRef<HTMLDivElement>(null);
   const initial = useRef(parseScene(text));
   useHandleLibrary({ excalidrawAPI: api as ExcalidrawImperativeAPI, adapter: libraryAdapter });
 
@@ -55,13 +62,15 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
   }, []);
   useEffect(() => () => {
     clearTimeout(timer.current);
-    clearTimeout(drawTimer.current);
+    cancelAnimationFrame(frame.current);
+    drawGen.current++;
   }, []);
 
   // The file changed from outside (an agent wrote the diagram, or it was reloaded): show the new text without remounting.
   // The user's viewport (scroll and zoom) is kept; only a board that was empty is fitted to its new content. Elements the
-  // agent added appear in a few quick batches so the drawing is seen being made. Each step records its scene version
-  // first, so these updates are never reported back as user edits.
+  // agent added are drawn in one by one (board-reveal.ts: shapes, then their text, then arrows once both ends exist);
+  // with reduced motion they appear at once. Every frame records its scene version first and the last frame is the
+  // untouched element list from the file, so the animation is never reported back as an edit and never saved.
   useEffect(() => {
     if (!api || text === lastText.current) return;
     const p = parseScene(text);
@@ -69,35 +78,61 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
     lastText.current = text;
     const r = restore({ elements: p.scene.elements, appState: p.scene.appState, files: p.scene.files } as never, null, null, { refreshDimensions: true });
     const before = api.getSceneElements();
-    const had = new Set(before.map((e) => e.id));
-    const wasEmpty = before.every((e) => e.isDeleted);
+    const had = new Set(before.filter((e) => !e.isDeleted).map((e) => e.id));
     api.addFiles(Object.values(r.files ?? {}) as never);
-    const show = (els: typeof r.elements) => {
-      lastVersion.current = getSceneVersion(els);
-      api.updateScene({ elements: els, captureUpdate: 'NEVER' as never });
-    };
-    const fresh = r.elements.filter((e) => !had.has(e.id) && !e.isDeleted);
-    const steps = fresh.length > 4 ? Math.min(6, Math.ceil(fresh.length / 2)) : 1;
     const gen = ++drawGen.current; // a newer outside update supersedes this one (a user edit does not)
-    const kept = r.elements.filter((e) => had.has(e.id) || e.isDeleted);
-    let i = 1;
-    const tick = () => {
-      if (gen !== drawGen.current) return;
-      if (i >= steps) {
-        show(r.elements);
-        if (wasEmpty) api.scrollToContent(r.elements, { fitToViewport: true, animate: false });
-        return;
-      }
-      show([...kept, ...fresh.slice(0, Math.ceil((fresh.length * i) / steps))]);
-      i++;
-      drawTimer.current = setTimeout(tick, 90);
+    cancelAnimationFrame(frame.current);
+    const mark = (shown: number, on: boolean) => {
+      const h = host.current;
+      if (!h) return;
+      h.dataset['shown'] = String(shown);
+      if (on) h.dataset['revealing'] = '';
+      else delete h.dataset['revealing'];
     };
-    tick();
+    const show = (els: readonly unknown[]) => {
+      lastVersion.current = getSceneVersion(els as never);
+      api.updateScene({ elements: els as never, captureUpdate: 'NEVER' as never });
+    };
+    const finish = () => {
+      show(r.elements);
+      mark(r.elements.filter((e) => !e.isDeleted).length, false);
+      if (!revealing.current) return;
+      // Change callbacks of the last frames can still be on their way: stop ignoring them only after they have landed,
+      // then take the final scene's version as the baseline for real edits.
+      frame.current = requestAnimationFrame(() =>
+        setTimeout(() => {
+          if (gen !== drawGen.current) return;
+          revealing.current = false;
+          lastVersion.current = getSceneVersion(api.getSceneElements());
+        }, 0),
+      );
+    };
+    if (had.size === 0 && r.elements.some((e) => !e.isDeleted)) api.scrollToContent(r.elements, { fitToViewport: true, animate: false });
+    const els = r.elements as unknown as RevealEl[];
+    const order = revealOrder(els, had);
+    if (!order.length || prefersReducedMotion()) return finish();
+    const timing = revealTiming(order.length);
+    revealing.current = true;
+    let start = -1;
+    const step = (now: number) => {
+      if (gen !== drawGen.current) return;
+      if (start < 0) start = now;
+      const f = revealFrame(els, order, now - start, timing);
+      if (f.done) return finish();
+      show(f.elements);
+      mark(f.shown, true);
+      frame.current = requestAnimationFrame(step);
+    };
+    frame.current = requestAnimationFrame(step);
   }, [text, api]);
 
   const handleChange = useCallback(
     (elements: readonly unknown[], appState: unknown, files: unknown) => {
       const version = getSceneVersion(elements as never);
+      if (revealing.current) {
+        lastVersion.current = version; // a frame of the drawing-in, not an edit
+        return;
+      }
       if (lastVersion.current === null) {
         lastVersion.current = version; // the first callback is the scene just loaded, not an edit
         return;
@@ -118,20 +153,22 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
   const initialData = init.ok
     ? (() => {
         const r = restore({ elements: init.scene.elements, appState: init.scene.appState, files: init.scene.files } as never, null, null, { refreshDimensions: true });
-        return { elements: r.elements, appState: { ...r.appState, openSidebar: null }, files: r.files, scrollToContent: true };
+        return { elements: reveal ? [] : r.elements, appState: { ...r.appState, openSidebar: null }, files: r.files, scrollToContent: !reveal };
       })()
     : null;
 
   return (
     <div
+      ref={host}
       className="excalidraw-host"
       data-testid="excalidraw-host"
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
           e.preventDefault();
           clearTimeout(timer.current);
-          // Flush any pending edit first so Save writes what is on screen.
-          if (api) {
+          // Flush any pending edit first so Save writes what is on screen (not while a drawing-in is under way: the
+          // file already holds the finished board).
+          if (api && !revealing.current) {
             const out = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), 'local');
             if (out !== lastText.current) {
               lastText.current = out;
@@ -150,7 +187,7 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
         UIOptions={{ canvasActions: { loadScene: standalone, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
         detectScroll={false}
         handleKeyboardGlobally={false}
-        autoFocus
+        autoFocus={!reveal} // an agent-opened board must not take the keyboard from the composer
       >
         <MainMenu>
           {standalone && <MainMenu.DefaultItems.LoadScene />}

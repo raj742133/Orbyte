@@ -1,9 +1,8 @@
-// First-run setup, four short steps: look (design and light/dark), a project folder, the agents (Claude Code and the
+// First-run setup, four short steps: look (light/dark), a project folder, the agents (Claude Code and the
 // Antigravity CLI: installed, signed in, or how to install them), and a quick tour of the IDE and Agent layouts.
 // Skippable at every step; reopened from Help (menu, Help pane) and, at the Agents step, by any "set up agents" link.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AgentSetup } from './AgentSetup';
-import { DESIGNS, DESIGN_LABELS, getDesign, setDesign, subscribeDesign } from './design';
 import { Icon } from './icons';
 import { getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { useProjects } from './projects-context';
@@ -16,13 +15,6 @@ export const ONBOARDED_KEY = 'orbyte:onboarded';
 export const OPEN_ONBOARDING_EVENT = 'orbyte:open-onboarding';
 export const STEPS = ['Look', 'Project', 'Agents', 'Layouts'] as const;
 export type Step = 0 | 1 | 2 | 3;
-
-const DESIGN_HINT: Record<(typeof DESIGNS)[number], string> = {
-  bento: 'Rounded tiles on warm paper, a bottom dock',
-  warp: 'Flat and dense, monospaced',
-  drift: 'Slate panes split by hairlines',
-  glass: 'Translucent panels over a gradient',
-};
 
 export const isOnboarded = (s: Pick<Storage, 'getItem'> = localStorage): boolean => {
   try {
@@ -44,7 +36,6 @@ export function Onboarding({ useStore }: { useStore: AppStore }) {
   const loaded = useStore((s) => s.loaded);
   const theme = useStore((s) => s.settings.theme);
   const update = useStore((s) => s.update);
-  const design = useSyncExternalStore(subscribeDesign, getDesign);
   const projects = useProjects();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>(0);
@@ -118,18 +109,6 @@ export function Onboarding({ useStore }: { useStore: AppStore }) {
         <div className="onb-body">
           {step === 0 ? (
             <>
-              <fieldset className="onb-field">
-                <legend>Design</legend>
-                <div className="onb-designs">
-                  {DESIGNS.map((d) => (
-                    <label key={d} className="onb-design" data-design-swatch={d}>
-                      <input type="radio" name="onb-design" checked={design === d} onChange={() => setDesign(d)} />
-                      <span className="onb-design-name">{DESIGN_LABELS[d]}</span>
-                      <span className="small muted">{DESIGN_HINT[d]}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
               <fieldset className="onb-field">
                 <legend>Theme</legend>
                 <div className="options segmented">

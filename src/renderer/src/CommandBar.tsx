@@ -7,7 +7,7 @@ import { describeIntent, PANEL_AREA, parseIntent, type Intent } from './intent';
 import { getModePrefs, setModePrefs } from './layout-mode';
 import { insertIntoPrompt, openChat, useProjects } from './projects-context';
 
-const EXAMPLES = ['open <project>', 'new chat in <project>', 'send fix the tests to <project>', 'go to missions', 'go to board', 'switch to agent', 'design orbyte', 'help'];
+const EXAMPLES = ['open <project>', 'new chat in <project>', 'send fix the tests to <project>', 'go to missions', 'go to board', 'switch to agent', 'go to skills', 'help'];
 
 export function CommandBar() {
   const projects = useProjects();

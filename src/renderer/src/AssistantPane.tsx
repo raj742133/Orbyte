@@ -1506,13 +1506,15 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               <Button variant="ghost" label="Sign in" icon={<Icon name="terminal" />} onClick={() => requestSignIn(selected?.kind === 'claude-code' ? 'claude auth login' : 'agy')} tooltip={selected?.kind === 'claude-code' ? 'Opens the Terminal and runs claude auth login, which signs you in through your browser' : 'Opens the Terminal and runs agy, which signs you in through your browser'} />
             )}
             <span className="opts-anchor">
-              <button type="button" className="pill-select skills-chip" aria-haspopup="dialog" aria-expanded={optsOpen} title="Effort, approval mode and skills" onClick={() => setOptsOpen((o) => !o)}>
+              <button type="button" className="pill-select skills-chip" aria-haspopup="dialog" aria-expanded={optsOpen} aria-label={`Options${autonomous ? ' · Auto' : ''}`} title="Effort, approval mode and skills" onClick={() => setOptsOpen((o) => !o)}>
                 <Icon name="settings" />
                 <span>Options{autonomous ? ' · Auto' : ''}</span>
               </button>
               {optsOpen && (
                 <div className="opts-pop" role="dialog" aria-label="Options" onKeyDown={(e) => { if (e.key === 'Escape') setOptsOpen(false); }}>
                 {isLoginCli(selected) && !effortFixed && (
+                <div className="opts-row">
+                <span className="opts-label" aria-hidden="true">Effort</span>
                 <label className="pill-select" title="Reasoning effort for this run">
                 <select aria-label="Effort" value={effort} onChange={(e) => setRunEffort(e.target.value)}>
                   <option value="">Default effort</option>
@@ -1522,7 +1524,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 </select>
                 <Icon name="chevronDown" />
                 </label>
+                </div>
                 )}
+            <div className="opts-row">
+            <span className="opts-label" aria-hidden="true">Approval</span>
             <label className="pill-select" title="Approval-first asks before every change. Autonomous applies safe file changes by itself within limits; sensitive files, commands and network always ask.">
               <select aria-label="Mode" value={autonomous ? 'auto' : 'ask'} onChange={(e) => setAutonomous(e.target.value === 'auto')}>
                 <option value="ask">Ask first</option>
@@ -1530,10 +1535,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </select>
               <Icon name="chevronDown" />
             </label>
+            </div>
+            <div className="opts-row">
+            <span className="opts-label" aria-hidden="true">Skills</span>
             <span className="skills-anchor">
-              <button type="button" className="pill-select skills-chip" aria-haspopup="dialog" aria-expanded={skillsOpen} title="Skills the assistant can use" onClick={() => { setSkillsOpen((o) => !o); loadSkills(); }}>
+              <button type="button" className="pill-select skills-chip" aria-haspopup="dialog" aria-expanded={skillsOpen} aria-label={`Skills${skillList && skillList.skills.some((k) => k.enabled) ? ` · ${skillList.skills.filter((k) => k.enabled).length}` : ''}`} title="Skills the assistant can use" onClick={() => { setSkillsOpen((o) => !o); loadSkills(); }}>
                 <Icon name="puzzle" />
-                <span>Skills{skillList && skillList.skills.some((k) => k.enabled) ? ` · ${skillList.skills.filter((k) => k.enabled).length}` : ''}</span>
+                <span>{skillList && skillList.skills.some((k) => k.enabled) ? `${skillList.skills.filter((k) => k.enabled).length} on` : 'Choose'}</span>
               </button>
               {skillsOpen && (
                 <div className="skills-pop" role="dialog" aria-label="Skills" onKeyDown={(e) => { if (e.key === 'Escape') setSkillsOpen(false); }}>
@@ -1552,11 +1560,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                       </ul>
                     </>
                   ) : (
-                    <p className="small muted skills-pop-note">No skills yet. Add some from the Skills panel in the left rail.</p>
+                    <p className="small muted skills-pop-note">No skills yet. Add some from the Skills view (More menu, or Agent layout tabs).</p>
                   )}
                 </div>
               )}
             </span>
+            </div>
                 </div>
               )}
             </span>

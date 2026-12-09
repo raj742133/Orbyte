@@ -7,6 +7,7 @@ import { useApi, useProjectId } from './project-api';
 import { Icon } from './icons';
 import { DRAW_DIR, drawPath, drawingNames, nextDrawingName } from './draw';
 import { BLANK_SCENE } from './excalidraw-scene';
+import { takePendingReveal } from './board-reveal';
 import type { WorkspaceStore } from './workspace-store';
 
 const ExcalidrawEditor = lazy(() => import('./ExcalidrawEditor'));
@@ -25,6 +26,9 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [rev, setRev] = useState(0); // bumps to remount the board when a different version is loaded from disk
+  const revRef = useRef(0);
+  /** The board load (rev) whose elements are drawn in one by one, because an agent just drew it. */
+  const [revealRev, setRevealRev] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const hash = useRef<string | null>(null);
@@ -48,7 +52,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
 
   // Opens a drawing: reads it and remounts the board on it.
   const open = useCallback(
-    async (name: string) => {
+    async (name: string, opts: { reveal?: boolean } = {}) => {
       clearTimeout(timer.current);
       currentRef.current = name;
       setCurrent(name);
@@ -61,7 +65,9 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
         hash.current = r.data.hash;
         textRef.current = r.data.content;
         setText(r.data.content);
-        setRev((n) => n + 1);
+        revRef.current += 1;
+        setRev(revRef.current);
+        setRevealRev(opts.reveal ? revRef.current : null);
         setSt('saved');
       } else {
         setError(r.message);
@@ -145,10 +151,14 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
     setSt('loading');
     if (!root) return;
     void refresh().then((list) => {
-      if (list[0]) void open(list[0]);
+      // Opened because an agent drew a board: show that one, drawn in.
+      const want = takePendingReveal(projectId);
+      const name = want?.startsWith(`${DRAW_DIR}/`) ? want.slice(DRAW_DIR.length + 1) : null;
+      if (name && list.includes(name)) void open(name, { reveal: true });
+      else if (list[0]) void open(list[0]);
       else setSt('saved');
     });
-  }, [root, refresh, open, setSt]);
+  }, [root, refresh, open, setSt, projectId]);
 
   // An agent or another tool changed the folder: refresh the list, and pick up the open drawing unless there are unsaved edits.
   useEffect(
@@ -170,21 +180,23 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
     [api, root, refresh],
   );
 
-  // An agent tool (draw_flow / add_note) wrote a board: show it live. The open drawing is updated in place (viewport kept)
-  // only when it has no unsaved edits; otherwise, or when it is another drawing, a note offers to load it instead.
+  // An agent tool (draw_flow / add_note) wrote a board: show it live, its new elements drawn in one by one. The open
+  // drawing is updated in place (viewport kept) only when it has no unsaved edits; another drawing is switched to when
+  // the open one has nothing unsaved. Otherwise a note offers to load it instead.
   useEffect(
     () =>
       api.events?.on('agent:changed', (e) => {
         if (e.kind !== 'board' || e.projectId !== projectId || !root) return;
         const prefix = `${DRAW_DIR}/`;
         if (!e.path.startsWith(prefix) || e.path.slice(prefix.length).includes('/')) return;
+        takePendingReveal(projectId, e.path); // handled here, so a later first load does not replay it
         const name = e.path.slice(prefix.length);
         void refresh().then(async (list) => {
           if (!list.includes(name)) return;
           const cur = currentRef.current;
-          if (!cur) return void open(name);
-          if (cur !== name) return setAgentNote(name);
+          if (!cur) return void open(name, { reveal: true });
           if (statusRef.current !== 'saved' || writing.current) return setAgentNote(name);
+          if (cur !== name) return void open(name, { reveal: true });
           const r = await api.workspace.read({ path: drawPath(name) });
           if (r.ok && r.data.hash !== hash.current && statusRef.current === 'saved' && currentRef.current === name) {
             hash.current = r.data.hash;
@@ -287,7 +299,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
       )}
       {current && status !== 'loading' ? (
         <Suspense fallback={<p className="editor-loading muted small">Loading the board…</p>}>
-          <ExcalidrawEditor key={`${current}:${rev}`} text={text} onChange={edit} onSave={() => void save()} standalone />
+          <ExcalidrawEditor key={`${current}:${rev}`} text={text} onChange={edit} onSave={() => void save()} standalone reveal={revealRev === rev} />
         </Suspense>
       ) : (
         <div className="draw-empty muted">

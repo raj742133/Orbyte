@@ -4,7 +4,7 @@ import { lineItems } from '../../src/renderer/src/status-line';
 import { lineRef } from '../../src/renderer/src/intent';
 
 const P = [{ id: 'a', label: 'acme-api' }, { id: 'b', label: 'billing-service' }, { id: 'd', label: 'docs-site' }];
-const D = ['warp', 'glass', 'bento'];
+const D = ['bento', 'orbyte'];
 
 describe('parseIntent', () => {
   it('understands the Drift-style phrases', () => {
@@ -22,6 +22,7 @@ describe('parseIntent', () => {
   it('refuses unclear input instead of guessing', () => {
     expect(parseIntent('open s', P, null, D)).toBeNull(); // 'billing-service' and 'docs-site' both contain s
     expect(parseIntent('design neon', P, null, D)).toBeNull();
+    expect(parseIntent('design warp', P, null, D)).toBeNull(); // removed designs are not offered
     expect(parseIntent('delete everything', P, null, D)).toBeNull();
     expect(matchProject('', P)).toBeNull();
   });

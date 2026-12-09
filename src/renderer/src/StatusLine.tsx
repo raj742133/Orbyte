@@ -47,10 +47,10 @@ export function StatusLine() {
   // Badge, taskbar flash and "needs you" notification are the main process's job; it only gets the counts.
   const { waiting, done, failed } = counts;
   useEffect(() => {
-    void window.orbyte.app.attention?.({ waiting, done, failed }).catch(() => undefined);
+    void window.orbyte?.app?.attention?.({ waiting, done, failed }).catch(() => undefined);
   }, [waiting, done, failed]);
   return (
-    <footer className="status-line" aria-label="Sessions">
+    <div className="status-line" role="group" aria-label="Sessions">
       <span className="status-line-sum">
         {items.length === 0 ? (
           <span className="muted">No sessions running</span>
@@ -81,6 +81,6 @@ export function StatusLine() {
           <i aria-hidden="true" /> Claude Code connected
         </span>
       ) : null}
-    </footer>
+    </div>
   );
 }

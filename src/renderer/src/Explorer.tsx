@@ -213,6 +213,16 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
             <span className="explorer-name">{info.name}</span>
             {git?.isRepo && git.branch && <span className="branch"> · {git.branch}</span>}
           </p>
+          {/* Find in files lives with the files (it left the dock); Ctrl+Shift+F still opens it from anywhere. */}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Search in files"
+            title="Search in files (Ctrl+Shift+F)"
+            onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, shiftKey: true, bubbles: true }))}
+          >
+            <Icon name="search" />
+          </button>
           <button type="button" className="icon-btn" aria-label="New file" title="New file" onClick={() => startNaming('file')}>
             <Icon name="filePlus" />
           </button>

@@ -1,4 +1,4 @@
-import { lazy, memo, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, lazy, memo, StrictMode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
@@ -28,7 +28,6 @@ import { getModePrefs, subscribeModePrefs } from './layout-mode';
 import { loadAliases, projectLabel, saveAliases, withAlias } from './project-names';
 import type { TaskRun } from '../../shared/schemas/agent';
 import { ProjectTabs } from './ProjectTabs';
-import { StatusLine } from './StatusLine';
 import { CommandBar } from './CommandBar';
 import { applyDesign } from './design';
 import { applyBackground, applyTranslucent, getTranslucent } from './appearance';
@@ -99,7 +98,11 @@ const storeFor = (id: string) => {
   return s;
 };
 
+/** The IDE layout's project tabs, shown in the on-screen project's title bar (one header row, not two). */
+const ProjectTabsSlot = createContext<ReactNode>(null);
+
 const ProjectView = memo(function ProjectView({ id, active }: { id: string; active: boolean }) {
+  const projectTabs = useContext(ProjectTabsSlot);
   const api = useMemo(() => scopedApi(window.orbyte, id), [id]);
   const useWs = useMemo(() => storeFor(id), [id]);
   useEffect(
@@ -158,6 +161,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
             useStore={useStore}
             title={<WorkspaceTitle useWs={useWs} />}
             menu={(goTo) => <MenuBar useWs={useWs} goTo={goTo} />}
+            tabs={active ? projectTabs : null}
             statusStart={<BranchChip useWs={useWs} />}
             statusEnd={<FileStatus useWs={useWs} />}
             slots={{
@@ -379,20 +383,20 @@ function Root() {
   }, []);
   return (
     <ProjectsContext.Provider value={projectsValue}>
-      <div className="projects-root">
-        {layout === 'ide' ? <ProjectTabs list={list} current={shown} labelOf={projectsValue.labelOf} onSelect={setCurrent} onAdd={add} onClose={close} /> : null}
+      <ProjectTabsSlot.Provider value={layout === 'ide' ? <ProjectTabs list={list} current={shown} labelOf={projectsValue.labelOf} onSelect={setCurrent} onAdd={add} onClose={close} /> : null}>
+      <div className="projects-root" data-tabs={layout === 'ide' ? '' : undefined}>
         <div className="project-views">
           {list.map((p) => (
             <ProjectView key={p.id} id={p.id} active={p.id === shown} />
           ))}
         </div>
-        <StatusLine />
         <CommandBar />
         <PastChats />
         <Onboarding useStore={useStore} />
         <ConfirmHost />
         <ToastHost />
       </div>
+      </ProjectTabsSlot.Provider>
     </ProjectsContext.Provider>
   );
 }
