@@ -3,6 +3,7 @@ import { useApi } from './project-api';
 import { toast } from './Toast';
 import { Button } from '@astryxdesign/core/Button';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { DirEntry, GitStatus } from '../../shared/schemas/workspace';
 import { Icon, fileIconFor } from './icons';
 import type { WorkspaceStore } from './workspace-store';
@@ -278,8 +279,9 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
         </form>
       )}
       {info && <Tree useWs={useWs} dir="" depth={0} ops={ops} />}
-      {menu && (
-        <ul className="ctx-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+      {/* In a portal: the panel's paint containment would otherwise make this fixed menu relative to (and clipped by) the panel. */}
+      {menu && createPortal(
+        <ul className="ctx-menu" role="menu" aria-label={`Actions for ${menu.entry.name}`} style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 250) }}>
           {menu.entry.kind === 'dir' && (
             <>
               <li role="none"><button type="button" role="menuitem" onClick={() => startNaming('file', `${menu.entry.path}/`)}>New file</button></li>
@@ -294,7 +296,8 @@ export function Explorer({ useWs }: { useWs: WorkspaceStore }) {
           <li role="none"><button type="button" role="menuitem" onClick={() => copy(absolute(menu.entry.path))}>Copy path</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => copy(menu.entry.path)}>Copy relative path</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => remove(menu.entry)}>Delete</button></li>
-        </ul>
+        </ul>,
+        document.body,
       )}
     </div>
   );

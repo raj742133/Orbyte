@@ -62,6 +62,41 @@ export function parentsOf<T extends ForkChat>(chats: readonly T[], links: Record
   return out;
 }
 
+// Side chats ("Ask in side chat"): forks marked as side questions. Kept by id here (and recognised by the title main
+// gives them, "Side chat: <parent title>"), hidden from the main chat lists, shown nested in history.
+export const SIDE_KEY = 'orbyte:side-chats';
+const SIDE_PREFIX = 'Side chat: ';
+
+export function loadSideChats(storage: Pick<Storage, 'getItem'> = localStorage): Record<string, string> {
+  try {
+    const v = JSON.parse(storage.getItem(SIDE_KEY) ?? '{}') as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(v).filter(([k, p]) => typeof p === 'string' && p !== k)) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveSideChat(sideId: string, parentId: string, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+  try {
+    const cur = loadSideChats(storage);
+    cur[sideId] = parentId;
+    storage.setItem(SIDE_KEY, JSON.stringify(Object.fromEntries(Object.entries(cur).slice(-500))));
+  } catch {
+    /* a convenience */
+  }
+  saveForkLink(sideId, parentId, storage);
+}
+
+/** True for a side chat (stored mark, or the title main gives every side chat as long as it was not renamed). */
+export function isSideChat(chat: Pick<ForkChat, 'id' | 'title'>, sides: Record<string, string>): boolean {
+  return Object.hasOwn(sides, chat.id) || !!chat.title?.startsWith(SIDE_PREFIX);
+}
+
+/** The main chat list: side chats left out (they stay in history). */
+export function withoutSideChats<T extends Pick<ForkChat, 'id' | 'title'>>(chats: readonly T[], sides: Record<string, string>): T[] {
+  return chats.filter((c) => !isSideChat(c, sides));
+}
+
 export interface ForkRow<T> {
   chat: T;
   depth: number;

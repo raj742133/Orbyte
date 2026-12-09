@@ -3,7 +3,7 @@
 // Everything shown here (prompts, paths, diffs, messages) is rendered as text only. Approve/Reject/Delete go
 // through the validated IPC contract; main decides what happens.
 import { Button } from '@astryxdesign/core/Button';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDictation } from './dictation';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
@@ -30,6 +30,9 @@ import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, useProjects, 
 import { useProjectId } from './project-api';
 import { AGENT_NAME, agentKindOf, ProviderLogo, type AgentKind } from './provider-logos';
 import { agentModelLabel, splitFences, turnsOf, type Turn } from './assistant-turns';
+import { SideChat } from './SideChat';
+import { compactionsOf, dividerSlots, lastReplyEventId, quoteOf, userEventId, type CompactionMark } from './chat-actions';
+import { forkRows, isSideChat, loadForkLinks, loadSideChats, saveForkLink, saveSideChat } from './forks';
 import { AGY_BASE_MODEL, AGY_EFFORTS, AGY_MODELS, slugHasEffort } from '../../shared/agy-models';
 
 type Api = Pick<OrbyteBridge, 'tasks' | 'approvals' | 'providers'> & Partial<Pick<OrbyteBridge, 'events' | 'skills' | 'voice'>>;
@@ -571,6 +574,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   };
   const [histOpen, setHistOpen] = useState(false);
   const [histQuery, setHistQuery] = useState('');
+  // Side chat drawer ("Ask in side chat"): the side chat's id, and text moved over from the main composer.
+  const [side, setSide] = useState<{ id: string; prompt: string } | null>(null);
+  const [compacting, setCompacting] = useState(false);
+  // A short note under one chat (fork made, compaction done); shown only while that chat is open.
+  const [note, setNote] = useState<{ taskId: string; text: string } | null>(null);
+  const chatNote = note && note.taskId === open ? note.text : null;
+  const setChatNote = (text: string | null, taskId: string | null = open) => setNote(text && taskId ? { taskId, text } : null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const chatRef = useRef<HTMLDivElement>(null);
@@ -621,6 +631,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   // and tells every pane when a chat was deleted so one showing it goes back to the empty state.
   const myProjectId = useProjectId();
   useEffect(() => setOpenChat(myProjectId, open), [myProjectId, open]);
+  // Another chat on screen: the side chat drawer (of the previous chat) closes.
+  useEffect(() => setSide(null), [open]);
   useEffect(() => {
     const onOpen = (e: Event) => {
       const d = (e as CustomEvent<OpenChatDetail>).detail;
@@ -871,6 +883,45 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     await refresh();
   };
 
+  /** "Fork from here": a new chat with the conversation up to and including this message, nested under this chat. */
+  const forkAt = async (eventId: string) => {
+    if (!open) return;
+    setBusy(true);
+    const r = await api.tasks.fork({ taskId: open, upToEventId: eventId });
+    setBusy(false);
+    setError(r.ok ? null : r.message);
+    if (!r.ok) return;
+    saveForkLink(r.data.id, open);
+    setChatNote('Forked. Your next message continues from that point; the original chat is unchanged.', r.data.id);
+    setOpen(r.data.id);
+    await refresh();
+  };
+
+  /** "Ask in side chat": a side chat record seeded with this chat (up to the quoted message), opened in the drawer. */
+  const openSide = async (eventId?: string, quote?: string, carry = '') => {
+    if (!open) return;
+    setBusy(true);
+    const r = await api.tasks.fork({ taskId: open, side: true, ...(eventId ? { upToEventId: eventId } : {}), ...(quote ? { quote: quoteOf(quote) } : {}) });
+    setBusy(false);
+    setError(r.ok ? null : r.message);
+    if (!r.ok) return;
+    saveSideChat(r.data.id, open);
+    setSide({ id: r.data.id, prompt: carry });
+    await refresh();
+  };
+
+  /** "Compact now": summarize this chat with the selected agent; later turns are seeded with the summary. */
+  const compactNow = async () => {
+    if (!open || !selected) return;
+    setCompacting(true);
+    setChatNote('Compacting the conversation…');
+    const r = await api.tasks.compact({ taskId: open, providerId: selected.id, ...(model ? { model } : {}) });
+    setCompacting(false);
+    setError(r.ok ? null : r.message);
+    setChatNote(r.ok ? (r.data.compacted ? `Context compacted: ${r.data.messages} message${r.data.messages === 1 ? '' : 's'} summarized.` : 'Nothing new to compact yet.') : null);
+    await loadDetail(open);
+  };
+
   const decide = async (item: Pending, decision: 'approve' | 'reject', keep?: number[]) => {
     setBusy(true);
     const r = await api.approvals.decide({ taskId: item.taskId, patchId: item.patch.id, decision, ...(keep ? { keep } : {}) });
@@ -906,6 +957,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     setError(r.ok ? null : r.message);
     await refresh();
   };
+  // Side chats stay out of the main chat list; history (this menu and Ctrl+Y) lists them.
+  const sideChats = loadSideChats();
   const shownHistory = (tasks ?? []).filter((t) => titleOf(t).toLowerCase().includes(histQuery.trim().toLowerCase()));
 
   const showConnect = providers.length === 0 || connecting;
@@ -930,6 +983,42 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   }, [chat, onApplied]);
   // The chat as turns: each prompt (first message or follow-up) with the replies that came after it.
   const turns: Turn<AgentEvent>[] = turnsOf(chat?.events ?? []);
+  // Compaction dividers ("Context compacted — N messages summarized"), placed where the summarized part ends.
+  const dividers = dividerSlots(turns, compactionsOf(chat?.events ?? []));
+  const divider = (marks: CompactionMark[] | undefined) =>
+    marks?.map((m) => (
+      <details key={m.id} className="compact-divider" data-testid="compact-divider">
+        <summary>
+          <span className="compact-divider-line" aria-hidden="true" />
+          <span className="compact-divider-label small">
+            Context compacted — {m.summarized} message{m.summarized === 1 ? '' : 's'} summarized{m.auto ? ' (automatic)' : ''}
+          </span>
+          <span className="compact-divider-line" aria-hidden="true" />
+        </summary>
+        <div className="compact-divider-summary small">
+          <p className="muted">The agent now gets this summary instead of the earlier messages. The full history stays here.</p>
+          <RichText text={m.summary} />
+        </div>
+      </details>
+    ));
+  // Hover actions on a message. Fork needs the chat to be idle (a fork copies what is recorded).
+  const msgActions = (forkId: string | null, sideQuote: string | null, sideId: string | null) =>
+    (forkId || sideQuote !== null) && (
+      <div className="msg-actions" role="toolbar" aria-label="Message actions">
+        {forkId && (
+          <button type="button" className="msg-action" disabled={busy || !!active} title="Fork from here: a new chat with the conversation up to this message" onClick={() => void forkAt(forkId)}>
+            <Icon name="fork" />
+            <span>Fork from here</span>
+          </button>
+        )}
+        {sideQuote !== null && sideId && (
+          <button type="button" className="msg-action" disabled={busy || !!active} title="Ask in side chat: a side question about this answer, kept out of this thread" onClick={() => void openSide(sideId, sideQuote)}>
+            <Icon name="message" />
+            <span>Ask in side chat</span>
+          </button>
+        )}
+      </div>
+    );
   // Patches belong to the turn whose events name them; any not named (older records) show under the last turn.
   const claimed = new Set((chat?.events ?? []).map((e) => e.artifactId).filter((x): x is string => !!x));
   const pendingIds = new Set(pending.map((p) => p.patch.id));
@@ -1056,10 +1145,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <p className="muted small hist-empty">{tasks && tasks.length > 0 ? 'No chats match.' : 'No chats yet.'}</p>
               ) : (
                 <ul className="hist-list">
-                  {shownHistory.map((t) => {
+                  {forkRows(shownHistory, loadForkLinks()).map(({ chat: t, depth, parent }) => {
                     const isOpen = OPEN.includes(t.status);
                     return (
-                      <li key={t.id} className="hist-item" aria-current={open === t.id ? 'true' : undefined}>
+                      <li key={t.id} className="hist-item" data-fork={parent ? '' : undefined} style={depth ? ({ '--fork-depth': depth } as CSSProperties) : undefined} aria-current={open === t.id ? 'true' : undefined}>
                         {renaming === t.id ? (
                           <input
                             className="hist-rename"
@@ -1086,7 +1175,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                               setHistOpen(false);
                             }}
                           >
-                            <span className="hist-title">{titleOf(t)}</span>
+                            <span className="hist-title">
+                              {parent ? (
+                                <span className="fork-mark" role="img" aria-label={`Forked from ${titleOf(parent)}`}>
+                                  <Icon name="fork" />
+                                </span>
+                              ) : null}
+                              {titleOf(t)}
+                            </span>
                             <span className="muted small">
                               {when(t.createdAt)} · {statusLabel(t.status)}
                             </span>
@@ -1200,11 +1296,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               const quiet = !last && t.replies.length === 0 && arts.length === 0 && fails.length === 0;
               return (
                 <Fragment key={t.events[0]?.id ?? i}>
+                  {divider(dividers.get(i))}
                   <div className="msg msg-user">
                     <span className="avatar user" aria-hidden="true">
                       <Icon name="user" />
                     </span>
                     <p className="bubble">{t.asked || <span className="muted">Prompt not recorded for this task.</span>}</p>
+                    {!running && msgActions(userEventId(t), null, null)}
                   </div>
                   {!quiet && (
                     <div className="msg msg-assistant" data-agent={kind ?? undefined}>
@@ -1229,6 +1327,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                         {t.replies.map((m, j) => (
                           <RichText key={j} text={m} />
                         ))}
+                        {!running && t.replies.length > 0 && (() => {
+                          const replyId = lastReplyEventId(t);
+                          return msgActions(replyId, t.replies.join('\n\n'), replyId);
+                        })()}
                         {arts.map((p) => {
                           const item = pending.find((x) => x.patch.id === p.id);
                           return (
@@ -1334,7 +1436,30 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 </Fragment>
               );
             })}
+          {chat && openTask && divider(dividers.get(turns.length))}
+          {chat && chatNote && (
+            <p className="muted small chat-note" role="status" data-testid="chat-note">
+              {chatNote}
+            </p>
+          )}
         </div>
+
+        {side && (
+          <SideChat
+            key={side.id}
+            api={api}
+            sideId={side.id}
+            providers={providers}
+            providerId={providerId}
+            Text={RichText}
+            initialPrompt={side.prompt}
+            onClose={() => setSide(null)}
+            onBringBack={(draft) => {
+              setPrompt((cur) => `${cur}${cur && !/\n$/.test(cur) ? '\n\n' : ''}${draft}`.slice(0, 8000));
+              requestAnimationFrame(() => [...document.querySelectorAll<HTMLTextAreaElement>('#asst-prompt')].find((el) => el.offsetParent !== null)?.focus());
+            }}
+          />
+        )}
 
         {!hasFolder && (
           <p className="composer-notice" role="status">
@@ -1427,6 +1552,16 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               }
             }}
             onKeyDown={(e) => {
+              // Ctrl+Shift+Enter: ask what is typed in a side chat about this chat instead of the main thread.
+              if (e.key === 'Enter' && e.shiftKey && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (open && openTask && !active && !busy) {
+                  const carry = prompt;
+                  setPrompt('');
+                  void openSide(undefined, undefined, carry);
+                }
+                return;
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 e.currentTarget.form?.requestSubmit();
@@ -1536,6 +1671,25 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               <Icon name="chevronDown" />
             </label>
             </div>
+            {open && openTask && (
+              <div className="opts-row">
+                <span className="opts-label" aria-hidden="true">Context</span>
+                <button
+                  type="button"
+                  className="pill-select"
+                  data-testid="compact-now"
+                  disabled={compacting || busy || !!active || !isLoginCli(selected)}
+                  title="Summarize this chat so far with the selected agent. Later messages send the summary instead of the full history; the history stays visible here."
+                  onClick={() => {
+                    setOptsOpen(false);
+                    void compactNow();
+                  }}
+                >
+                  <Icon name="layers" />
+                  <span>{compacting ? 'Compacting…' : 'Compact now'}</span>
+                </button>
+              </div>
+            )}
             <div className="opts-row">
             <span className="opts-label" aria-hidden="true">Skills</span>
             <span className="skills-anchor">
@@ -1575,6 +1729,23 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               </span>
             )}
             <span className="composer-spacer" />
+            {open && openTask && (
+              <button
+                type="button"
+                className="icon-btn side-chat-btn"
+                aria-label="Ask in side chat"
+                data-testid="side-chat-open"
+                title="Ask in side chat (Ctrl+Shift+Enter): a side question about this chat that stays out of the main thread"
+                disabled={busy || !!active}
+                onClick={() => {
+                  const carry = prompt;
+                  setPrompt('');
+                  void openSide(undefined, undefined, carry);
+                }}
+              >
+                <Icon name="message" />
+              </button>
+            )}
             <button
               type="button"
               className="pill-select mode-pill file-chip"
@@ -1681,37 +1852,37 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           </ul>
           <h3 className="side-h">Tools</h3>
           <ul className="tool-list">
-            {TOOLS.map((t) => (
+            {/* Only what the agent can actually do in this mode; tools it cannot use are not listed. */}
+            {TOOLS.filter((t) => t.on || (actMode && (t.name === 'Run command' || t.name === 'Run tests'))).map((t) => (
               <li key={t.name} className="tool-row" title={`${t.note}. Fixed by the safety policy.`}>
                 <Icon name={t.icon} />
                 <span>{t.name}</span>
                 <span className="tool-state" data-on={t.on}>
-                  {t.on ? 'Allowed' : actMode && (t.name === 'Run command' || t.name === 'Run tests') ? 'Asks first' : 'Not available yet'}
+                  {t.on ? 'Allowed' : 'Asks first'}
                 </span>
               </li>
             ))}
           </ul>
         </section>
 
-        <section className="card side-card" aria-labelledby="approvals-h" data-empty={pending.length === 0 ? '' : undefined}>
+        {/* Shown only while patches wait (with their count); an empty "nothing waiting" card was noise. */}
+        {pending.length > 0 ? (
+        <section className="card side-card" aria-labelledby="approvals-h">
           <h3 id="approvals-h" className="side-h">
-            Waiting for approval {pending.length > 0 && <span className="count">{pending.length}</span>}
+            Waiting for approval <span className="count">{pending.length}</span>
           </h3>
-          {pending.length === 0 ? (
-            <p className="muted small">No patches waiting.</p>
-          ) : (
-            <ul className="side-list">
-              {pending.map((item) => (
-                <li key={item.patch.id}>
-                  <button type="button" className="side-item" onClick={() => setOpen(item.taskId)} title={item.patch.path}>
-                    <Icon name="fileCode" />
-                    <span className="side-item-text">{item.patch.path}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul className="side-list">
+            {pending.map((item) => (
+              <li key={item.patch.id}>
+                <button type="button" className="side-item" onClick={() => setOpen(item.taskId)} title={item.patch.path}>
+                  <Icon name="fileCode" />
+                  <span className="side-item-text">{item.patch.path}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
+        ) : null}
 
         <section className="card side-card grow" aria-labelledby="history-h">
           <h3 id="history-h" className="side-h">
@@ -1726,11 +1897,16 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             <p className="muted small">No agent tasks yet.</p>
           ) : (
             <ul className="side-list">
-              {tasks.filter((t) => !chatQuery.trim() || titleOf(t).toLowerCase().includes(chatQuery.trim().toLowerCase())).map((t) => {
+              {forkRows(tasks.filter((t) => !isSideChat(t, sideChats) && (!chatQuery.trim() || titleOf(t).toLowerCase().includes(chatQuery.trim().toLowerCase()))), loadForkLinks()).map(({ chat: t, depth, parent }) => {
                 const isOpen = OPEN.includes(t.status);
                 return (
-                  <li key={t.id} className="history-row" aria-current={open === t.id ? 'true' : undefined}>
-                    <button type="button" className="side-item" onClick={() => setOpen(t.id)} title={when(t.createdAt)}>
+                  <li key={t.id} className="history-row" data-fork={parent ? '' : undefined} style={depth ? ({ '--fork-depth': depth } as CSSProperties) : undefined} aria-current={open === t.id ? 'true' : undefined}>
+                    <button type="button" className="side-item" onClick={() => setOpen(t.id)} title={parent ? `Forked from ${titleOf(parent)} · ${when(t.createdAt)}` : when(t.createdAt)}>
+                      {parent ? (
+                        <span className="fork-mark" role="img" aria-label={`Forked from ${titleOf(parent)}`}>
+                          <Icon name="fork" />
+                        </span>
+                      ) : null}
                       <span className="task-status dot" data-status={t.status} aria-hidden="true" />
                       <span className="side-item-text">
                         {titleOf(t)}

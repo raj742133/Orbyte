@@ -59,7 +59,15 @@ describe('tasks:search and tasks:fork', () => {
     const { h, appended } = make();
     const r = (await h['tasks:fork']({ taskId: 'a' })) as { status: string };
     expect(r.status).toBe('completed');
-    expect(appended).toEqual([{ id: 'f', type: 'model.response', summary: 'model.response', payload: { message: 'Fixed the handler in auth.ts' } }]);
+    expect(appended).toEqual([
+      { id: 'f', type: 'model.response', summary: 'model.response', payload: { message: 'Fixed the handler in auth.ts' } },
+      { id: 'f', type: 'fork.created', summary: 'Forked', payload: { fromTaskId: 'a', upToEventId: null, messages: 2, nativeSession: null, side: false } },
+    ]);
+  });
+
+  it('refuses a cut point that is not a message of the chat', () => {
+    const { h } = make();
+    expect(() => h['tasks:fork']({ taskId: 'a', upToEventId: 'nope' })).toThrow(/not in this chat/);
   });
 
   it('refuses to fork a chat from another folder', () => {

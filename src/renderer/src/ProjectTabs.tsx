@@ -2,7 +2,7 @@
 // dot (running agents), a + to open another, and an Agents popover that lists what is running where.
 // Right-click a tab (or Shift+F10) to give the project a colour; it shows as the tab's dot and a stripe under the tab, and
 // is shared with the Agent layout's sidebar (project-colors.ts).
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { Icon } from './icons';
 import type { ProjectSummary } from '../../shared/schemas/projects';
 import { isMacPlatform, projectKeyHint } from './app-shortcuts';
@@ -41,9 +41,45 @@ export function ProjectTabs({ list, current, onSelect, onAdd, onClose, labelOf }
       window.removeEventListener('keydown', esc);
     };
   }, [menu]);
+  // The strip shrinks, then scrolls; once it overflows, a ▾ menu lists every open project (there is no cap on how many).
+  const stripRef = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [allOpen, setAllOpen] = useState(false);
+  const allRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const check = () => setOverflow(el.scrollWidth > el.clientWidth + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [list.length, labelOf]);
+  // Keep the active tab in view inside the strip (only the strip scrolls, never the window).
+  useEffect(() => {
+    const el = stripRef.current;
+    const tab = el?.querySelector<HTMLElement>('.project-tab[data-active]');
+    if (!el || !tab) return;
+    const l = tab.offsetLeft - el.offsetLeft;
+    if (l < el.scrollLeft) el.scrollLeft = l;
+    else if (l + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = l + tab.offsetWidth - el.clientWidth;
+  }, [current, overflow, list.length]);
+  useEffect(() => {
+    if (!allOpen) return;
+    const away = (e: MouseEvent) => !allRef.current?.contains(e.target as Node) && setAllOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setAllOpen(false);
+    window.addEventListener('mousedown', away);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('mousedown', away);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [allOpen]);
   return (
-    <nav className="project-tabs" aria-label="Open projects">
-      <div role="tablist" className="project-tablist">
+    <nav className="project-tabs" aria-label="Open projects" data-overflow={overflow ? '' : undefined}>
+      <div role="tablist" className="project-tablist" ref={stripRef}>
         {list.map((p, i) => {
           const color = colorOf(p.name, colors);
           return (
@@ -60,11 +96,10 @@ export function ProjectTabs({ list, current, onSelect, onAdd, onClose, labelOf }
               setMenu({ folder: p.name, x: e.clientX, y: e.clientY });
             }}
           >
-            <button type="button" role="tab" aria-selected={p.id === current} className="project-tab-main" title={i < 9 ? `${label(p, i)} (${projectKeyHint(i + 1, mac)})` : undefined} aria-keyshortcuts={i < 9 ? `${mac ? 'Meta' : 'Control'}+${i + 1}` : undefined} onClick={() => onSelect(p.id)}>
+            <button type="button" role="tab" aria-selected={p.id === current} className="project-tab-main" title={i < 9 ? `${label(p, i)} (${projectKeyHint(i + 1, mac)})` : label(p, i)} aria-keyshortcuts={i < 9 ? `${mac ? 'Meta' : 'Control'}+${i + 1}` : undefined} onClick={() => onSelect(p.id)}>
               <span className="project-dot" data-open={p.name ? '' : undefined} data-running={p.agents > 0 ? '' : undefined} aria-hidden="true" />
-              <span className="project-tab-name">{label(p, i)}</span>
-              {p.agents > 0 ? <span className="project-tab-count">{p.agents} running</span> : null}
-              {i < 9 && list.length > 1 ? <kbd className="project-kbd" aria-hidden="true">{projectKeyHint(i + 1, mac)}</kbd> : null}
+              <span className="project-tab-name" title={label(p, i)}>{label(p, i)}</span>
+              {p.agents > 0 ? <span className="project-tab-count" title={`${p.agents} running`}>{p.agents}</span> : null}
             </button>
             {p.id !== 'default' || p.name ? (
               <button type="button" className="project-tab-close" aria-label={`Close ${label(p, i)}`} onClick={() => onClose(p)}>
@@ -98,10 +133,38 @@ export function ProjectTabs({ list, current, onSelect, onAdd, onClose, labelOf }
             </button>
           </div>
         ) : null}
-        <button type="button" className="project-tab-add" aria-label="Open another project" title="Open another project" onClick={onAdd}>
-          <Icon name="plus" />
-        </button>
       </div>
+      {overflow ? (
+        <div className="project-all" ref={allRef}>
+          <button type="button" className="project-all-btn" aria-label="All open projects" title="All open projects" aria-haspopup="menu" aria-expanded={allOpen} onClick={() => setAllOpen((o) => !o)}>
+            <Icon name="chevronDown" />
+          </button>
+          {allOpen ? (
+            <ul className="ctx-menu project-all-menu" role="menu" aria-label="Open projects">
+              {list.map((p, i) => (
+                <li key={p.id} role="none">
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={p.id === current}
+                    onClick={() => {
+                      setAllOpen(false);
+                      onSelect(p.id);
+                    }}
+                  >
+                    <span className="project-dot" data-open={p.name ? '' : undefined} data-running={p.agents > 0 ? '' : undefined} style={colorOf(p.name, colors) ? ({ '--proj-color': colorOf(p.name, colors) } as CSSProperties) : undefined} aria-hidden="true" />
+                    <span className="project-all-name">{label(p, i)}</span>
+                    {i < 9 ? <kbd>{projectKeyHint(i + 1, mac)}</kbd> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      <button type="button" className="project-tab-add" aria-label="Open another project" title="Open another project" onClick={onAdd}>
+        <Icon name="plus" />
+      </button>
       {/* Shown only while something runs: with nothing running it was an unlabelled-looking "AGENTS" word in the title bar. */}
       {running.length ? (
       <div className="project-agents">

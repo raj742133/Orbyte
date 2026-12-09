@@ -91,6 +91,7 @@ export const CHANNELS = [
   'tasks:run',
   'tasks:cancel',
   'tasks:undo',
+  'tasks:compact',
   'context:status',
   'context:read',
   'context:proposals',

@@ -78,6 +78,9 @@ test('IDE layout: the Board opens beside the Assistant, draws in, focus stays in
   await expect(prompt).toBeVisible();
   await expect(page.locator('.draw-select')).toHaveValue('flow.excalidraw');
   await expectDrawnIn(text);
+  // The docked Assistant is one readable column (no context column squeezing the chat).
+  await expect(page.locator('.area-assistant .asst-side')).toBeHidden();
+  expect((await page.locator('.area-assistant .asst-chat').boundingBox())!.width).toBeGreaterThan(300);
   await expect(prompt).toBeFocused();
   await expect(prompt).toHaveValue('draw the request flow');
   await page.waitForTimeout(1500); // longer than the board's save debounce: nothing may be written back

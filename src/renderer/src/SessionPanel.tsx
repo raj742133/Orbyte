@@ -25,6 +25,38 @@ export function contextPercent(u?: Pick<UsageEvent, 'contextTokens' | 'contextWi
   if (!u?.contextTokens || !u.contextWindow) return null;
   return Math.max(1, Math.min(100, Math.round((u.contextTokens / u.contextWindow) * 100)));
 }
+// Collapsible sections: the folded ones are remembered (one UI preference for every project).
+const FOLDS_KEY = 'orbyte:session-folds';
+function loadFolds(): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(FOLDS_KEY) ?? '[]') as unknown;
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+function Section({ id, title, folds, toggle, extra, children }: { id: string; title: string; folds: Set<string>; toggle(id: string): void; extra?: ReactNode; children: ReactNode }) {
+  const folded = folds.has(id);
+  return (
+    <div className="sp-section" data-folded={folded ? '' : undefined}>
+      <div className="sp-h-row">
+        <h3 className="sp-h">
+          <button type="button" className="sp-fold" aria-expanded={!folded} aria-controls={`sp-sec-${id}`} onClick={() => toggle(id)}>
+            <Icon name="chevronDown" />
+            {title}
+          </button>
+        </h3>
+        {folded ? null : extra}
+      </div>
+      {folded ? null : (
+        <div className="sp-body" id={`sp-sec-${id}`}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+const SHOW_MAX = 50;
 const ago = (t: number, now = Date.now()) => {
   const s = Math.max(0, Math.round((now - t) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
@@ -198,9 +230,24 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
     if (git?.branch) void navigator.clipboard?.writeText(git.branch).then(() => toast('Copied branch name.')).catch(() => undefined);
   };
 
+  const [folds, setFolds] = useState(loadFolds);
+  const toggle = (id: string) =>
+    setFolds((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem(FOLDS_KEY, JSON.stringify([...next]));
+      } catch {
+        /* a preference */
+      }
+      return next;
+    });
+  const sec = { folds, toggle };
+
   return (
     <section className="session-panel" aria-label="Session">
-      <h3 className="sp-h">Environment</h3>
+      <Section id="environment" title="Environment" {...sec}>
       <Row icon="cpu" label="This computer" />
       <Row icon="folder" label={folder ?? 'No folder open'} value={info?.root} title={info?.root} />
       {git?.isRepo && git.branch ? (
@@ -215,8 +262,9 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
       ) : null}
       <Row icon="fileText" label="Instructions" onClick={folder ? () => setDialog('instructions') : undefined} title={folder ? 'Edit CLAUDE.md' : 'Open a folder first'} />
       <Row icon="sparkles" label="Memory" onClick={folder ? () => setDialog('memory') : undefined} title={folder ? 'Project memory' : 'Open a folder first'} />
+      </Section>
 
-      <h3 className="sp-h">Context</h3>
+      <Section id="context" title="Context" {...sec}>
       <div className="sp-ctx" role="group" aria-label="Context">
         {pct === null ? (
           <span className="muted small">Shows after the first run.</span>
@@ -229,8 +277,9 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
           </>
         )}
       </div>
+      </Section>
 
-      <h3 className="sp-h">Connectors</h3>
+      <Section id="connectors" title="Connectors" {...sec}>
       {providers.length ? (
         <ul className="sp-list">
           {providers.map((p) => (
@@ -244,46 +293,53 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
       ) : (
         <p className="small muted">No providers set up. Add one in Settings.</p>
       )}
+      </Section>
 
-      <h3 className="sp-h">Outputs</h3>
+      <Section id="outputs" title="Outputs" {...sec}>
       {outputs.length ? (
         <ul className="sp-list">
-          {outputs.slice(0, 8).map((f) => (
+          {outputs.slice(0, SHOW_MAX).map((f) => (
             <li key={f.path} className="sp-item">
               <Icon name="file" />
               <button type="button" className="linklike sp-path" title={f.path} onClick={() => void useWs.getState().followChange(f.path)}>{f.path}</button>
             </li>
           ))}
-          {outputs.length > 8 ? <li className="small muted">+{outputs.length - 8} more</li> : null}
+          {outputs.length > SHOW_MAX ? <li className="small muted">+{outputs.length - SHOW_MAX} more</li> : null}
         </ul>
       ) : (
         <p className="small muted">New files appear here.</p>
       )}
+      </Section>
 
-      <div className="sp-h-row">
-        <h3 className="sp-h">Changes</h3>
-        {git?.isRepo ? (
-          <div className="sp-seg" role="group" aria-label="Show changes">
-            <button type="button" aria-pressed={!onlySession} onClick={() => setOnlySession(false)}>All</button>
-            <button type="button" aria-pressed={onlySession} title={openId ? 'Only files the open chat changed' : 'Only files the assistant changed since Orbyte started'} onClick={() => setOnlySession(true)}>{openId ? 'This chat' : 'This session'}</button>
-          </div>
-        ) : null}
-      </div>
+      <Section
+        id="changes"
+        title={changes.length ? `Changes · ${changes.length}` : 'Changes'}
+        {...sec}
+        extra={
+          git?.isRepo ? (
+            <div className="sp-seg" role="group" aria-label="Show changes">
+              <button type="button" aria-pressed={!onlySession} onClick={() => setOnlySession(false)}>All</button>
+              <button type="button" aria-pressed={onlySession} title={openId ? 'Only files the open chat changed' : 'Only files the assistant changed since Orbyte started'} onClick={() => setOnlySession(true)}>{openId ? 'This chat' : 'This session'}</button>
+            </div>
+          ) : null
+        }
+      >
       {changes.length ? (
         <ul className="sp-list">
-          {changes.slice(0, 8).map((f) => (
+          {changes.slice(0, SHOW_MAX).map((f) => (
             <li key={f.path} className="sp-item">
               <span className="sp-badge" aria-hidden="true">{(f.worktree.trim() || f.index.trim() || 'M').slice(0, 1)}</span>
               <button type="button" className="linklike sp-path" title={f.path} onClick={() => void useWs.getState().followChange(f.path)}>{f.path}</button>
             </li>
           ))}
-          {changes.length > 8 ? <li className="small muted">+{changes.length - 8} more</li> : null}
+          {changes.length > SHOW_MAX ? <li className="small muted">+{changes.length - SHOW_MAX} more (see the Git tab)</li> : null}
         </ul>
       ) : (
         <p className="small muted">{!git?.isRepo ? 'Not a git repository.' : onlySession && allChanges.length ? 'The assistant has not changed any of these files this session.' : 'Working tree is clean.'}</p>
       )}
+      </Section>
 
-      <h3 className="sp-h">Background tasks</h3>
+      <Section id="tasks" title="Background tasks" {...sec}>
       {running.length + recent.length ? (
         <ul className="sp-list">
           {[...running, ...recent].map((t) => (
@@ -297,6 +353,7 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
       ) : (
         <p className="small muted">Nothing running.</p>
       )}
+      </Section>
 
       {dialog === 'instructions' && folder ? <InstructionsDialog folder={folder} onClose={() => setDialog(null)} /> : null}
       {dialog === 'memory' ? (

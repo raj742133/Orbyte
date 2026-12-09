@@ -5,7 +5,6 @@ import { AppError } from './errors';
 import { which } from './process';
 import { readToolStatus } from './tool-status';
 import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY } from '../shared/schemas/context';
-import { MAX_PROJECTS } from '../shared/schemas/projects';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
 import { CHANNELS } from '../shared/ipc/channels';
 import type { Settings } from '../shared/schemas/app';
@@ -284,6 +283,19 @@ The agent may read files here and propose changes. Each change still needs your 
       },
       onProgress: (e) => mainWindow?.webContents.send('tasks:progress', e),
       onUsage: (u) => mainWindow?.webContents.send('tasks:usage', u),
+      // Auto-compaction (Settings > Chat): read per run.
+      compaction: () => {
+        const s = settings.get();
+        return { auto: s.autoCompact, percent: s.compactAt };
+      },
+      // The compaction summary: the same provider as a one-shot job (Claude Code: no tools, no saved session; agy: lean).
+      summarize: async (p, job) => {
+        const client = await modelClientFor(p, { reveal: (sid) => secrets.reveal(sid), cwd: job.cwd, onRun: () => {}, isolated: true, lean: true, ...(job.model ? { model: job.model } : {}) });
+        const turn = (await client.next({ prompt: job.prompt, history: job.history, signal: job.signal })) as { message?: unknown };
+        if (job.signal.aborted) throw new AppError('PROVIDER_FAILED', 'Compaction was cancelled');
+        if (typeof turn?.message !== 'string' || !turn.message.trim()) throw new AppError('PROVIDER_FAILED', 'The summary came back empty');
+        return turn.message;
+      },
       // Antigravity has no Orbyte MCP tools, so it adds to-dos and draws boards through approved patches: refresh those panels too.
       onPatchesApplied: ({ root, paths }) => {
         if (root !== ctx.workspace.workspace()?.root) return; // a mission worktree, not the project's own files
@@ -450,7 +462,7 @@ The preview will load this local server in an isolated window. Its pages are unt
     }
     if (!Array.isArray(roots)) return;
     let first = true;
-    for (const root of roots.filter((r): r is string => typeof r === 'string').slice(0, MAX_PROJECTS)) {
+    for (const root of roots.filter((r): r is string => typeof r === 'string')) {
       const c = first ? project : makeProject(`p${nextProject++}`);
       try {
         await c.workspace.open(async () => root);
@@ -614,7 +626,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       }));
     },
     'projects:open': () => {
-      if (projects.list().length >= MAX_PROJECTS) throw new AppError('BUSY', `At most ${MAX_PROJECTS} projects can be open. Close one first.`);
+      // No cap on open projects (round 8): each one costs only its own agents/terminals, which are created on demand.
       const c = makeProject(`p${nextProject++}`);
       projects.add(c);
       mainWindow?.webContents.send('projects:changed', { at: Date.now() });
@@ -769,7 +781,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     })),
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
-    ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),
+    ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo', 'tasks:compact'], (c) => taskRunHandlers(c.runner)),
     ...scopedHandlers(projects, ['tasks:list', 'tasks:search', 'tasks:fork', 'tasks:external', 'tasks:searchExternal'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
     ...scopedHandlers(projects, CONTEXT_KEYS, (c) => contextHandlers(contextService, () => c.workspace.workspace(), {
       info: (id) => {

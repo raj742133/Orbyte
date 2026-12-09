@@ -106,10 +106,21 @@ describe('AssistantPane approvals', () => {
     expect(screen.queryByText('No patches waiting.')).toBeNull();
   });
 
-  it('says so when nothing is waiting', async () => {
+  it('shows no approvals card when nothing is waiting', async () => {
     const { api } = fakeApi({ pending: [], tasks: [] });
     render(<AssistantPane api={api} context={{ project: 'C:\\proj' }} />);
-    expect(await screen.findByText('No patches waiting.')).toBeTruthy();
+    expect(await screen.findByText('No agent tasks yet.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Waiting for approval/ })).toBeNull();
+    expect(screen.queryByText('No patches waiting.')).toBeNull();
+  });
+
+  it('lists only the tools the agent can use', async () => {
+    const { api } = fakeApi({ pending: [], tasks: [] });
+    render(<AssistantPane api={api} context={{ project: 'C:\\proj' }} />);
+    await screen.findByText('No agent tasks yet.');
+    expect(screen.getByText('Read files')).toBeTruthy();
+    expect(screen.queryByText('Use browser')).toBeNull();
+    expect(screen.queryByText('Not available yet')).toBeNull();
   });
 
   it('renders the pending patch as text with Approve and Reject once its chat is opened', async () => {

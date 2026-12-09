@@ -48,7 +48,7 @@ import {
   TerminalWriteRequest,
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
-import { AgentEvent, ApprovalDecisionRequest, ApprovalPreview, ApprovalPreviewRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
+import { AgentEvent, ApprovalDecisionRequest, ApprovalPreview, ApprovalPreviewRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskCompactRequest, TaskCompactResult, TaskForkRequest, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
 import { BrowserReadRequest, BrowserReadResult } from '../schemas/browser';
 import { WebBounds, WebClear, WebEmpty, WebGo, WebNav, WebState, WebTabAction } from '../schemas/web';
 import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
@@ -183,7 +183,7 @@ export const CONTRACT = {
   'tasks:searchExternal': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ id: z.string().max(40), title: z.string().max(120), snippet: z.string().max(400) }).strict()).max(10), permission: 'read' },
   'tasks:search': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ taskId: z.string(), snippet: z.string() }).strict()), permission: 'read' },
   'tasks:external': { request: scopedNone, response: z.array(z.object({ id: z.string().uuid(), title: z.string().max(100), updatedAt: z.number() }).strict()), permission: 'read' },
-  'tasks:fork': { request: scoped(TaskIdRequest), response: TaskRun, permission: 'write' },
+  'tasks:fork': { request: scoped(TaskForkRequest), response: TaskRun, permission: 'write' },
   'tasks:events': { request: TaskIdRequest, response: z.array(AgentEvent), permission: 'read' },
   'tasks:export': { request: TaskIdRequest, response: TaskExport, permission: 'read' },
   // Deleting history is a write: blocked in safe mode, refused for open tasks.
@@ -194,6 +194,8 @@ export const CONTRACT = {
   // Stopping only ever reduces activity, so it stays available.
   // Reverting the agent's applied patches writes files, so it is a write (blocked in safe mode).
   'tasks:undo': { request: scoped(TaskIdRequest), response: TaskUndoResult, permission: 'write' },
+  // Compaction runs the chat's provider once (a no-tools summary job) and records the summary, so it is a write.
+  'tasks:compact': { request: scoped(TaskCompactRequest), response: TaskCompactResult, permission: 'write' },
   'context:status': { request: scopedNone, response: ContextStatus, permission: 'read' },
   'context:read': { request: scoped(ContextFileRequest), response: ContextReadResult, permission: 'read' },
   'context:proposals': { request: scopedNone, response: ContextProposalsResult, permission: 'read' },

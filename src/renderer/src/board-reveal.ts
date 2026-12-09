@@ -148,6 +148,26 @@ export const prefersReducedMotion = (): boolean => {
   }
 };
 
+/**
+ * Auto-fit after an agent drew (and on panel resize until the user moves the view): zoom and scroll so every element is
+ * on screen with a margin. Uses Excalidraw 0.18.1's `scrollToContent(elements, { fitToViewport, viewportZoomFactor,
+ * animate, duration, maxZoom })` (checked in node_modules/@excalidraw/excalidraw/dist/types/.../App.d.ts). Only the view
+ * changes (appState scroll/zoom), never the elements, so the saved file is untouched. Reduced motion: no animation.
+ */
+export const FIT_VIEWPORT_SHARE = 0.86;
+export const FIT_MAX_ZOOM = 1.5;
+export function fitOptions(reduced: boolean): { fitToViewport: true; viewportZoomFactor: number; animate: boolean; duration: number; maxZoom: number } {
+  return { fitToViewport: true, viewportZoomFactor: FIT_VIEWPORT_SHARE, animate: !reduced, duration: 400, maxZoom: FIT_MAX_ZOOM };
+}
+type FitApi<E> = { getSceneElements: () => readonly E[]; scrollToContent: (target: readonly E[], opts: ReturnType<typeof fitOptions>) => void };
+/** Fits the board's visible elements in view. False (and nothing called) for an empty board. */
+export function fitBoard<E extends { isDeleted?: boolean }>(api: FitApi<E>, reduced: boolean = prefersReducedMotion()): boolean {
+  const els = api.getSceneElements().filter((e) => !e.isDeleted);
+  if (!els.length) return false;
+  api.scrollToContent(els, fitOptions(reduced));
+  return true;
+}
+
 // Which board an agent just drew on, per project: App opens the Board view, and the Board panel (mounted lazily, maybe
 // only now) reveals that drawing instead of showing it all at once. Consumed once.
 // Only fresh requests count: one left behind (the panel was already open and handled the change itself) expires.

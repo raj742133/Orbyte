@@ -167,6 +167,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:discover': () => ({ skills: [], truncated: false }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),
+    'tasks:compact': () => ({ compacted: false, messages: 0 }),
     ...over,
   };
 }

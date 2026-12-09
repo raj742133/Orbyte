@@ -39,7 +39,7 @@ export function WorkspaceTitle({ useWs }: { useWs: WorkspaceStore }) {
       onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true }))}
     >
       <Icon name="search" />
-      <span>{info ? info.name : 'No folder open'}</span>
+      <span title={info ? 'Search files' : 'No folder open'}>{info ? 'Search files' : 'No folder open'}</span>
       <kbd>Ctrl+P</kbd>
     </button>
   );

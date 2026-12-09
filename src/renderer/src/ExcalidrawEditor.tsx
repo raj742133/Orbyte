@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Excalidraw, MainMenu, getSceneVersion, restore, serializeAsJSON, useHandleLibrary } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types';
 import { parseScene } from './excalidraw-scene';
-import { prefersReducedMotion, revealFrame, revealOrder, revealTiming, type RevealEl } from './board-reveal';
+import { fitBoard, prefersReducedMotion, revealFrame, revealOrder, revealTiming, type RevealEl } from './board-reveal';
 
 const LIBRARY_KEY = 'orbyte.excalidraw.library';
 const libraryAdapter = {
@@ -51,6 +51,8 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
   const drawGen = useRef(0);
   /** True while elements are being drawn in: the scene on screen is not the file, so nothing is reported or flushed. */
   const revealing = useRef(false);
+  /** The user moved the view or edited since the last auto-fit: a panel resize then keeps their view. */
+  const userMoved = useRef(false);
   const host = useRef<HTMLDivElement>(null);
   const initial = useRef(parseScene(text));
   useHandleLibrary({ excalidrawAPI: api as ExcalidrawImperativeAPI, adapter: libraryAdapter });
@@ -65,6 +67,28 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
     cancelAnimationFrame(frame.current);
     drawGen.current++;
   }, []);
+  // Panel resized: keep the whole drawing in view, until the user pans, zooms or edits (then their view is kept).
+  useEffect(() => {
+    const h = host.current;
+    if (!api || !h || typeof ResizeObserver === 'undefined') return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    let first = true;
+    const obs = new ResizeObserver(() => {
+      if (first) {
+        first = false; // the initial callback is the mount, not a resize
+        return;
+      }
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (!userMoved.current && !revealing.current && fitBoard(api as never)) h.dataset['fits'] = String(Number(h.dataset['fits'] ?? 0) + 1);
+      }, 150);
+    });
+    obs.observe(h);
+    return () => {
+      clearTimeout(t);
+      obs.disconnect();
+    };
+  }, [api]);
 
   // The file changed from outside (an agent wrote the diagram, or it was reloaded): show the new text without remounting.
   // The user's viewport (scroll and zoom) is kept; only a board that was empty is fitted to its new content. Elements the
@@ -96,6 +120,9 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
     const finish = () => {
       show(r.elements);
       mark(r.elements.filter((e) => !e.isDeleted).length, false);
+      // The agent's drawing is complete: bring all of it into view (view only; the file is not changed).
+      userMoved.current = false;
+      if (fitBoard(api as never) && host.current) host.current.dataset['fits'] = String(Number(host.current.dataset['fits'] ?? 0) + 1);
       if (!revealing.current) return;
       // Change callbacks of the last frames can still be on their way: stop ignoring them only after they have landed,
       // then take the final scene's version as the baseline for real edits.
@@ -162,6 +189,8 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
       ref={host}
       className="excalidraw-host"
       data-testid="excalidraw-host"
+      onPointerDownCapture={() => (userMoved.current = true)}
+      onWheelCapture={() => (userMoved.current = true)}
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
           e.preventDefault();
