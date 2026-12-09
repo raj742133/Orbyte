@@ -1,13 +1,15 @@
 import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useIsActive, useProjectId } from './project-api';
+import { useApi, useIsActive, useProjectId } from './project-api';
+import { setPendingReveal } from './board-reveal';
 import { SIGN_IN_EVENT } from './AssistantPane';
 import { Icon, type IconName } from './icons';
 import { getDesign, mirrorsSides, subscribeDesign } from './design';
 import { GO_PANE_EVENT } from './app-shortcuts';
-import { type LayoutMode, type SideArea, SIDE_AREAS, TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
+import { type LayoutMode, type SideArea, TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
 import { applyAppearance } from './theme';
+import { StatusLine } from './StatusLine';
 
 const PANELS = [
   { name: 'Explorer', area: 'explorer', icon: 'folder', hint: 'No folder open.' },
@@ -32,28 +34,28 @@ type ChangesTab = 'changes' | 'git';
 const CODE_TREE_KEY = 'orbyte:code-tree';
 
 type Area = (typeof PANELS)[number]['area'];
-// IDE rail (Alt+1..9 follows it). Code is the Explorer (the editor is always beside it, so it has no button of its own);
-// Search opens Find in files. Explorer and Source Control share one side panel; the rail switches between them.
-// Rarely used views sit in the More menu.
-type RailItem = { key: string; name: string; icon: IconName; area?: Area; search?: true };
+// IDE dock (Alt+1..7 follows it): the seven views used every day. Code is the Explorer (the editor is always beside it,
+// so it has no button of its own); Find in files is the search button in the Explorer (and Ctrl+Shift+F). Explorer and
+// Source Control share one side panel; the dock switches between them. Everything else is in the More menu, and every
+// view stays reachable from the View menu and the command bar.
+type RailItem = { key: string; name: string; icon: IconName; area: Area };
 const panelItem = (a: Area, name?: string): RailItem => {
   const p = PANELS.find((x) => x.area === a)!;
   return { key: a, name: name ?? p.name, icon: p.icon, area: a };
 };
 const RAIL: RailItem[] = [
   { ...panelItem('explorer', 'Code'), icon: 'code' },
-  { key: 'search', name: 'Search', icon: 'search', search: true },
   panelItem('scm'),
   panelItem('assistant'),
   panelItem('terminal'),
   panelItem('draw'),
   panelItem('browser'),
   panelItem('notes'),
-  panelItem('missions'),
-  panelItem('skills'),
 ];
-const MORE: RailItem[] = [panelItem('session'), { ...panelItem('editor'), name: 'Editor' }];
-const findInFiles = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, shiftKey: true, bubbles: true }));
+const MORE: RailItem[] = [panelItem('missions'), panelItem('skills'), panelItem('session'), { ...panelItem('editor'), name: 'Editor' }, panelItem('help')];
+// Agent layout top bar: the everyday side panes as tabs; the rest under More (also in the View menu and command bar).
+const SIDE_MAIN: readonly SideArea[] = ['code', 'draw', 'browser', 'notes', 'session'];
+const SIDE_MORE: readonly SideArea[] = ['skills', 'missions', 'help'];
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
 type View = 'workspace' | 'assistant' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help';
 const FULL_VIEWS: readonly string[] = ['assistant', 'session', 'skills', 'notes', 'draw', 'browser', 'missions', 'help'];
@@ -115,12 +117,14 @@ interface Props {
   title?: ReactNode;
   /** File / Edit / View menu bar next to the brand; receives the pane switcher. */
   menu?: (goTo: (area: Area) => void) => ReactNode;
+  /** Project tabs (IDE layout), shown after the menu bar in the title bar. */
+  tabs?: ReactNode;
   /** Extra status-bar items: before the version, and on the right. */
   statusStart?: ReactNode;
   statusEnd?: ReactNode;
 }
 
-export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd }: Props) {
+export function App({ useStore, slots = {}, title, menu, tabs, statusStart, statusEnd }: Props) {
   const settings = useStore((s) => s.settings);
   const info = useStore((s) => s.info);
   const loaded = useStore((s) => s.loaded);
@@ -136,6 +140,9 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   const [sideOpen, setSideOpen] = useState(true); // chat layout: the side pane is shown (the top-right tabs open and close it)
   const [changesTab, setChangesTab] = useState<ChangesTab>('changes'); // Agent layout: Changes & Git pane shows Changes or Git
   const [moreOpen, setMoreOpen] = useState(false); // IDE rail: the More menu
+  // IDE layout: the Board was opened by an agent drawing on it, so the Assistant stays docked beside it (focus stays in
+  // the composer). Any navigation by the user ends it.
+  const [boardLive, setBoardLive] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const [panelPrefs, setPanelPrefsState] = useState<PanelPrefs>(loadPanelPrefs);
   // Chat layout, Code side pane: the file tree beside the editor can be hidden (kept for every project).
@@ -171,6 +178,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
   // The layout is shared by every project (see layout-mode.ts); a flip made elsewhere is followed by the effect below.
   const seenLayout = useRef(layout);
   const applyLayout = (next: LayoutMode) => {
+    setBoardLive(false);
     setSideFull(false);
     setSideOpen(true);
     if (next === 'chat') markSeen(side);
@@ -203,6 +211,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
     } else setSide(area);
   };
   const goTo = (area: Area) => {
+    setBoardLive(false);
     // Agent layout: every pane has an equivalent here, so nothing switches layouts. Source control is the Git tab of
     // Changes & Git; the Terminal opens under the editor in the Code pane.
     if (layout === 'chat' && (area === 'scm' || area === 'session')) {
@@ -362,8 +371,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       if (d.area) goTo(d.area);
       else if (d.index != null) {
         const p = RAIL[d.index];
-        if (p?.search) findInFiles();
-        else if (p?.area) goTo(p.area);
+        if (p) goTo(p.area);
       } else if (d.cycle) {
         const regions = [...document.querySelectorAll<HTMLElement>('[id^="region-"]')].filter((el) => el.offsetParent !== null && el.getClientRects().length > 0);
         if (!regions.length) return;
@@ -377,6 +385,27 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
     window.addEventListener(GO_PANE_EVENT, h);
     return () => window.removeEventListener(GO_PANE_EVENT, h);
   });
+
+  // An agent drew on a board in this project (draw_flow / add_note, or an approved board patch): show the Board, without
+  // taking focus, so the drawing is seen being made (DrawPanel / board-reveal.ts draw it in). Only the project on screen.
+  const api = useApi();
+  useEffect(
+    () =>
+      api.events?.on('agent:changed', (e) => {
+        if (e.kind !== 'board' || e.projectId !== projectId || !isActive) return;
+        setPendingReveal(projectId, e.path);
+        if (layout === 'chat') {
+          markSeen('draw');
+          setModePrefs({ layout, side: 'draw' });
+          setSideOpen(true);
+        } else if (view !== 'draw') {
+          markSeen('draw');
+          setView('draw');
+          // Keep the Assistant on screen when the user was working in it.
+          setBoardLive(view === 'workspace' || view === 'assistant');
+        }
+      }),
+  );
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -411,6 +440,7 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
       data-codetree={layout === 'chat' && side === 'code' ? (treeShown ? 'shown' : 'hidden') : undefined}
       data-changestab={layout === 'chat' && side === 'session' ? changesTab : undefined}
       data-term={panelPrefs.term ? 'open' : 'closed'}
+      data-boardlive={layout === 'ide' && view === 'draw' && boardLive ? '' : undefined}
       data-resizing={dragging ? '' : undefined}
       style={sizeStyle as CSSProperties}
       onFocus={onFocus}
@@ -422,30 +452,68 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
             Orbyte
           </h1>
           {menu?.(goTo)}
+          {tabs}
         </div>
         <div className="topbar-title">{title}</div>
         <div className="topbar-right">
           {layout === 'chat' && (
             <div role="tablist" aria-label="Side pane" className="side-tablist">
-              {SIDE_AREAS.map((a) => {
+              {SIDE_MAIN.map((a) => {
                 const p = sideMeta(a);
-                const iconOnly = a === 'help';
                 return (
                   <button
                     key={a}
                     type="button"
                     role="tab"
                     className="side-tab"
-                    data-icon-only={iconOnly ? '' : undefined}
                     aria-selected={sideOpen && side === a}
-                    title={sideOpen && side === a ? `Close ${p.name}` : a === 'help' ? 'Help (F1)' : `Open ${p.name}`}
+                    title={sideOpen && side === a ? `Close ${p.name}` : `Open ${p.name}`}
                     onClick={() => toggleSide(a)}
                   >
                     <Icon name={p.icon} />
-                    {iconOnly ? <span className="visually-hidden">{p.name}</span> : p.name}
+                    {p.name}
                   </button>
                 );
               })}
+              <div className="rail-more side-more" ref={moreRef}>
+                <button
+                  type="button"
+                  className="side-tab"
+                  data-icon-only=""
+                  aria-label="More views"
+                  title="More views"
+                  aria-haspopup="menu"
+                  aria-expanded={moreOpen}
+                  aria-current={sideOpen && SIDE_MORE.includes(side) ? 'true' : undefined}
+                  onClick={() => setMoreOpen((o) => !o)}
+                >
+                  <Icon name="more" />
+                </button>
+                {moreOpen ? (
+                  <ul className="ctx-menu rail-more-menu side-more-menu" role="menu" aria-label="More views">
+                    {SIDE_MORE.map((a) => {
+                      const p = sideMeta(a);
+                      return (
+                        <li key={a} role="none">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-current={sideOpen && side === a ? 'true' : undefined}
+                            onClick={() => {
+                              setMoreOpen(false);
+                              if (!(sideOpen && side === a)) toggleSide(a);
+                            }}
+                          >
+                            <Icon name={p.icon} />
+                            <span>{p.name}</span>
+                            {a === 'help' ? <kbd>F1</kbd> : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </div>
             </div>
           )}
           <div className="layout-toggle" role="group" aria-label="Layout" title="Switch layout (Ctrl+Alt+L)">
@@ -480,11 +548,11 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
             key={p.key}
             type="button"
             className="rail-btn"
-            aria-label={p.search ? 'Search in files' : `Go to ${p.name}`}
-            aria-current={p.area && active === p.area ? 'true' : undefined}
+            aria-label={`Go to ${p.name}`}
+            aria-current={active === p.area ? 'true' : undefined}
             data-open={p.area === 'terminal' && panelPrefs.term && view === 'workspace' ? '' : undefined}
-            title={p.area === 'terminal' ? `${p.name} (Ctrl+\`)` : p.search ? 'Search in files (Ctrl+Shift+F)' : p.name}
-            onClick={() => (p.search ? findInFiles() : p.area === 'terminal' && active === 'terminal' ? toggleTerminal() : p.area && goTo(p.area))}
+            title={p.area === 'terminal' ? `${p.name} (Ctrl+\`)` : p.name}
+            onClick={() => (p.area === 'terminal' && active === 'terminal' ? toggleTerminal() : goTo(p.area))}
           >
             <Icon name={p.icon} />
           </button>
@@ -510,13 +578,15 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
                     type="button"
                     role="menuitem"
                     aria-label={`Go to ${m.name}`}
+                    aria-current={active === m.area ? 'true' : undefined}
                     onClick={() => {
                       setMoreOpen(false);
-                      if (m.area) goTo(m.area);
+                      goTo(m.area);
                     }}
                   >
                     <Icon name={m.icon} />
                     <span>{m.name}</span>
+                    {m.area === 'help' ? <kbd>F1</kbd> : null}
                   </button>
                 </li>
               ))}
@@ -524,16 +594,6 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
           ) : null}
         </div>
         <span className="rail-spacer" />
-        <button
-          type="button"
-          className="rail-btn"
-          aria-label="Go to Help"
-          aria-current={active === 'help' ? 'true' : undefined}
-          title="Help (F1)"
-          onClick={() => goTo('help')}
-        >
-          <Icon name="help" />
-        </button>
         <button
           ref={triggerRef}
           type="button"
@@ -642,6 +702,8 @@ export function App({ useStore, slots = {}, title, menu, statusStart, statusEnd 
           )}
           <span className="status-version">{info?.version ? `v${info.version}` : loaded ? 'Unknown version' : 'Loading…'}</span>
         </span>
+        {/* The window's session line lives in the on-screen project's status bar: one bar, not two. */}
+        {isActive && <StatusLine />}
         <span className="status-end">
           {statusEnd}
           {info?.startupMs != null && <span className="status-low">Started in {info.startupMs} ms</span>}

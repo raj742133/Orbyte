@@ -164,8 +164,15 @@ test('Agent layout: Skills tab, usage meters, and a single add-project spot (the
   await expect(page.locator('.project-tabs')).toBeVisible();
   await page.getByRole('button', { name: 'Agent', exact: true }).click();
   await expect(page.locator('.project-tabs')).toBeHidden();
-  await page.getByRole('tab', { name: 'Skills' }).click();
+  // The top bar keeps the everyday panes as tabs; Skills, Missions and Help are under More.
+  const sideTabs = await page.getByRole('tablist', { name: 'Side pane' }).getByRole('tab').allTextContents();
+  expect(sideTabs.map((t) => t.trim())).toEqual(['Code', 'Board', 'Browser', 'Notes', 'Changes & Git']);
+  await page.getByRole('tablist', { name: 'Side pane' }).getByRole('button', { name: 'More views' }).click();
+  const more = await page.getByRole('menu', { name: 'More views' }).getByRole('menuitem').allTextContents();
+  expect(more.map((t) => t.trim())).toEqual(['Skills', 'Missions', 'HelpF1']);
+  await page.getByRole('menuitem', { name: 'Skills' }).click();
   await expect(page.locator('.area-skills')).toBeVisible();
+  await expect(page.getByRole('tablist', { name: 'Side pane' }).getByRole('button', { name: 'More views' })).toHaveAttribute('aria-current', 'true');
   // The memory panel follows the folder that was opened before it was shown.
   await expect(page.getByText('Open a folder first')).toHaveCount(0);
   const usage = page.getByRole('region', { name: 'Usage' });
@@ -245,21 +252,38 @@ test('Agent layout: menus and shortcuts open panes here (Source control in Chang
     await page.getByRole('menuitem', { name: item === 'Explorer' ? 'Code (Explorer)' : item, exact: true }).click();
     await expect(wb).toHaveAttribute('data-layout', 'chat');
   }
-  // Alt+3 (rail order: Source Control) also stays here.
-  await page.keyboard.press('Alt+3');
+  // Alt+2 (dock order: Source Control) also stays here.
+  await page.keyboard.press('Alt+2');
   await expect(wb).toHaveAttribute('data-layout', 'chat');
   await expect(wb).toHaveAttribute('data-changestab', 'git');
 });
 
-test('IDE rail: essentials visible, Changes and Editor under More', async () => {
+test('IDE dock: seven everyday views; Missions, Skills, Changes, Editor and Help under More; Search in the Explorer', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   const names = await page.locator('.rail > .rail-btn, .rail > .rail-more > .rail-btn').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-  expect(names).toEqual(['Go to Code', 'Search in files', 'Go to Source Control', 'Go to Assistant', 'Go to Terminal', 'Go to Board', 'Go to Browser', 'Go to Notes', 'Go to Missions', 'Go to Skills', 'More views', 'Go to Help', 'Settings']);
+  expect(names).toEqual(['Go to Code', 'Go to Source Control', 'Go to Assistant', 'Go to Terminal', 'Go to Board', 'Go to Browser', 'Go to Notes', 'More views', 'Settings']);
   await page.getByRole('button', { name: 'More views' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Go to Changes' })).toBeVisible();
+  const more = await page.locator('.rail-more-menu [role=menuitem]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  expect(more).toEqual(['Go to Missions', 'Go to Skills', 'Go to Changes', 'Go to Editor', 'Go to Help']);
   await page.getByRole('menuitem', { name: 'Go to Changes' }).click();
   await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'session');
-  await page.getByRole('button', { name: 'Search in files' }).click();
+  // Ctrl+Shift+F still opens Find in files from any view, with the keyboard in its search field.
+  await page.keyboard.press('Control+Shift+F');
+  await expect(page.locator('.finder')).toBeVisible();
+  await expect(page.locator('.finder-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.finder')).toBeHidden();
+  // Missions and Help from the More menu; the More button is marked while one of its views shows.
+  await page.getByRole('button', { name: 'More views' }).click();
+  await page.getByRole('menuitem', { name: 'Go to Missions' }).click();
+  await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'missions');
+  await expect(page.getByRole('button', { name: 'More views' })).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('button', { name: 'More views' }).click();
+  await page.getByRole('menuitem', { name: 'Go to Help' }).click();
+  await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'help');
+  // The search button sits in the Code view's Explorer.
+  await page.getByRole('button', { name: 'Go to Code' }).click();
+  await page.getByRole('region', { name: 'Explorer' }).getByRole('button', { name: 'Search in files' }).click();
   await expect(page.locator('.finder')).toBeVisible();
 });
 

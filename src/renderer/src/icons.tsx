@@ -1,9 +1,8 @@
 // Lucide icons (ISC licence), fetched once with `better-icons get lucide:<name>` and inlined:
 // no runtime icon CDN, no network. chevron*, file, gitBranch, x, plus, square, search, logo were added in the UI pass
 // (lucide shapes; `logo` is Orbyte's own mark). Decorative only: every use sits next to a visible text label.
-// Three sets are drawn per icon and CSS shows one by design: Tabler (Warp, Drift), Lucide (Glass), Lucide + duotone/solid (Bento).
+// Orbyte draws the Lucide shapes with a soft duotone fill, and a few solid glyphs (BENTO) in place of their line versions.
 import type { ReactNode } from 'react';
-import { TABLER } from './icons-tabler';
 
 const ICONS = {
   folder: <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />,
@@ -171,9 +170,8 @@ const ICONS = {
   book: <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />,
 } satisfies Record<string, ReactNode>;
 
-/* Bento design: the same Lucide shapes, drawn rounder and with a soft duotone fill (DUO) so tiles read as filled objects
-   rather than wire. Only disclosure triangles and the send/stop glyphs stay solid. Every icon is rendered with both
-   sets and CSS shows one, so switching design never re-renders the tree. */
+/* The same Lucide shapes, drawn rounder and with a soft duotone fill (DUO) so tiles read as filled objects rather than
+   wire. Only disclosure triangles and the send/stop glyphs are solid: those are drawn instead of the line version. */
 const BENTO: Partial<Record<keyof typeof ICONS, ReactNode>> = {
   send: <path d="M2 21l21-9L2 3v7l14 2-14 2z" />,
   chevronRight: <path d="M9 5.5l8 6.5-8 6.5z" />,
@@ -205,13 +203,13 @@ export function Icon({ name }: { name: IconName }) {
       aria-hidden="true"
       focusable="false"
     >
-      {TABLER[name] ? <g className="ig-tab">{TABLER[name]}</g> : null}
-      <g className="ig-std">{ICONS[name]}</g>
       {BENTO[name] ? (
         <g className="ig-alt" fill="currentColor" stroke="none" fillRule="evenodd">
           {BENTO[name]}
         </g>
-      ) : null}
+      ) : (
+        <g className="ig-std">{ICONS[name]}</g>
+      )}
     </svg>
   );
 }

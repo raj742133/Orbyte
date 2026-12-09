@@ -102,13 +102,14 @@ export function ProjectTabs({ list, current, onSelect, onAdd, onClose, labelOf }
           <Icon name="plus" />
         </button>
       </div>
+      {/* Shown only while something runs: with nothing running it was an unlabelled-looking "AGENTS" word in the title bar. */}
+      {running.length ? (
       <div className="project-agents">
         <button type="button" className="project-agents-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          Agents{running.length ? ` (${running.reduce((n, p) => n + p.agents, 0)})` : ''}
+          Agents ({running.reduce((n, p) => n + p.agents, 0)})
         </button>
         {open ? (
           <div className="project-agents-pop" role="dialog" aria-label="Running agents">
-            {running.length === 0 ? <p className="muted">No agents running.</p> : null}
             {running.map((p) => (
               <button
                 key={p.id}
@@ -126,6 +127,7 @@ export function ProjectTabs({ list, current, onSelect, onAdd, onClose, labelOf }
           </div>
         ) : null}
       </div>
+      ) : null}
     </nav>
   );
 }

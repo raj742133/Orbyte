@@ -1,12 +1,11 @@
-// Design theme: a pure UI preference that swaps the whole look (layout, shapes, type, icons) while the app's
-// behaviour stays the same. Kept in localStorage and exposed as data-design on the root so CSS and the icon
-// renderer can switch without touching the theme (dark/light) or accent settings.
-// Bento is the default and leads the list; the keys stay as they were so saved preferences keep working.
-export const DESIGNS = ['bento', 'warp', 'drift', 'glass'] as const;
+// Design: Orbyte is the only look (light, dark or system). The old Mono / Slate / Aurora designs were removed
+// (see docs/CHANGELOG-DECISIONS.md, 2026-12-09); the key stays "bento" and is still exposed as data-design on the root,
+// so CSS written against [data-design='bento'] keeps applying. A stored value from an older build is migrated on load.
+export const DESIGNS = ['bento'] as const;
 export type Design = (typeof DESIGNS)[number];
-export const DESIGN_LABELS: Record<Design, string> = { bento: 'Orbyte', warp: 'Mono', drift: 'Slate', glass: 'Aurora' };
+export const DESIGN_LABELS: Record<Design, string> = { bento: 'Orbyte' };
 export const DEFAULT_DESIGN: Design = 'bento';
-/** A design key from its key or its shown name ("orbyte", "mono"), case-insensitive. */
+/** A design key from its key or its shown name ("orbyte"), case-insensitive. */
 export const designFromName = (s: string): Design | null => {
   const v = s.trim().toLowerCase();
   return (DESIGNS as readonly string[]).includes(v) ? (v as Design) : (DESIGNS.find((d) => DESIGN_LABELS[d].toLowerCase() === v) ?? null);
@@ -20,15 +19,16 @@ let current: Design | null = null;
 
 const isDesign = (v: unknown): v is Design => typeof v === 'string' && (DESIGNS as readonly string[]).includes(v);
 
+/** Any stored design (warp, drift, glass, the old glass switch) becomes Orbyte, and the store is rewritten once. */
 function load(): Design {
   try {
     const v = localStorage.getItem(DESIGN_KEY);
-    if (isDesign(v)) return v;
-    // Earlier builds only had an on/off glass switch.
-    return localStorage.getItem(LEGACY_GLASS_KEY) === '1' ? 'glass' : DEFAULT_DESIGN;
+    if (v !== DEFAULT_DESIGN) localStorage.setItem(DESIGN_KEY, DEFAULT_DESIGN);
+    localStorage.removeItem(LEGACY_GLASS_KEY);
   } catch {
-    return DEFAULT_DESIGN;
+    /* a blocked store: nothing to migrate */
   }
+  return DEFAULT_DESIGN;
 }
 
 export function getDesign(): Design {
@@ -37,7 +37,7 @@ export function getDesign(): Design {
 }
 
 export function applyDesign(d: Design = getDesign(), root: HTMLElement = document.documentElement): void {
-  root.dataset['design'] = d;
+  root.dataset['design'] = isDesign(d) ? d : DEFAULT_DESIGN;
 }
 
 export function setDesign(d: Design): void {
@@ -52,7 +52,7 @@ export function setDesign(d: Design): void {
   listeners.forEach((l) => l());
 }
 
-/** Whether the design puts the Assistant on the left and the Explorer on the right. */
+/** Orbyte puts the Assistant on the left and the Explorer on the right. */
 export const mirrorsSides = (d: Design): boolean => d === 'bento';
 
 export function subscribeDesign(l: Listener): () => void {

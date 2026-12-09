@@ -55,11 +55,11 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         kind: 'terms',
         items: [
-          ['IDE', 'Explorer, editor, terminal and the Assistant docked beside them. The rail (Alt+1…9) has Code, Search, Source Control, Assistant, Terminal, Board, Browser, Notes, Missions and Skills; Changes and Editor are under More (⋯). Projects are tabs.'],
+          ['IDE', 'Explorer, editor, terminal and the Assistant docked beside them. The dock (Alt+1…7) has Code, Source Control, Assistant, Terminal, Board, Browser and Notes; Missions, Skills, Changes, Editor and Help are under More (⋯). Search in files (Ctrl+Shift+F) is the search button in the Explorer. Projects are tabs.'],
           ['Agent', 'The conversation in the middle, a sidebar of projects and chats on the left, and one side pane on the right: Code (with the terminal under the editor), Board, Browser, Notes, Changes & Git, Skills, Missions or Help. Menus, shortcuts and the command bar open these panes here and never switch layouts. Click the open tab again, or ×, to close the pane; Full width gives it the whole window.'],
         ],
       },
-      { kind: 'p', text: 'The choice applies to every project and is kept between sessions. Designs (Orbyte, Mono, Slate, Aurora), light or dark, and the accent are in Settings; "design slate" in the command bar works too.' },
+      { kind: 'p', text: 'The choice applies to every project and is kept between sessions. Light, dark or system, and the accent are in Settings > Appearance.' },
     ],
   },
   {
