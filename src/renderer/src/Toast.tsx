@@ -54,7 +54,7 @@ function ToastItem({ item }: { item: Item }) {
       <Icon name={item.kind === 'error' ? 'circleAlert' : 'info'} />
       <span>{item.text}</span>
       <button type="button" className="toast-x" aria-label="Dismiss" onClick={() => leave(item.id)}>
-        ×
+        <Icon name="x" />
       </button>
     </div>
   );

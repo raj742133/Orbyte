@@ -21,6 +21,12 @@ vi.mock('@xterm/xterm', () => ({
     registerLinkProvider() {
       return { dispose() {} };
     }
+    attachCustomKeyEventHandler() {}
+    clear() {}
+    clearSelection() {}
+    select() {}
+    scrollToLine() {}
+    buffer = { active: { length: 0, getLine: () => undefined } };
     open() {}
     focus() {}
     reset() {}

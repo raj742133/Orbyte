@@ -1,5 +1,5 @@
 // Phase 4 gate: approval-first runtime with a scripted fake model, real workspace files and a real SQLite recorder.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { createPatchEngine } from '../../src/main/patch/engine';
 import { openDatabase } from '../../src/main/persistence/db';
 import { createRecorder } from '../../src/main/agent/recorder';
 import { createAgentRuntime, createApprovalBroker, type ModelClient } from '../../src/main/agent/runtime';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 async function until(cond: () => boolean) {
@@ -17,10 +18,10 @@ async function until(cond: () => boolean) {
 }
 
 async function setup(turns: unknown[], files: Record<string, string> = { 'f.txt': 'one\ntwo\n' }, maxSteps?: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-agent-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-agent-'));
   for (const [n, c] of Object.entries(files)) writeFileSync(join(dir, n), c);
   const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)));
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-agent-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-agent-db-'));
   const db = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!;
   const recorder = createRecorder(db);
   const broker = createApprovalBroker();

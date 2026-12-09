@@ -2,10 +2,11 @@
 // process (standing in for one started from another IDE). Native approval dialogs are answered by overriding
 // dialog.showMessageBox in main (no production bypass). No external network is reached.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 const hasChrome = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].some(existsSync);
 test.skip(!hasChrome, 'no Chrome/Edge installed');
@@ -36,7 +37,7 @@ const hits = async (): Promise<string[]> => (await fetch(`http://127.0.0.1:${por
 test.beforeAll(async () => {
   srv = spawn(process.execPath, ['-e', SERVER], { env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'inherit'] });
   port = await new Promise<number>((ok) => srv.stdout!.on('data', (d: Buffer) => /PORT (\d+)/.test(String(d)) && ok(Number(/PORT (\d+)/.exec(String(d))![1]))));
-  const env = { ...process.env, ORBYTE_USER_DATA_DIR: mkdtempSync(join(tmpdir(), 'orbyte-e2e-lc-')) } as Record<string, string>;
+  const env = { ...process.env, ORBYTE_USER_DATA_DIR: makeTempDir(join(tmpdir(), 'orbyte-e2e-lc-')) } as Record<string, string>;
   delete env['ELECTRON_RENDERER_URL'];
   delete env['ELECTRON_RUN_AS_NODE'];
   app = await electron.launch({ args: ['.'], env });
@@ -49,7 +50,9 @@ test.beforeAll(async () => {
     (dialog as { showMessageBox: unknown }).showMessageBox = async (_w: unknown, o: { detail?: string; message?: string }) => ((g.__asked.push(`${o.message} ${o.detail ?? ''}`), { response: g.__answer, checkboxChecked: false }));
   });
   await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
-  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Browser' }).click();
+  // Live Chrome and the dev-server attach live in the Browser view's Live Chrome mode.
+  await page.getByRole('button', { name: 'Live Chrome' }).click();
 });
 test.afterAll(async () => {
   await app?.close();
@@ -128,3 +131,6 @@ test('live Chrome: full screen toggles and Close Chrome ends it', async () => {
   await live.getByRole('button', { name: 'Close Chrome' }).click();
   await expect(live.getByText('Chrome off')).toBeVisible();
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

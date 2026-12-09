@@ -3,10 +3,11 @@
 // addresses are refused, and the native view steps aside for a dialog (it would otherwise paint over it).
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
@@ -28,7 +29,7 @@ test.beforeEach(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-browser-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-browser-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'readme.txt'), 'hello');
@@ -100,3 +101,6 @@ test('Browser tab loads pages, isolates them, turns popups into tabs, blocks dow
   });
   await expect(page.locator('.browser-notice')).toContainText('Downloads are blocked', { timeout: 10_000 });
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

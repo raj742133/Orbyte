@@ -2,6 +2,8 @@
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { AppError } from './errors';
+import { which } from './process';
+import { readToolStatus } from './tool-status';
 import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY } from '../shared/schemas/context';
 import { MAX_PROJECTS } from '../shared/schemas/projects';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
@@ -12,7 +14,7 @@ import { isTrustedSender } from './ipc/trust';
 import { openDatabase, scrubBackups, type OpenResult } from './persistence/db';
 import { createAppProtocolHandler } from './protocol';
 import { log, redactor } from './redact';
-import { checkForUpdate } from './update-check';
+import { checkForUpdate, downloadInstaller, latestInstaller, UPDATE_REPO } from './update-check';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createSecretsService } from './secrets';
 import { createGithubAuth } from './github/auth';
@@ -22,6 +24,7 @@ import { cloneRepo } from './git';
 import { createProviderRegistry } from './providers/registry';
 import { providerHandlers } from './providers/handlers';
 import { diagramContext } from './agent/diagram-hint';
+import { openFileForAgent } from './agent/open-file';
 import { createRecorder } from './agent/recorder';
 import { createCheckpointStore } from './patch/checkpoints';
 import { createApprovalBroker } from './agent/runtime';
@@ -33,10 +36,12 @@ import { createLiveChrome } from './live-chrome';
 import { createWebBrowser, type WebBrowser } from './browser';
 import { createProjectContext, type ProjectContext } from './project-context';
 import { createPreviewMcp } from './preview-mcp';
+import { AgentChangedEvent, EditorHighlightEvent } from '../shared/schemas/editor';
+import { TODO_PATH } from '../shared/todo-md';
 import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
 import { discoverSkills } from './skills/discover';
-import { discoverClaudeConfig, readClaudeItem, writeClaudeItem, createClaudeItem } from './skills/claude-config';
+import { discoverClaudeConfig, readClaudeItem, writeClaudeItem, copyClaudeItem, createClaudeItem, readClaudeToggles, setClaudeToggles } from './skills/claude-config';
 import { readAgyQuota } from './providers/agy-usage';
 import { readClaudeQuota } from './providers/claude-usage';
 import { createSkills, skillsHandlers } from './skills/installer';
@@ -59,6 +64,10 @@ import { createVoice, voiceHandlers } from './voice';
 import { createExternalBrowser } from './external-browser';
 import { VoiceProgress } from '../shared/schemas/voice';
 import { workspaceHandlers } from './workspace-session';
+import { createIdeBridge, selectionParams, type IdeBridge } from './ide-bridge/server';
+import { lockDirFor } from './ide-bridge/lock-file';
+import { locateForDiff, resolveForSelection, type ProjectRoot } from './ide-bridge/locate';
+import { IdeDiffEvent, IdeStatus } from '../shared/schemas/ide';
 import { allowedOrigins, APP_ORIGIN, createWindowOptions, devCsp, hardenSession, hardenWebContents, loopbackOrigin, windowColors } from './window';
 
 const isDevBuild = import.meta.env.DEV;
@@ -85,6 +94,14 @@ const MAX_TOTAL_TERMINALS = 6;
 let nextTerminalId = 1;
 const WORKSPACE_KEYS = ['workspace:open', 'workspace:current', 'workspace:list', 'workspace:read', 'workspace:write', 'workspace:mkdir', 'workspace:rename', 'workspace:delete', 'workspace:reveal', 'workspace:files', 'workspace:search', 'git:status', 'git:diff', 'git:stage', 'git:unstage', 'git:commit', 'git:info', 'git:branches', 'git:checkout', 'git:createBranch', 'git:fetch', 'git:pull', 'git:push', 'github:publishCheck', 'github:publish', 'github:pulls', 'github:issues', 'github:createPull', 'git:discard', 'git:amend', 'git:undoCommit', 'git:log', 'git:show', 'git:stashList', 'git:stashPush', 'git:stashPop', 'git:stashDrop', 'git:resolveConflict'] as const;
 let skillContext: ((prompt: string) => Promise<{ lines: string[]; names: string[] }>) | null = null;
+/** Claude Code IDE bridge (created in start()); terminals read its port for CLAUDE_CODE_SSE_PORT. */
+let ideBridge: IdeBridge | null = null;
+/** Test and E2E runs keep their lock files out of the user's real ~/.claude/ide. Packaged builds always use the real one. */
+const ideLockDir = (): string => {
+  if (app.isPackaged) return lockDirFor();
+  if (process.env['ORBYTE_IDE_LOCK_DIR']) return resolve(process.env['ORBYTE_IDE_LOCK_DIR']);
+  return userDataOverride ? join(app.getPath('userData'), 'ide-test-locks') : lockDirFor();
+};
 
 function applyTheme(theme: Settings['theme']): void {
   nativeTheme.themeSource = theme;
@@ -207,7 +224,24 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
     });
     return r.response === 0;
   };
-  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction, boards: () => ctx.workspace.workspace() });
+  const previewMcp = createPreviewMcp({ tools: () => ctx.preview, canWrite: () => !store.safeMode, readPage: (u) => externalBrowser.read(u), approve: approveAgentAction, boards: () => ctx.workspace.workspace(), todos: () => ctx.workspace.workspace(),
+    // Board and to-do writes by a tool: the Draw / To-dos panel re-reads the file (validated; carries no content).
+    changed: (e) => {
+      const v = AgentChangedEvent.safeParse({ projectId: ctx.id, kind: e.kind, path: e.path, at: Date.now() });
+      if (v.success) mainWindow?.webContents.send('agent:changed', v.data);
+    },
+    highlight: {
+      files: () => {
+        const w = ctx.workspace.workspace();
+        return w ? { id: ctx.id, read: (rel: string) => w.read(rel) } : null;
+      },
+      // Validated again before it leaves main; the renderer only draws decorations from it.
+      emit: (e) => {
+        const v = EditorHighlightEvent.safeParse(e);
+        if (v.success) mainWindow?.webContents.send('editor:highlight', v.data);
+      },
+    },
+  });
   const runnerDeps: Omit<TaskRunnerDeps, 'workspace'> = {
       attachmentsDir: join(app.getPath('userData'), 'attachments'),
       limiter: agentSlots,
@@ -215,7 +249,23 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
       recorder,
       broker: approvals,
       provider: (id) => providers.get(id),
-      clientFor: (p, c) => modelClientFor(p, { reveal: (sid) => secrets.reveal(sid), ...c, mcpConfig: async () => previewMcp.config() }),
+      clientFor: (p, c) =>
+        modelClientFor(p, {
+          reveal: (sid) => secrets.reveal(sid),
+          ...c,
+          lean: settings.get().leanChat,
+          mcpConfig: async () => previewMcp.config(),
+          // Antigravity's [[open:path#Lx-y]] markers: same validation and event as the open_file MCP tool. Only for runs
+          // in the project's own folder (a mission worktree's files are not what the editor shows).
+          onOpenFile: (ref) => {
+            const w = ctx.workspace.workspace();
+            if (!w || w.root !== c.cwd) return;
+            void openFileForAgent({ id: ctx.id, read: (rel) => w.read(rel) }, ref, (e) => {
+              const v = EditorHighlightEvent.safeParse(e);
+              if (v.success) mainWindow?.webContents.send('editor:highlight', v.data);
+            }).catch(() => undefined);
+          },
+        }),
       confirmWorkspace: async (root) => {
         if (!mainWindow) return false;
         if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
@@ -234,6 +284,16 @@ The agent may read files here and propose changes. Each change still needs your 
       },
       onProgress: (e) => mainWindow?.webContents.send('tasks:progress', e),
       onUsage: (u) => mainWindow?.webContents.send('tasks:usage', u),
+      // Antigravity has no Orbyte MCP tools, so it adds to-dos and draws boards through approved patches: refresh those panels too.
+      onPatchesApplied: ({ root, paths }) => {
+        if (root !== ctx.workspace.workspace()?.root) return; // a mission worktree, not the project's own files
+        for (const p of paths) {
+          const kind = p === TODO_PATH ? 'todos' : /^drawings\/[^/]+\.excalidraw$/i.test(p) ? 'board' : null;
+          if (!kind) continue;
+          const v = AgentChangedEvent.safeParse({ projectId: ctx.id, kind, path: p, at: Date.now() });
+          if (v.success) mainWindow?.webContents.send('agent:changed', v.data);
+        }
+      },
       onTaskEnd: (e) => {
         mainWindow?.webContents.send('projects:changed', { at: Date.now() });
         // Only when the user is elsewhere; text is built from fixed strings, never from model output.
@@ -311,6 +371,7 @@ The preview will load this local server in an isolated window. Its pages are unt
     terminals: {
       nextId: () => nextTerminalId++,
       canCreate: () => projects.list().reduce((n, c) => n + c.terminals.count, 0) < MAX_TOTAL_TERMINALS,
+      extraEnv: () => ideBridge?.terminalEnv() ?? {},
       sink: {
         data: (e) => mainWindow?.webContents.send('terminal:data', e),
         exit: (e) => mainWindow?.webContents.send('terminal:exit', e),
@@ -327,6 +388,48 @@ The preview will load this local server in an isolated window. Its pages are unt
   const { workspace } = project;
   projects.add(project);
   let nextProject = 1;
+
+  // Claude Code IDE bridge: `claude` in an Orbyte terminal connects here (CLAUDE_CODE_SSE_PORT) and shows its proposed
+  // edits as reviews in Orbyte. Off in safe mode; the Settings switch starts and stops it.
+  const ideRoots = (): ProjectRoot[] =>
+    projects.list().map((c) => ({
+      id: c.id,
+      root: c.workspace.root(),
+      read: async (rel: string) => {
+        const w = c.workspace.workspace();
+        if (!w) throw new AppError('NO_WORKSPACE', 'No folder is open');
+        return w.read(rel);
+      },
+    }));
+  const ideOff: IdeStatus = { enabled: false, port: null, clients: 0, error: null };
+  const ideStatus = (): IdeStatus => (store.safeMode || !settings.get().ideBridge ? ideOff : (ideBridge?.status() ?? { ...ideOff, enabled: true }));
+  ideBridge = createIdeBridge({
+    lockDir: ideLockDir(),
+    ledgerFile: join(app.getPath('userData'), 'ide-locks.json'),
+    version: app.getVersion(),
+    workspaceFolders: () => projects.list().map((c) => c.workspace.root()).filter((r): r is string => !!r),
+    locate: (abs) => locateForDiff(abs, ideRoots()),
+    onDiff: (e) => {
+      const v = IdeDiffEvent.safeParse(e);
+      if (v.success) mainWindow?.webContents.send('ide:diff', v.data);
+    },
+    onStatus: () => mainWindow?.webContents.send('ide:status-changed', ideStatus()),
+    log: (m) => log('warn', m),
+  });
+  const syncIdeBridge = (on: boolean) => {
+    if (on && !store.safeMode) void ideBridge?.start().catch((err: unknown) => log('warn', `IDE bridge did not start: ${err instanceof Error ? err.message : String(err)}`));
+    else void ideBridge?.stop();
+  };
+  syncIdeBridge(settings.get().ideBridge);
+  app.on('will-quit', () => void ideBridge?.stop());
+  const ideFile = async (r: { projectId: string; path: string }) => {
+    const c = projects.get(r.projectId);
+    return resolveForSelection(ideRoots().find((p) => p.id === c.id)!, r.path);
+  };
+  const needIde = (): IdeBridge => {
+    if (!ideBridge || ideStatus().port === null) throw new AppError('NOT_FOUND', 'The Claude Code bridge is off.');
+    return ideBridge;
+  };
   // Restart restores the open folders (Drift parity): their roots are kept in userData/open-projects.json, written when
   // the list changes and read once here. A folder that no longer exists is skipped. E2E runs start clean.
   const openProjectsFile = join(app.getPath('userData'), 'open-projects.json');
@@ -448,8 +551,9 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
       const { confirmWorkspace: _skip, ...deps } = workerDeps.get(c.id)!;
       void _skip;
       m = createMissionService({
-        // Pilot only: an unpackaged build with ORBYTE_E2E_WORKSPACE may set 1-2 workers. Packaged builds always use 1.
-        maxConcurrency: !app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE'] ? Math.min(2, Math.max(1, Number(process.env['ORBYTE_MISSION_CONCURRENCY']) || 1)) : 1,
+        // Pilot only: an unpackaged build with ORBYTE_E2E_WORKSPACE and ORBYTE_MISSION_CONCURRENCY may fix 1-2 workers.
+        // Otherwise the service decides per plan (missionWorkers): 2 for routed plans whose steps all own disjoint paths, else 1.
+        maxConcurrency: !app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE'] && process.env['ORBYTE_MISSION_CONCURRENCY'] ? Math.min(2, Math.max(1, Number(process.env['ORBYTE_MISSION_CONCURRENCY']) || 1)) : undefined,
         workspace: () => c.workspace.workspace(),
         baseDir: join(app.getPath('userData'), 'mission-worktrees', c.id),
         stateDir: join(app.getPath('userData'), 'missions', c.id),
@@ -463,7 +567,11 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
         },
         openWorktree: async (path) => createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(path)), { log: (m2) => log('warn', m2) }),
         taskStatus: (id) => recorder.getTask(id).status,
-        confirm: async ({ root, title, nodes, dirty }) => {
+        providerKind: (id) => providers.get(id)?.kind ?? null,
+        recordFallback: (taskId, info) => {
+          recorder.append(taskId, { type: 'route.fallback', summary: `Retried on Claude Code after Antigravity failed (${info.error.slice(0, 120)})`, payload: info });
+        },
+        confirm: async ({ root, title, nodes, dirty, workers = 1 }) => {
           if (!mainWindow) return false;
           if (!app.isPackaged && process.env['ORBYTE_E2E_WORKSPACE']) return true; // E2E only; ignored in packaged builds
           const r = await dialog.showMessageBox(mainWindow, {
@@ -473,7 +581,7 @@ Orbyte will load it in a separate, signed-out Chrome profile and read the page t
             cancelId: 1,
             noLink: true,
             message: 'Start a mission?',
-            detail: `${title.slice(0, 120)}: ${nodes} step(s), one agent at a time, each in its own git worktree outside this project.
+            detail: `${title.slice(0, 120)}: ${nodes} step(s), ${workers > 1 ? `up to ${workers} agents at once` : 'one agent at a time'}, each in its own git worktree outside this project.
 ${root}
 
 ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length}): ${dirty.slice(0, 5).join(', ')}
@@ -565,7 +673,32 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       }
       return { applied: false };
     },
+    // Welcome screen: which command-line tools are on PATH (looked up only; nothing is run).
+    'app:checkTools': () => ({ claude: !!which('claude'), agy: !!which('agy'), git: !!which('git') }),
+    'app:toolStatus': () => readToolStatus(),
+    'app:openDocs': async ({ page }) => {
+      await shell.openExternal(page === 'claude-setup' ? 'https://code.claude.com/docs/en/setup' : 'https://antigravity.google/docs/cli');
+      return { opened: true };
+    },
     'app:checkUpdate': () => checkForUpdate(app.getVersion()),
+    // Install update: only on this click, only this repository's release installer, and only after a native yes.
+    'app:installUpdate': async () => {
+      const found = await latestInstaller(app.getVersion()).catch(() => null);
+      if (!found) return { started: false, note: 'No newer installer for this computer is in the latest release.' };
+      const opts = { type: 'question' as const, buttons: ['Download and install', 'Cancel'], defaultId: 1, cancelId: 1, message: `Install Orbyte ${found.version}?`, detail: `Downloads ${found.asset.name} (${Math.round(found.asset.size / 1048576)} MB) from github.com/${UPDATE_REPO} and starts its installer. Orbyte closes when the installer starts.` };
+      const yes = (mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)).response === 0;
+      if (!yes) return { started: false, note: 'Cancelled.' };
+      let file: string;
+      try {
+        file = await downloadInstaller(found.asset, join(app.getPath('userData'), 'updates'));
+      } catch (e) {
+        return { started: false, note: (e instanceof Error ? e.message : 'The download failed.').slice(0, 300) };
+      }
+      const err = await shell.openPath(file);
+      if (err) return { started: false, note: `Downloaded to ${file}, but it could not be started: ${err}`.slice(0, 300) };
+      setTimeout(() => app.quit(), 1500);
+      return { started: true, note: `Started the ${found.version} installer.` };
+    },
     'app:getInfo': () => ({
       version: app.getVersion(),
       platform: process.platform,
@@ -573,13 +706,31 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       safeModeReason: publicReason,
       // The renderer asks before 'ready-to-show' fires, so fall back to time-to-first-request.
       startupMs: startupMs ?? Math.round(process.uptime() * 1000),
+      ...(userDataOverride ? { testRun: true } : {}),
     }),
     'settings:get': () => settings.get(),
     'settings:update': (patch) => {
+      const before = settings.get().ideBridge;
       const next = settings.update(patch);
       applyTheme(next.theme);
+      if (next.ideBridge !== before) syncIdeBridge(next.ideBridge);
       return next;
     },
+    'ide:status': () => ideStatus(),
+    'ide:selection': async (r) => {
+      if (ideStatus().clients === 0) return { sent: 0 };
+      const { abs, content } = await ideFile(r);
+      return { sent: needIde().selectionChanged(selectionParams(abs, content, r.startLine, r.endLine)) };
+    },
+    'ide:atMention': async (r) => {
+      if (ideStatus().clients === 0) return { sent: 0 };
+      const { abs } = await ideFile(r);
+      const lines = r.startLine !== undefined && r.endLine !== undefined ? { lineStart: r.startLine - 1, lineEnd: r.endLine - 1 } : {};
+      return { sent: needIde().atMentioned({ filePath: abs, ...lines }) };
+    },
+    'ide:pending': () => (ideStatus().port === null ? [] : needIde().pending()),
+    'ide:diffPreview': ({ id }) => needIde().preview(id),
+    'ide:diffDecide': ({ id, decision, keep }) => (needIde().decide(id, decision, keep), null),
     'secrets:status': () => secrets.status(),
     'secrets:list': () => secrets.list(),
     'secrets:store': (req) => secrets.store(req),
@@ -608,16 +759,18 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     },
     'notion:connect': ({ token }) => notion.connect(token),
     'notion:disconnect': () => notion.disconnect(),
-    ...scopedHandlers(projects, ['notion:status', 'notion:link', 'notion:unlink', 'notion:sync'], (c) => ({
+    ...scopedHandlers(projects, ['notion:status', 'notion:link', 'notion:unlink', 'notion:sync', 'notion:today', 'notion:setDone'], (c) => ({
       'notion:status': () => notion.status(c.workspace.workspace()),
       'notion:link': ({ database }) => notion.link(c.workspace.workspace(), database),
       'notion:unlink': () => notion.unlink(c.workspace.workspace()),
       'notion:sync': ({ todos }) => notion.sync(c.workspace.workspace(), todos),
+      'notion:today': ({ date }) => notion.today(c.workspace.workspace(), date),
+      'notion:setDone': ({ id, done }) => notion.setDone(c.workspace.workspace(), id, done),
     })),
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),
     ...scopedHandlers(projects, ['tasks:run', 'tasks:cancel', 'tasks:undo'], (c) => taskRunHandlers(c.runner)),
-    ...scopedHandlers(projects, ['tasks:list', 'tasks:search', 'tasks:fork', 'tasks:external'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
+    ...scopedHandlers(projects, ['tasks:list', 'tasks:search', 'tasks:fork', 'tasks:external', 'tasks:searchExternal'], (c) => taskListHandlers(recorder, () => c.workspace.workspace())),
     ...scopedHandlers(projects, CONTEXT_KEYS, (c) => contextHandlers(contextService, () => c.workspace.workspace(), {
       info: (id) => {
         const p = providers.get(id);
@@ -635,7 +788,7 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       },
     }, hookManager)),
     ...scopedHandlers(projects, ['preview:start', 'preview:stop', 'preview:status', 'preview:nav', 'preview:device', 'preview:tab', 'preview:go', 'preview:zoom', 'preview:find', 'preview:devtools', 'preview:shot', 'preview:inspect', 'preview:open', 'preview:fullscreen'], (c) => previewHandlers(c.preview)),
-    ...scopedHandlers(projects, ['missions:check', 'missions:start', 'missions:status', 'missions:cancel', 'missions:list', 'missions:review', 'missions:apply', 'missions:discard'], (c) => ({
+    ...scopedHandlers(projects, ['missions:check', 'missions:start', 'missions:status', 'missions:cancel', 'missions:list', 'missions:review', 'missions:apply', 'missions:discard', 'missions:route', 'missions:setNodeAgent'], (c) => ({
       'missions:check': ({ plan }) => missionFor(c).check(plan),
       'missions:start': ({ providerId, plan }) => missionFor(c).start(providerId, plan),
       'missions:status': ({ missionId }) => missionFor(c).status(missionId),
@@ -644,6 +797,8 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       'missions:review': ({ missionId, nodeId }) => missionFor(c).review(missionId, nodeId),
       'missions:apply': ({ missionId, nodeId }) => missionFor(c).apply(missionId, nodeId),
       'missions:discard': ({ missionId }) => missionFor(c).discard(missionId),
+      'missions:route': ({ plan, providerId }) => missionFor(c).route(plan, providerId),
+      'missions:setNodeAgent': ({ missionId, nodeId, agent }) => missionFor(c).setNodeAgent(missionId, nodeId, agent),
     })),
     // AI commit message (R48): a draft proposal only, never a commit. One service per project so cancel reaches the running draft.
     ...scopedHandlers(projects, ['scm:draftCommit', 'scm:draftCancel'], (c) => {
@@ -679,6 +834,13 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     'skills:config': () => discoverClaudeConfig({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null }),
     'skills:readConfig': ({ id }) => readClaudeItem(id),
     'skills:writeConfig': ({ id, text }) => writeClaudeItem(id, text),
+    'skills:copyConfig': ({ id, to }) => copyClaudeItem({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null }, id, to),
+    'skills:toggles': () => readClaudeToggles(join(homedir(), '.claude')),
+    'skills:setToggles': (req) =>
+      setClaudeToggles(join(homedir(), '.claude'), req, async (detail) => {
+        const opts = { type: 'question' as const, buttons: ['Save to settings.json', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: 'Change which Claude Code plugins and skills load?', detail: detail.slice(0, 1500) };
+        return (mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)).response === 0;
+      }),
     'skills:createConfig': (req) => createClaudeItem({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null }, req),
     'usage:claude': () => readClaudeQuota(),
     ...skillsHandlers(skills, () => discoverSkills({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null })),
@@ -696,13 +858,13 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     'chrome:stop': () => liveChrome.stop(),
     'web:state': () => web.state(),
     'web:go': ({ input }) => web.go(input),
-    'web:tab': ({ action, id }) => web.tab(action, id),
+    'web:tab': ({ action, id, profile }) => web.tab(action, id, profile),
     'web:nav': ({ action }) => web.nav(action),
     'web:bounds': (b) => {
       web.setBounds(b);
       return {};
     },
-    'web:clear': () => web.clear(),
+    'web:clear': (req) => web.clear(req?.profile),
     ...scopedHandlers(projects, WORKSPACE_KEYS, (c) => workspaceHandlers(c.workspace, pickFolder)),
     ...scopedHandlers(projects, ['terminal:create', 'terminal:write', 'terminal:resize', 'terminal:kill'], (c) => terminalHandlers(c.terminals)),
   };

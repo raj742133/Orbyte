@@ -48,6 +48,8 @@ export interface Notion {
   link(ws: Workspace | null, database: string): Promise<NotionStatus>;
   unlink(ws: Workspace | null): Promise<NotionStatus>;
   sync(ws: Workspace | null, todos: NotionTodo[]): Promise<NotionSyncResult>;
+  today(ws: Workspace | null, date: string): Promise<{ dateColumn: string | null; items: { id: string; title: string; done: boolean }[] }>;
+  setDone(ws: Workspace | null, id: string, done: boolean): Promise<{ saved: boolean }>;
 }
 
 // ---- response schemas: Notion adds fields over time, so unknown keys are tolerated; the ones we use are checked ----
@@ -411,5 +413,31 @@ export function createNotion(d: NotionDeps): Notion {
     }
   }
 
-  return { status, connect, disconnect, link, unlink: unlinkProject, sync };
+  /** Items dated `date` in the linked database's date column (one named like Date/Due/Day wins), or its open items when it has none. Read only. */
+  async function today(wsIn: Workspace | null, date: string): Promise<{ dateColumn: string | null; items: Remote[] }> {
+    const ws = requireWs(wsIn);
+    const l = await readLink(ws);
+    if (!l) throw new AppError('NOT_FOUND', 'Link a Notion database in the To-do tab first.');
+    const { link } = l;
+    const tok = await token();
+    const db = await call(tok, 'GET', `/databases/${link.databaseId}`, undefined, DatabaseResponse, 'reading the database');
+    const dates = Object.entries(db.properties).filter(([, p]) => p.type === 'date').map(([n]) => n);
+    const dateColumn = dates.find((n) => /date|due|day|when|today/i.test(n)) ?? dates[0] ?? null;
+    const filter = dateColumn ? { property: dateColumn, date: { equals: date } } : { property: link.checkboxProperty, checkbox: { equals: false } };
+    const r = await call(tok, 'POST', `/databases/${link.databaseId}/query`, { page_size: 100, filter }, QueryResponse, "reading today's items");
+    const items = r.results.filter((p) => !p.archived && !p.in_trash).map((p) => remoteOf(p, link)).filter((x): x is Remote => !!x);
+    return { dateColumn, items };
+  }
+
+  /** Ticks or unticks one item of the linked database (a click in the Today tab). */
+  async function setDone(wsIn: Workspace | null, id: string, done: boolean): Promise<{ saved: boolean }> {
+    const ws = requireWs(wsIn);
+    const l = await readLink(ws);
+    if (!l) throw new AppError('NOT_FOUND', 'Link a Notion database in the To-do tab first.');
+    if (!NotionId.safeParse(id).success) throw new AppError('VALIDATION', 'Not a Notion page id.');
+    await call(await token(), 'PATCH', `/pages/${id}`, { properties: { [l.link.checkboxProperty]: { checkbox: done } } }, WrittenPage, 'updating a to-do in Notion');
+    return { saved: true };
+  }
+
+  return { status, connect, disconnect, link, unlink: unlinkProject, sync, today, setDone };
 }

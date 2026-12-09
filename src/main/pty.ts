@@ -55,6 +55,8 @@ export interface TerminalManagerOptions {
   nextId?: () => number;
   /** App-wide cap across projects. Returning false refuses a new terminal (interactive shells are not queued). */
   canCreate?: () => boolean;
+  /** Extra variables for a new shell (the Claude Code IDE bridge port). Read at each create. */
+  extraEnv?: () => Record<string, string>;
 }
 
 export interface TerminalManager {
@@ -76,7 +78,9 @@ export const nodePtySpawn: SpawnPty = (file, args, o) => {
 export function terminalEnv(src: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(src)) {
-    if (v === undefined || /^(ELECTRON_|ORBYTE_|NODE_OPTIONS$|VITE_)/i.test(k)) continue;
+    // CLAUDE_CODE_SSE_PORT inherited from the shell that started Orbyte would point `claude` at another IDE; Orbyte
+    // sets its own (extraEnv) only while its bridge runs.
+    if (v === undefined || /^(ELECTRON_|ORBYTE_|NODE_OPTIONS$|VITE_|CLAUDE_CODE_SSE_PORT$)/i.test(k)) continue;
     out[k] = v;
   }
   out['TERM_PROGRAM'] = 'Orbyte';
@@ -168,7 +172,7 @@ export function createTerminalManager(o: TerminalManagerOptions): TerminalManage
       if (o.canCreate && !o.canCreate()) throw new AppError('BUSY', 'Too many terminals are open across projects. Close one first.');
       let pty: IPty;
       try {
-        pty = spawn(shell, ['-NoLogo'], { cols, rows, cwd, env: terminalEnv() });
+        pty = spawn(shell, ['-NoLogo'], { cols, rows, cwd, env: { ...terminalEnv(), ...(o.extraEnv?.() ?? {}) } });
       } catch {
         throw new AppError('INTERNAL', 'The terminal could not be started');
       }

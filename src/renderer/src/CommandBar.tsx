@@ -1,14 +1,13 @@
 // Command bar (Alt+Space): type what you want in plain words, see exactly what will happen, press Enter to do it.
 // Parsing is local (intent.ts). Nothing runs on typing; "send" fills a prompt but never sends it.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DESIGNS, setDesign, type Design } from './design';
-import { describeIntent, parseIntent, type Intent } from './intent';
+import { DESIGNS, DESIGN_LABELS, designFromName, setDesign, type Design } from './design';
+import { GO_PANE_EVENT } from './app-shortcuts';
+import { describeIntent, PANEL_AREA, parseIntent, type Intent } from './intent';
 import { getModePrefs, setModePrefs } from './layout-mode';
 import { insertIntoPrompt, openChat, useProjects } from './projects-context';
 
-const EXAMPLES = ['open <project>', 'new chat in <project>', 'send fix the tests to <project>', 'go to draw', 'switch to chat', 'design bento'];
-
-const visible = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].find((el) => el.offsetParent !== null);
+const EXAMPLES = ['open <project>', 'new chat in <project>', 'send fix the tests to <project>', 'go to missions', 'go to board', 'switch to agent', 'design orbyte', 'help'];
 
 export function CommandBar() {
   const projects = useProjects();
@@ -32,7 +31,7 @@ export function CommandBar() {
 
   const list = useMemo(() => (projects?.list ?? []).filter((p) => p.name !== null).map((p) => ({ id: p.id, label: projects!.labelOf(p.id) })), [projects]);
   const current = list.find((p) => p.id === projects?.current) ?? null;
-  const intent = useMemo(() => parseIntent(q, list, current, DESIGNS), [q, list, current]);
+  const intent = useMemo(() => parseIntent(q, list, current, [...DESIGNS, ...DESIGNS.map((d) => DESIGN_LABELS[d].toLowerCase())]), [q, list, current]);
 
   const run = (i: Intent) => {
     setOpen(false);
@@ -42,11 +41,12 @@ export function CommandBar() {
       openChat(i.projectId, null);
       if (i.kind === 'type') setTimeout(() => insertIntoPrompt(i.projectId, i.text), 50);
     } else if (i.kind === 'layout') setModePrefs({ ...getModePrefs(), layout: i.layout });
-    else if (i.kind === 'design') setDesign(i.design as Design);
+    else if (i.kind === 'design') setDesign(designFromName(i.design) as Design);
     else if (i.kind === 'panel') {
-      const go = () => visible(`button[aria-label="Go to ${i.panel}"]`)?.click();
-      if (visible(`button[aria-label="Go to ${i.panel}"]`)) go();
-      else (setModePrefs({ ...getModePrefs(), layout: 'ide' }), setTimeout(go, 60));
+      // The shell on screen decides: in the Agent layout the pane opens beside the Assistant (Source control as the Git
+      // tab of Changes & Git, the Terminal in the Code pane); the layout never changes.
+      const area = PANEL_AREA[i.panel as keyof typeof PANEL_AREA];
+      if (area) window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { projectId: projects?.current, area } }));
     }
   };
 
@@ -69,7 +69,7 @@ export function CommandBar() {
         <div className="cmdbar-plan" role="status" aria-live="polite">
           {intent ? (
             <>
-              <span className="cmdbar-verb">{describeIntent(intent)}</span>
+              <span className="cmdbar-verb">{intent.kind === 'design' ? `Use the ${DESIGN_LABELS[designFromName(intent.design) ?? 'bento']} design` : describeIntent(intent)}</span>
               <kbd>Enter</kbd>
             </>
           ) : q.trim() ? (

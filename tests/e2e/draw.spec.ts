@@ -1,9 +1,10 @@
 // Draw tab in the built app: a standalone Excalidraw board. New drawing -> drawings/drawing-1.excalidraw on disk; the full menu
 // (Open, command palette) is offered; nothing is blocked by the CSP.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
@@ -11,7 +12,7 @@ let ws: string;
 const consoleLines: string[] = [];
 
 test.beforeEach(async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-draw-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-draw-'));
   ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'readme.txt'), 'hello');
@@ -30,11 +31,11 @@ test.afterEach(async () => {
 
 test('Draw tab creates a drawing in the project and offers the full Excalidraw menu', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
-  await page.getByRole('button', { name: 'Go to Draw' }).click();
-  await expect(page.getByText('No drawings yet')).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Go to Board' }).click();
+  await expect(page.getByText('No boards yet')).toBeVisible({ timeout: 10_000 });
   expect(existsSync(join(ws, 'drawings'))).toBe(false); // nothing is created until a drawing is made
 
-  await page.getByRole('button', { name: 'New drawing' }).click();
+  await page.getByRole('button', { name: 'New board' }).click();
   const file = join(ws, 'drawings', 'drawing-1.excalidraw');
   await expect.poll(() => existsSync(file), { timeout: 10_000 }).toBe(true);
   expect(JSON.parse(readFileSync(file, 'utf8')).type).toBe('excalidraw');
@@ -47,3 +48,6 @@ test('Draw tab creates a drawing in the project and offers the full Excalidraw m
   await expect(page.locator('.excalidraw').getByRole('button', { name: /Export image/ })).toBeVisible();
   expect(consoleLines.filter((l) => /Content Security Policy|Refused to/i.test(l))).toEqual([]);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

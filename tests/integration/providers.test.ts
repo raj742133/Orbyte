@@ -1,5 +1,4 @@
 // Phase 3: provider registry on real node:sqlite plus the IPC handlers.
-import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,10 +7,11 @@ import { openDatabase } from '../../src/main/persistence/db';
 import { createProviderRegistry } from '../../src/main/providers/registry';
 import { providerHandlers } from '../../src/main/providers/handlers';
 import { ProviderInput } from '../../src/shared/schemas/providers';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const dbs: Array<DatabaseSync | null> = [];
 function fresh() {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-prov-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-prov-'));
   const r = openDatabase({ file: join(dir, 'orbyte.sqlite'), backupsDir: join(dir, 'backups') });
   dbs.push(r.db);
   return r.db!;

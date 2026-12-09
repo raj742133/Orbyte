@@ -1,16 +1,17 @@
 // Phase 9: mission service against REAL git temp repos; the TaskRunner is a fake that writes into the worktree it is given.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createMissionService, type MissionServiceDeps } from '../../src/main/mission/service';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
 const PID = '00000000-0000-4000-8000-000000000000';
 
 function repo(commit = true) {
-  const root = mkdtempSync(join(tmpdir(), 'orbyte-msvc-'));
+  const root = makeTempDir(join(tmpdir(), 'orbyte-msvc-'));
   g(root, 'init', '-q');
   g(root, 'config', 'user.email', 't@t');
   g(root, 'config', 'user.name', 't');
@@ -20,7 +21,7 @@ function repo(commit = true) {
     g(root, 'add', '.');
     g(root, 'commit', '-q', '-m', 'init');
   }
-  return { root, baseDir: mkdtempSync(join(tmpdir(), 'orbyte-msvcwt-')) };
+  return { root, baseDir: makeTempDir(join(tmpdir(), 'orbyte-msvcwt-')) };
 }
 
 const plan = { title: 'm', nodes: [{ id: 'a', title: 'a', prompt: 'do a', ownedPaths: ['out.txt'] }] };
@@ -88,7 +89,7 @@ describe('Phase 9 mission service', () => {
     const { root, baseDir } = repo();
     await expect(make(root, baseDir, { workspace: () => null }).svc.start(PID, plan)).rejects.toMatchObject({ code: 'NO_WORKSPACE' });
     await expect(make(root, baseDir).svc.start(PID, { title: 'x', nodes: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
-    const plain = mkdtempSync(join(tmpdir(), 'orbyte-plain-'));
+    const plain = makeTempDir(join(tmpdir(), 'orbyte-plain-'));
     mkdirSync(plain, { recursive: true });
     await expect(make(plain, baseDir).svc.start(PID, plan)).rejects.toMatchObject({ code: 'VALIDATION' });
     const empty = repo(false);

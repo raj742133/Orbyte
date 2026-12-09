@@ -1,6 +1,8 @@
 import type { VoiceProgress, VoiceText } from '../schemas/voice';
 import type { ChromeFrame, ChromeState } from '../schemas/chrome';
 import type { WebState } from '../schemas/web';
+import type { AgentChangedEvent, EditorHighlightEvent } from '../schemas/editor';
+import type { IdeDiffEvent, IdeStatus } from '../schemas/ide';
 // Type of `window.orbyte`, derived from the contract. Types only; no runtime code.
 import type { Result } from '../schemas/app';
 import type { TerminalDataEvent, TerminalExitEvent } from '../schemas/terminal';
@@ -55,6 +57,14 @@ export interface EventPayloads {
   'chrome:frame': ChromeFrame;
   'chrome:state-changed': ChromeState;
   'web:state-changed': WebState;
+  /** highlight_code / clear_highlights from the agent (validated in main). Labels are untrusted plain text. */
+  'editor:highlight': EditorHighlightEvent;
+  /** An agent tool wrote a board (.excalidraw) or TODO.md (validated in main). */
+  'agent:changed': AgentChangedEvent;
+  /** Claude Code IDE bridge state (validated in main). */
+  'ide:status-changed': IdeStatus;
+  /** A Claude Code openDiff appeared or is gone. tabName is untrusted plain text. */
+  'ide:diff': IdeDiffEvent;
 }
 export interface OrbyteEvents {
   on<E extends EventName>(name: E, cb: (payload: EventPayloads[E]) => void): () => void;

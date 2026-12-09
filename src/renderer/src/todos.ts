@@ -1,64 +1,9 @@
 // Per-project to-do list kept in the project as TODO.md (a plain "- [ ] item" checklist, so it is versioned and the agent can
 // read it like any file). Pure helpers only: parse/serialize the checklist and turn a spoken sentence into a list action.
 
-export const TODO_PATH = 'TODO.md';
-export const MAX_TODOS = 500;
-export const MAX_TITLE = 300;
-
-export interface Todo {
-  id: string;
-  title: string;
-  done: boolean;
-}
-
-const LINE = /^\s*[-*]\s+\[([ xX])\]\s+(.*\S)\s*$/;
-
-/** Reads the checklist lines of a TODO.md; any other line (a heading, prose) is ignored and not preserved. */
-export function parseTodos(text: string): Todo[] {
-  const out: Todo[] = [];
-  for (const raw of text.replace(/\r\n/g, '\n').split('\n')) {
-    const m = LINE.exec(raw);
-    if (m && out.length < MAX_TODOS) out.push({ id: `t${out.length}`, title: m[2]!.slice(0, MAX_TITLE), done: m[1] !== ' ' });
-  }
-  return out;
-}
-
-const fmt = (t: Todo): string => `- [${t.done ? 'x' : ' '}] ${t.title.replace(/\s+/g, ' ').trim()}`;
-
-/** A fresh TODO.md for a list. */
-export function serializeTodos(todos: Todo[]): string {
-  const body = todos.map(fmt).join('\n');
-  return `# To-do\n\n${body}${body ? '\n' : ''}`;
-}
-
-/**
- * Writes `todos` back into an existing TODO.md without disturbing anything that is not a checklist line (headings, prose):
- * each checklist line is rewritten in place, removed items drop their line, and new items go after the last checklist line.
- */
-export function renderTodos(original: string, todos: Todo[]): string {
-  if (!original.trim()) return serializeTodos(todos);
-  const lines = original.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-  const out: string[] = [];
-  let k = 0;
-  let lastSlot = -1;
-  for (const line of lines) {
-    if (!LINE.test(line)) {
-      out.push(line);
-      continue;
-    }
-    if (k < todos.length) {
-      out.push(fmt(todos[k]!));
-      lastSlot = out.length - 1;
-    }
-    k++;
-  }
-  const extra = todos.slice(k).map(fmt);
-  if (extra.length) {
-    if (lastSlot < 0) out.push('', ...extra);
-    else out.splice(lastSlot + 1, 0, ...extra);
-  }
-  return `${out.join('\n')}\n`;
-}
+// The checklist format itself lives in src/shared/todo-md.ts so the agent's to-do tools (main) write the same file.
+import { MAX_TITLE, MAX_TODOS, type Todo } from '../../shared/todo-md';
+export { TODO_PATH, MAX_TODOS, MAX_TITLE, parseTodos, serializeTodos, renderTodos, type Todo } from '../../shared/todo-md';
 
 const clean = (t: string): string => t.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
 

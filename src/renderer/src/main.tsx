@@ -10,7 +10,6 @@ import { CommandPalette } from './CommandPalette';
 import { MenuBar } from './MenuBar';
 import { ConfirmHost, confirmDialog } from './ConfirmDialog';
 import { ToastHost, toast } from './Toast';
-import { PreviewPane } from './PreviewPane';
 import { SkillsPanel } from './SkillsPanel';
 import { SessionPanel } from './SessionPanel';
 import { ScmPanel } from './ScmPanel';
@@ -18,7 +17,13 @@ import { createAppStore } from './store';
 import { createWorkspaceStore, saveTabs } from './workspace-store';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import { ActiveContext, ApiContext, ProjectIdContext, scopedApi } from './project-api';
-import { ProjectsContext, type ProjectsValue } from './projects-context';
+import { openChat, ProjectsContext, type ProjectsValue } from './projects-context';
+import { GO_PANE_EVENT, matchShortcut, NEW_SHELL_EVENT, SIDEBAR_KEY, STEP_CHAT_EVENT } from './app-shortcuts';
+import { showEditor, showEditorAuto } from './show-editor';
+import { CLOSE_CHAT_EVENT, PAST_CHATS_EVENT, getSideLayout } from './sidebar-layout';
+import { projectOrder, stepProject } from './project-order';
+import { PastChats } from './PastChats';
+import { Onboarding } from './Onboarding';
 import { getModePrefs, subscribeModePrefs } from './layout-mode';
 import { loadAliases, projectLabel, saveAliases, withAlias } from './project-names';
 import type { TaskRun } from '../../shared/schemas/agent';
@@ -42,13 +47,23 @@ const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.E
 import { NotesArea } from './NotesArea';
 import { DrawPanel } from './DrawPanel';
 import { BrowserPanel } from './BrowserPanel';
+import { MissionsView } from './MissionsView';
+import { HelpPanel } from './HelpPanel';
+import { startIdeSelectionSync } from './ide-bridge';
 const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
 
 applyDesign();
 applyBackground();
+try {
+  if (localStorage.getItem(SIDEBAR_KEY)) document.documentElement.dataset['sidebar'] = 'hidden';
+} catch {
+  /* storage blocked */
+}
 if (getTranslucent()) void applyTranslucent(true);
 const useStore = createAppStore(window.orbyte);
 void useStore.getState().load();
+// Claude Code IDE bridge: the open file and selection follow the editor into connected terminal sessions.
+if (window.orbyte?.ide) startIdeSelectionSync(window.orbyte);
 
 const loading = <p className="muted">Loading…</p>;
 
@@ -101,7 +116,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
       const root = useWs.getState().info?.root;
       let p = d.path.replace(/^\.[\\/]/, '');
       if (root && p.toLowerCase().startsWith(root.toLowerCase())) p = p.slice(root.length).replace(/^[\\/]+/, '');
-      void useWs.getState().openAt(p.replace(/\\/g, '/'), d.line);
+      void useWs.getState().openAt(p.replace(/\\/g, '/'), d.line).then(showEditor);
     };
     window.addEventListener(OPEN_PATH_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_PATH_EVENT, onOpen);
@@ -119,6 +134,14 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
       offTabs();
     };
   }, [useWs]);
+  // An agent edit was followed into the editor (approved patch, a file changing during a run, an accepted IDE-bridge
+  // edit): the Agent layout brings this project's Code tab forward so the marked lines are visible.
+  useEffect(
+    () => useWs.subscribe((s, prev) => {
+      if (s.live && s.live !== prev.live && s.live.sticky) showEditorAuto(id);
+    }),
+    [id, useWs],
+  );
   // A folder opened or closed from the Explorer (not the project strip) must update the project list right away.
   useEffect(
     () => useWs.subscribe((s, prev) => {
@@ -141,12 +164,13 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
               explorer: <Explorer useWs={useWs} />,
               scm: <ScmPanel useWs={useWs} />,
               assistant: <ProjectAssistant api={api} useWs={useWs} />,
-              preview: <PreviewPane useWs={useWs} />,
               session: <SessionPanel useWs={useWs} />,
               skills: <SkillsPanel useWs={useWs} />,
               notes: <NotesArea useWs={useWs} />,
               draw: <DrawPanel useWs={useWs} />,
               browser: <BrowserPanel />,
+              missions: <MissionsView useWs={useWs} />,
+              help: <HelpPanel />,
               editor: (
                 <Suspense fallback={loading}>
                   <EditorPane useWs={useWs} />
@@ -307,6 +331,52 @@ function Root() {
     }),
     [list, shown, chats, refreshChats, add, remove, rename, aliases],
   );
+  // App-wide shortcuts (capture phase, so they work from the terminal too; see app-shortcuts.ts for the key table).
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  useEffect(() => {
+    const mac = navigator.platform.toLowerCase().includes('mac');
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      const a = matchShortcut(e, { mac, inTerminal: !!t?.closest('.xterm'), inEditor: !!t?.closest('.monaco-editor'), inChat: !!t?.closest('.asst') });
+      if (!a) return;
+      const pid = shownRef.current;
+      const fire = (name: string, detail: object) => window.dispatchEvent(new CustomEvent(name, { detail: { projectId: pid, ...detail } }));
+      const order = () => projectOrder(listRef.current, getModePrefs().layout, getSideLayout());
+      if (a.kind === 'project') {
+        const p = order()[a.index];
+        if (!p) return;
+        setCurrent(p);
+      } else if (a.kind === 'cycle-project') {
+        const p = stepProject(order(), pid, a.dir);
+        if (!p) return;
+        setCurrent(p);
+      } else if (a.kind === 'help') {
+        fire(GO_PANE_EVENT, { area: 'help' });
+      } else if (a.kind === 'new-chat') {
+        fire(GO_PANE_EVENT, { area: 'assistant' });
+        openChat(pid, null);
+      } else if (a.kind === 'new-shell') {
+        fire(GO_PANE_EVENT, { area: 'terminal' });
+        fire(NEW_SHELL_EVENT, {});
+      }
+      else if (a.kind === 'step-chat') fire(STEP_CHAT_EVENT, { dir: a.dir });
+      else if (a.kind === 'cycle-pane') fire(GO_PANE_EVENT, { cycle: a.dir });
+      else if (a.kind === 'pane') fire(GO_PANE_EVENT, { index: a.index });
+      else if (a.kind === 'close-chat') fire(CLOSE_CHAT_EVENT, {});
+      else if (a.kind === 'past-chats') window.dispatchEvent(new CustomEvent(PAST_CHATS_EVENT));
+      else {
+        const hidden = document.documentElement.dataset['sidebar'] !== 'hidden';
+        if (hidden) document.documentElement.dataset['sidebar'] = 'hidden';
+        else delete document.documentElement.dataset['sidebar'];
+        try { localStorage.setItem(SIDEBAR_KEY, hidden ? '1' : ''); } catch { /* ignore */ }
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   return (
     <ProjectsContext.Provider value={projectsValue}>
       <div className="projects-root">
@@ -318,6 +388,8 @@ function Root() {
         </div>
         <StatusLine />
         <CommandBar />
+        <PastChats />
+        <Onboarding useStore={useStore} />
         <ConfirmHost />
         <ToastHost />
       </div>

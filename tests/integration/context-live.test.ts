@@ -1,5 +1,5 @@
 // Live memory: Orbyte-observed facts go into a bounded block of STATE.md without a manual approval; nothing else does.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRecorder } from '../../src/main/agent/recorder';
 import { createApprovalBroker } from '../../src/main/agent/runtime';
 import { createTaskRunner } from '../../src/main/agent/tasks';
@@ -14,12 +14,13 @@ import { openDatabase } from '../../src/main/persistence/db';
 import { createRedactor } from '../../src/main/redact';
 import { createContextService, withObserved } from '../../src/main/context/service';
 import { observedFacts } from '../../src/main/context/injection';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 async function rig(approve = true) {
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-live-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-live-db-'));
   const store = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') });
   const svc = createContextService({ db: store.db, redactor: createRedactor() });
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-live-ws-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-live-ws-'));
   const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)), { trash: async (abs) => rmSync(abs, { recursive: true, force: true }) });
   const init = await svc.init(ws);
   if (approve) for (const p of init.proposals) await svc.decide(ws, { proposalId: p.id, decision: 'approve' });
@@ -102,11 +103,11 @@ out({ type: 'result', conversation_id: 'c1', status: 'SUCCESS', response: '{"typ
     secretRefId: null, billing: 'quota', privacy: 'unknown', latencyMs: 'unknown', enabled: true, capabilities: {} as Provider['capabilities'], quotaNotice: null, createdAt: 0,
   });
   async function go(kind: 'agent-cli' | 'claude-code', pinned = false, edit = false, status = 'SUCCESS') {
-    const dir = mkdtempSync(join(tmpdir(), 'orbyte-live-run-'));
+    const dir = makeTempDir(join(tmpdir(), 'orbyte-live-run-'));
     const script = join(dir, 'fake.js');
-    const wsRoot = mkdtempSync(join(tmpdir(), 'orbyte-live-rws-'));
+    const wsRoot = makeTempDir(join(tmpdir(), 'orbyte-live-rws-'));
     writeFileSync(script, (edit ? `require('node:fs').writeFileSync(${JSON.stringify(join(wsRoot, 'edited.txt'))}, 'x');` + String.fromCharCode(10) : '') + FAKE.replace('SUCCESS', status));
-    const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-live-rdb-'));
+    const dbDir = makeTempDir(join(tmpdir(), 'orbyte-live-rdb-'));
     const recorder = createRecorder(openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!);
     const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(wsRoot)));
     const p = provider(kind);
@@ -144,10 +145,10 @@ out({ type: 'result', conversation_id: 'c1', status: 'SUCCESS', response: '{"typ
 
 describe('drift from CLAUDE.md / AGENTS.md (Orbyte memory is the master)', () => {
   it('detects edits to the imported file, ignores Orbyte\'s own additions, and re-imports only as a proposal', async () => {
-    const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-drift-db-'));
+    const dbDir = makeTempDir(join(tmpdir(), 'orbyte-drift-db-'));
     const store = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') });
     const svc = createContextService({ db: store.db, redactor: createRedactor() });
-    const dir = mkdtempSync(join(tmpdir(), 'orbyte-drift-ws-'));
+    const dir = makeTempDir(join(tmpdir(), 'orbyte-drift-ws-'));
     writeFileSync(join(dir, 'CLAUDE.md'), '# Rules\n\n## Style\nuse tabs\n');
     const ws = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)), { trash: async (abs) => rmSync(abs, { recursive: true, force: true }) });
     const init = await svc.init(ws, { seedFromExisting: true });

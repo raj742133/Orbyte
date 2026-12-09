@@ -1,7 +1,7 @@
 // OUC-5: mission memory is pinned once and passed to workers; workers cannot change it.
 // The task-runner tests use a fake `agy` (a Node script); the real CLIs are covered by tests/e2e/real-context.manual.ts.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ import { createMissionService, type MissionServiceDeps } from '../../src/main/mi
 import { ownershipViolations } from '../../src/main/mission/worktree';
 import type { Workspace } from '../../src/main/workspace';
 import type { Provider } from '../../src/shared/schemas/providers';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const FAKE = `
 const fs = require('node:fs');
@@ -48,13 +49,13 @@ const provider = (): Provider => ({
 const logOf = () => readFileSync(process.env['FAKE_LOG']!, 'utf8').split('\n').filter(Boolean);
 
 async function runnerSetup() {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-pin-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-pin-'));
   const script = join(dir, 'fake-agy.js');
   writeFileSync(script, FAKE);
   writeFileSync(join(dir, 'log.ndjson'), '');
   process.env['FAKE_LOG'] = join(dir, 'log.ndjson');
-  const ws: Workspace = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(mkdtempSync(join(tmpdir(), 'orbyte-pin-ws-')))));
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-pin-db-'));
+  const ws: Workspace = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(makeTempDir(join(tmpdir(), 'orbyte-pin-ws-')))));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-pin-db-'));
   const recorder = createRecorder(openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!);
   const p = provider();
   let reads = 0;
@@ -110,7 +111,7 @@ describe('OUC-5 mission service pinning', () => {
     ],
   });
   function mk(over: Partial<MissionServiceDeps> = {}) {
-    const root = mkdtempSync(join(tmpdir(), 'orbyte-pinsvc-'));
+    const root = makeTempDir(join(tmpdir(), 'orbyte-pinsvc-'));
     g(root, 'init', '-q');
     g(root, 'config', 'user.email', 't@t');
     g(root, 'config', 'user.name', 't');
@@ -122,7 +123,7 @@ describe('OUC-5 mission service pinning', () => {
     let n = 0;
     const deps: MissionServiceDeps = {
       workspace: () => ({ root }) as never,
-      baseDir: mkdtempSync(join(tmpdir(), 'orbyte-pinsvc-wt-')),
+      baseDir: makeTempDir(join(tmpdir(), 'orbyte-pinsvc-wt-')),
       runnerFor: () =>
         ({
           start: async (i: never) => {

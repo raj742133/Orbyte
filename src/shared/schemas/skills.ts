@@ -132,7 +132,7 @@ export type LocalSkillList = z.infer<typeof LocalSkillList>;
 export const ClaudeItem = z
   .object({
     id: z.string().max(300),
-    kind: z.enum(['skill', 'agent', 'command', 'rule']),
+    kind: z.enum(['skill', 'agent', 'command', 'rule', 'settings']),
     origin: z.enum(['user', 'project', 'plugin']),
     name: z.string().max(120),
     description: z.string().max(500),
@@ -143,5 +143,23 @@ export const ClaudeItem = z
 export type ClaudeItem = z.infer<typeof ClaudeItem>;
 export const ClaudeItemList = z.object({ items: z.array(ClaudeItem).max(600), truncated: z.boolean() }).strict();
 export type ClaudeItemList = z.infer<typeof ClaudeItemList>;
+/** Claude Code plugins (enabledPlugins) and per-skill overrides (skillOverrides) from ~/.claude/settings.json. */
+export const ClaudeToggles = z
+  .object({
+    plugins: z.array(z.object({ id: z.string().max(201), name: z.string().max(100), marketplace: z.string().max(100), enabled: z.boolean(), installed: z.boolean() }).strict()).max(200),
+    skillOverrides: z.record(z.string().max(200), z.enum(['on', 'name-only', 'user-invocable-only', 'off'])),
+    settingsExists: z.boolean(),
+  })
+  .strict();
+export type ClaudeToggles = z.infer<typeof ClaudeToggles>;
+const SkillKey = z.string().min(1).max(200).regex(/^[A-Za-z0-9._:-]+$/);
+export const ClaudeTogglesChange = z
+  .object({
+    plugins: z.record(z.string().regex(/^[A-Za-z0-9._-]{1,100}@[A-Za-z0-9._-]{1,100}$/), z.boolean()).optional(),
+    skills: z.record(SkillKey, z.enum(['on', 'off'])).optional(),
+  })
+  .strict()
+  .refine((c) => Object.keys(c.plugins ?? {}).length + Object.keys(c.skills ?? {}).length <= 600, 'Too many changes at once');
+export type ClaudeTogglesChange = z.infer<typeof ClaudeTogglesChange>;
 export const ClaudeItemText = z.object({ text: z.string().max(70_000), truncated: z.boolean() }).strict();
 export type ClaudeItemText = z.infer<typeof ClaudeItemText>;

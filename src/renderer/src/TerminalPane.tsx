@@ -1,6 +1,15 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { useIsActive, useProjectId } from './project-api';
-import { findPaths, OPEN_PATH_EVENT, type OpenPathDetail } from './term-links';
+import { clampFont, findInLines, findPaths, OPEN_PATH_EVENT, TERM_FONT, type OpenPathDetail } from './term-links';
+
+const FONT_KEY = 'orbyte:term-font';
+const savedFont = (): number => {
+  try {
+    return clampFont(Number(localStorage.getItem(FONT_KEY)) || TERM_FONT.base);
+  } catch {
+    return TERM_FONT.base;
+  }
+};
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { createPortal } from 'react-dom';
@@ -8,6 +17,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { MAX_TERMINAL_INPUT } from '../../shared/schemas/terminal';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import { SIGN_IN_EVENT, signInRequest } from './AssistantPane';
+import { NEW_SHELL_EVENT } from './app-shortcuts';
 import { Icon } from './icons';
 
 /** xterm colours from the theme tokens, so the terminal follows dark/light like the rest of the shell. */
@@ -15,10 +25,10 @@ function xtermTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (n: string) => css.getPropertyValue(n).trim() || undefined;
   return {
-    background: v('--surface-0'),
+    background: v('--code-bg') ?? v('--surface-0'),
     foreground: v('--text-primary'),
     cursor: v('--accent-solid'),
-    cursorAccent: v('--surface-0'),
+    cursorAccent: v('--code-bg') ?? v('--surface-0'),
     selectionBackground: v('--border-strong'),
     black: v('--term-black'),
     red: v('--term-red'),
@@ -79,22 +89,70 @@ function TerminalView({
   const report = useRef(onStatus);
   report.current = onStatus;
   const projectId = useProjectId();
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQ, setFindQ] = useState('');
+  const [findNote, setFindNote] = useState('');
+  const findAt = useRef({ row: -1, col: -1 });
+  const findInput = useRef<HTMLInputElement>(null);
+  const findNext = (back = false) => {
+    const t = term.current;
+    if (!t || !findQ) return;
+    const b = t.buffer.active;
+    const lines: string[] = [];
+    for (let i = 0; i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? '');
+    const start = findAt.current.row < 0 ? { row: back ? 0 : b.length - 1, col: back ? 0 : Number.MAX_SAFE_INTEGER } : findAt.current;
+    const hit = findInLines(lines, findQ, start, back);
+    if (!hit) {
+      t.clearSelection();
+      setFindNote('No matches');
+      return;
+    }
+    findAt.current = hit;
+    setFindNote('');
+    t.select(hit.col, hit.row, findQ.length);
+    t.scrollToLine(Math.max(0, hit.row - Math.floor(t.rows / 2)));
+  };
 
   useEffect(() => {
     const t = new Terminal({
       convertEol: false,
       cursorBlink: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || undefined,
+      fontSize: savedFont(),
       scrollback: 5000,
       theme: xtermTheme(),
     });
     const themeObserver = new MutationObserver(() => (t.options.theme = xtermTheme()));
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-design'] });
     const f = new FitAddon();
     t.loadAddon(f);
     t.open(host.current!);
     term.current = t;
     fit.current = f;
+    // Terminal shortcuts (Ctrl on Windows/Linux, Cmd on macOS): find, clear, font size. Everything else goes to the shell;
+    // plain Ctrl+K stays the shell's kill-line, so clear is Ctrl+Shift+K there.
+    const mac = navigator.platform.toLowerCase().includes('mac');
+    t.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown') return true;
+      const mod = mac ? e.metaKey : e.ctrlKey;
+      if (!mod || e.altKey) return true;
+      const k = e.key.toLowerCase();
+      const setFont = (n: number) => {
+        t.options.fontSize = clampFont(n);
+        try { localStorage.setItem(FONT_KEY, String(t.options.fontSize)); } catch { /* ignore */ }
+        try { f.fit(); } catch { /* hidden */ }
+      };
+      if (k === 'f' && !e.shiftKey) {
+        setFindOpen(true);
+        requestAnimationFrame(() => findInput.current?.select());
+      } else if (k === 'k' && (mac ? !e.shiftKey : e.shiftKey)) t.clear();
+      else if (k === '=' || k === '+') setFont((t.options.fontSize ?? TERM_FONT.base) + 1);
+      else if (k === '-') setFont((t.options.fontSize ?? TERM_FONT.base) - 1);
+      else if (k === '0') setFont(TERM_FONT.base);
+      else return true;
+      e.preventDefault();
+      return false;
+    });
     // Ctrl/Cmd+click a file path in the output to open it in the editor (at its line when one is given).
     const links = t.registerLinkProvider({
       provideLinks(y, done) {
@@ -203,13 +261,42 @@ function TerminalView({
   }, [active]);
 
   return (
-    <div
-      ref={host}
-      className="terminal-host"
-      data-testid="terminal-host"
-      data-idle={idle ? 'true' : undefined}
-      hidden={!active}
-    />
+    <>
+      {findOpen && active ? (
+        <div className="term-find" role="search" aria-label="Find in terminal">
+          <input
+            ref={findInput}
+            aria-label="Find in terminal"
+            placeholder="Find"
+            value={findQ}
+            onChange={(e) => {
+              setFindQ(e.target.value);
+              findAt.current = { row: -1, col: -1 };
+              setFindNote('');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') findNext(e.shiftKey);
+              else if (e.key === 'Escape') {
+                setFindOpen(false);
+                term.current?.clearSelection();
+                term.current?.focus();
+              }
+            }}
+          />
+          <span className="small muted" role="status">{findNote}</span>
+          <button type="button" className="icon-btn ghost" aria-label="Previous match" onClick={() => findNext(true)}><Icon name="chevronLeft" /></button>
+          <button type="button" className="icon-btn ghost" aria-label="Next match" onClick={() => findNext(false)}><Icon name="chevronRight" /></button>
+          <button type="button" className="icon-btn ghost" aria-label="Close find" onClick={() => { setFindOpen(false); term.current?.focus(); }}><Icon name="x" /></button>
+        </div>
+      ) : null}
+      <div
+        ref={host}
+        className="terminal-host"
+        data-testid="terminal-host"
+        data-idle={idle ? 'true' : undefined}
+        hidden={!active}
+      />
+    </>
   );
 }
 
@@ -260,6 +347,17 @@ export function TerminalPane({ api, headSlot = null }: { api: OrbyteBridge; head
     if (status.kind === 'running') addTab();
     else void ctls.current.get(active.key)?.start();
   }
+  // Ctrl+Shift+N (app-wide): a new shell in this project's Terminal.
+  const shellProject = useProjectId();
+  const newTerminalRef = useRef(newTerminal);
+  newTerminalRef.current = newTerminal;
+  useEffect(() => {
+    const h = (e: Event) => {
+      if ((e as CustomEvent<{ projectId: string }>).detail.projectId === shellProject) newTerminalRef.current();
+    };
+    window.addEventListener(NEW_SHELL_EVENT, h);
+    return () => window.removeEventListener(NEW_SHELL_EVENT, h);
+  }, [shellProject]);
 
   function closeTab(key: number) {
     if (tabs.length <= 1) return;

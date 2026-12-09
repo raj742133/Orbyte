@@ -17,7 +17,10 @@ import { createAgentRuntime, DEFAULT_AUTONOMY, type ApprovalBroker, type Autonom
 import { createCheckpointStore, revertCheckpoint, type CheckpointStore } from '../patch/checkpoints';
 import type { Limiter } from '../limiter';
 import { changedPaths, snapshotTree } from './snapshot';
-import { buildHandoff, observedFacts } from '../context/injection';
+import { buildHandoff, buildSwitchHandoff, isOrbyteOwn, KIND_NAME, lastRunKind, observedFacts } from '../context/injection';
+import { DEFAULT_FRONTEND_PATTERNS, mentionedPaths, routeTurn, type RouteDecision } from './route';
+import type { TaskActiveFile, TaskAutoRoute } from '../../shared/schemas/agent';
+import { activeFileContext } from './active-file';
 import { attachmentLines, insideRoot, saveAttachments, type AttachmentInput, type SavedAttachment } from './attachments';
 import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY, type ContextInjection } from '../../shared/schemas/context';
 
@@ -59,6 +62,8 @@ export interface TaskRunnerDeps {
   limiter?: Limiter;
   /** A run ended. Structured fields only (never model text), for notifications. Failures here never affect the run. */
   onTaskEnd?: (e: { taskId: string; status: string }) => void;
+  /** Folder and relative paths of the Orbyte patches a run applied (after the run). Lets main refresh the To-dos / Draw panels. */
+  onPatchesApplied?: (e: { root: string; paths: string[] }) => void;
   maxSteps?: number;
   /** Budgets for autonomous runs (tests lower them). */
   autonomy?: Autonomy;
@@ -66,7 +71,7 @@ export interface TaskRunnerDeps {
 
 export interface TaskRunner {
   /** `pinnedContext` (OUC-5): memory approved once for a whole mission; used as is, nothing is read from this workspace. */
-  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string; autonomous?: boolean; pinnedContext?: PinnedContext; attachments?: AttachmentInput[] }): Promise<TaskRun>;
+  start(input: { providerId: string; prompt: string; taskId?: string; model?: string; effort?: string; autonomous?: boolean; pinnedContext?: PinnedContext; attachments?: AttachmentInput[]; autoRoute?: TaskAutoRoute; activeFile?: TaskActiveFile }): Promise<TaskRun>;
   /** Reverts the chat's applied patches, newest first. Files edited since are left alone and counted as skipped. */
   undo(taskId: string): Promise<{ undone: number; skipped: number }>;
   cancel(taskId: string): { cancelled: boolean };
@@ -81,18 +86,26 @@ export interface TaskRunner {
 
 const MAX_SEED_CHARS = 12_000;
 
-/** Earlier prompts and replies of a chat as context lines, newest kept when over the size cap. */
-export function conversationOf(events: ReadonlyArray<{ type: string; summary?: string; redactedPayloadJson: string }>): string[] {
+/**
+ * Earlier prompts and replies of a chat as context lines, newest kept when over the size cap. With `currentKind`, a reply
+ * written by the other agent of the chat is labelled with its name instead of "you" (it was not this agent's answer).
+ */
+export function conversationOf(events: ReadonlyArray<{ type: string; summary?: string; redactedPayloadJson: string }>, currentKind?: string): string[] {
   const lines: string[] = [];
+  let runKind = '';
   for (const e of events) {
-    let p: { prompt?: unknown; message?: unknown } = {};
+    let p: { prompt?: unknown; message?: unknown; kind?: unknown } = {};
     try {
       p = JSON.parse(e.redactedPayloadJson) as typeof p;
     } catch {
       continue;
     }
+    if (e.type === 'provider.run' && typeof p.kind === 'string') runKind = p.kind;
     if ((e.type === 'task.created' || e.type === 'user.message') && typeof p.prompt === 'string') lines.push(`Earlier, the user asked: ${p.prompt}`);
-    else if (e.type === 'model.response' && typeof p.message === 'string' && p.message) lines.push(`Earlier, you replied: ${p.message}`);
+    else if (e.type === 'model.response' && typeof p.message === 'string' && p.message) {
+      const other = currentKind && runKind && runKind !== currentKind ? KIND_NAME[runKind] : undefined;
+      lines.push(other ? `Earlier, ${other} (the other agent in this chat) replied: ${p.message}` : `Earlier, you replied: ${p.message}`);
+    }
   }
   let total = 0;
   const kept: string[] = [];
@@ -107,7 +120,7 @@ export function conversationOf(events: ReadonlyArray<{ type: string; summary?: s
   if (cut > 0) {
     const outline = lines
       .slice(0, cut)
-      .map((l) => l.replace(/^Earlier, (the user asked|you replied): /, (_m, w: string) => (w === 'you replied' ? 'reply: ' : 'asked: ')).slice(0, 100))
+      .map((l) => l.replace(/^Earlier, (the user asked|you replied|[A-Za-z ]+ \(the other agent in this chat\) replied): /, (_m, w: string) => (w === 'the user asked' ? 'asked: ' : 'reply: ')).slice(0, 100))
       .join(' | ')
       .slice(0, 1500);
     kept.unshift(`Outline of ${cut} older message(s) not shown in full: ${outline}`);
@@ -135,7 +148,7 @@ export function conversationOf(events: ReadonlyArray<{ type: string; summary?: s
       if (Array.isArray(names)) for (const n of names) if (typeof n === 'string') skills.add(n);
     } else if (e.type === 'agent.direct-edit') {
       const ps = (p as { paths?: unknown }).paths;
-      if (Array.isArray(ps)) for (const x of ps) if (typeof x === 'string') direct.add(x);
+      if (Array.isArray(ps)) for (const x of ps) if (typeof x === 'string' && !isOrbyteOwn(x)) direct.add(x);
     } else if (e.type === 'task.undone' && typeof p.path === 'string') applied.delete(p.path);
   }
   if (applied.size) kept.push(`Earlier, these files were changed in this chat: ${[...applied].slice(0, 30).join(', ')}`);
@@ -143,6 +156,30 @@ export function conversationOf(events: ReadonlyArray<{ type: string; summary?: s
   if (rejected.size) kept.push(`Earlier, the user rejected changes to: ${[...rejected].slice(0, 30).join(', ')}`);
   if (skills.size) kept.push(`Earlier, these skills were used: ${[...skills].slice(0, 20).join(', ')}`);
   return kept;
+}
+
+/** Files changed (approved patches and direct CLI edits) during the chat's last two turns, newest last. */
+export function recentChangedFiles(events: ReadonlyArray<{ type: string; summary?: string; redactedPayloadJson: string }>): string[] {
+  const starts: number[] = [];
+  events.forEach((e, i) => {
+    if (e.type === 'task.created' || e.type === 'user.message') starts.push(i);
+  });
+  const from = starts.length >= 2 ? starts[starts.length - 2]! : 0;
+  const out = new Set<string>();
+  for (const e of events.slice(from)) {
+    if (e.type === 'patch.applied') {
+      const m = /^Applied (.+)$/.exec(e.summary ?? '');
+      if (m) out.add(m[1]!.split('\\').join('/'));
+    } else if (e.type === 'agent.direct-edit') {
+      try {
+        const ps = (JSON.parse(e.redactedPayloadJson) as { paths?: unknown }).paths;
+        if (Array.isArray(ps)) for (const x of ps) if (typeof x === 'string') out.add(x.split('\\').join('/'));
+      } catch {
+        /* summary only */
+      }
+    }
+  }
+  return [...out].slice(-30);
 }
 
 export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
@@ -166,7 +203,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
       recorder.append(r.taskId, {
         type: 'provider.run',
         summary: `${r.cli ?? 'Antigravity CLI'} run ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s`,
-        payload: { mode: r.mode, model: r.model, status: r.status, durationMs: r.durationMs, events: r.events, conversationId: r.conversationId },
+        payload: { mode: r.mode, model: r.model, status: r.status, durationMs: r.durationMs, events: r.events, conversationId: r.conversationId, ...(r.kind ? { kind: r.kind } : {}), ...(r.effort ? { effort: r.effort } : {}) },
       });
     } catch {
       /* a recorder failure must not break the run */
@@ -183,7 +220,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   };
 
   return {
-    async start({ providerId, prompt, taskId, model: modelOverride, effort, autonomous, pinnedContext, attachments }) {
+    async start({ providerId, prompt, taskId, model: requestedModel, effort: requestedEffort, autonomous, pinnedContext, attachments, autoRoute, activeFile }) {
       const ws = deps.workspace();
       if (!ws) throw new AppError('NO_WORKSPACE', 'Open a folder before running a task');
       // One run at a time: approvals and the CLI's own conversation state are per run, and the machine is small.
@@ -191,8 +228,34 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
       starting = true;
       let savedDir: string | undefined;
       try {
-        const provider = deps.provider(providerId);
+        let provider = deps.provider(providerId);
+        let modelOverride = requestedModel;
+        let effort = requestedEffort;
+        // Auto-route (opt-in per chat): frontend-only turns go to the chat's Antigravity provider. Decided here, in main,
+        // from the prompt and Orbyte's own records; the renderer only supplies the opt-in and which provider to use.
+        let route: RouteDecision | null = null;
+        if (autoRoute) {
+          let recent: string[] = [];
+          if (taskId) {
+            try {
+              recent = recentChangedFiles(recorder.events(taskId));
+            } catch {
+              recent = [];
+            }
+          }
+          route = routeTurn(prompt, mentionedPaths(prompt), recent, autoRoute.patterns ?? DEFAULT_FRONTEND_PATTERNS);
+          if (route.kind === 'agent-cli' && provider.kind !== 'agent-cli') {
+            const front = deps.provider(autoRoute.frontendProviderId);
+            if (front.kind !== 'agent-cli') throw new AppError('VALIDATION', 'The auto-route provider is not an Antigravity provider');
+            provider = front;
+            modelOverride = autoRoute.model;
+            effort = autoRoute.effort;
+          }
+        }
         if (!provider.enabled) throw new AppError('PROVIDER_FAILED', 'This provider is disabled');
+        const runKind = provider.kind;
+        const runEffort = effort ?? null;
+        const onRunHere = (r: RunReport) => onRun({ ...r, kind: runKind, effort: runEffort });
         const rootKey = ws.root.toLowerCase();
         if (deps.confirmWorkspace && !confirmedRoots.has(rootKey)) {
           if (!(await deps.confirmWorkspace(ws.root))) throw new AppError('VALIDATION', 'Task not started: you did not confirm running the agent in this folder.');
@@ -228,25 +291,54 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
             earlierFiles = [];
           }
         }
-        const model = await deps.clientFor(provider, { cwd: ws.root, onRun, onStep, model: modelOverride, effort, ...(addDirs.length ? { addDirs } : {}) });
+        const model = await deps.clientFor(provider, { cwd: ws.root, onRun: onRunHere, onStep, model: modelOverride, effort, ...(addDirs.length ? { addDirs } : {}) });
 
         let task: TaskRun;
         let seed: string[] | undefined;
+        /** Set when this follow-up runs on a different provider kind than the chat's last run. */
+        let switchHandoff: string | null = null;
         if (taskId) {
           // Follow-up in an existing chat: the earlier turns become context, the new prompt is recorded on the same task.
           task = recorder.getTask(taskId);
           if (undoing.has(taskId)) throw new AppError('BUSY', 'This chat is being undone. Wait for it to finish.');
           if (task.workspaceId !== workspaceKey(ws.root)) throw new AppError('VALIDATION', 'That chat belongs to a different folder');
-          seed = conversationOf(recorder.events(taskId));
+          const earlier = recorder.events(taskId);
+          seed = conversationOf(earlier, provider.kind);
+          const fromKind = lastRunKind(earlier);
           recorder.append(taskId, { type: 'user.message', summary: 'Follow-up', payload: { prompt } });
+          if (fromKind && fromKind !== provider.kind) {
+            // 'auto' when the per-turn route chose this provider; otherwise the user picked it.
+            const why = route && route.kind === provider.kind ? 'auto' : 'manual';
+            recorder.append(taskId, {
+              type: 'provider.switched',
+              summary: `Switched from ${fromKind === 'claude-code' ? 'Claude Code' : 'Antigravity'} to ${provider.kind === 'claude-code' ? 'Claude Code' : 'Antigravity'}${why === 'auto' ? ' (auto)' : ''}`,
+              payload: { fromKind, toKind: provider.kind, model: modelOverride ?? null, effort: effort ?? null, reason: why },
+            });
+            const src = { taskId, title: task.title ?? 'Chat', status: task.status, events: earlier, fromKind, toKind: provider.kind };
+            // The file copy (for CLIs started outside Orbyte) keeps the recent turns; the injected copy leaves them out,
+            // because this run already gets the whole conversation in its seed.
+            void deps.writeHandoff?.(ws, buildSwitchHandoff(src)).catch(() => undefined);
+            switchHandoff = buildSwitchHandoff({ ...src, turns: false });
+          }
         } else {
           task = recorder.createTask({ workspaceId: workspaceKey(ws.root), prompt, ...(autonomous ? { mode: 'autonomous' as const } : {}) });
+        }
+        if (route) {
+          recorder.append(task.id, { type: 'route.decided', summary: `Auto route: ${provider.kind === 'agent-cli' ? 'Antigravity' : 'Claude Code'} (${route.reason})`, payload: { kind: provider.kind, routed: route.kind, reason: route.reason, matched: route.matched, model: modelOverride ?? null, effort: effort ?? null } });
         }
         if (saved.length) {
           recorder.append(task.id, { type: 'attachments.added', summary: `Attached ${saved.length} image${saved.length === 1 ? '' : 's'}`, payload: { files: saved.map((f) => ({ name: f.name, path: f.path, ...(f.source ? { source: f.source } : {}), ...(f.at !== undefined ? { at: f.at } : {}) })) } });
           seed = [...attachmentLines(saved), ...(seed ?? [])];
         }
         if (earlierFiles.length) seed = [...(seed ?? []), ...attachmentLines(earlierFiles, { earlier: true })];
+        // Include open file: main re-reads it through the workspace policy and quotes it as untrusted text (never blocks a run).
+        if (activeFile) {
+          const af = await activeFileContext(ws, activeFile);
+          if (af) {
+            seed = [...(seed ?? []), af.text];
+            recorder.append(task.id, { type: 'context.open-file', summary: `Open file sent: ${af.path}#L${af.startLine}-${af.endLine}${af.truncated ? ' (cut to fit)' : ''}`, payload: { path: af.path, startLine: af.startLine, endLine: af.endLine, truncated: af.truncated } });
+          }
+        }
         try {
           const sc = await deps.skillContext?.(prompt);
           if (sc?.names.length) {
@@ -257,6 +349,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           /* skills are optional context; a failure must not stop the run */
         }
         // Project memory (OUC-1): approved context for CLI providers. Never stops a run, except when the user's constraints cannot fit.
+        let handoffInjected = false;
         if (pinnedContext) {
           if (pinnedContext.text) seed = [pinnedContext.text, ...(seed ?? [])];
           recorder.append(task.id, {
@@ -270,14 +363,8 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
             const me = workspaceKey(ws.root);
             let prev: { id: string; title: string; status: string } | undefined;
             if (taskId) {
-              const last = recorder.events(taskId).filter((e) => e.type === 'context.supplied').pop();
-              let lastKind = '';
-              try {
-                lastKind = (JSON.parse(last?.redactedPayloadJson ?? '{}') as { providerKind?: string }).providerKind ?? '';
-              } catch {
-                /* no earlier record */
-              }
-              if (lastKind && lastKind !== provider.kind) prev = { id: taskId, title: recorder.getTask(taskId).title ?? 'Previous run', status: recorder.getTask(taskId).status };
+              // In-chat switch (decided above from the last provider.run kind): the switch handoff is injected.
+              if (switchHandoff) handoff = { text: switchHandoff, from: task.title ?? 'This chat' };
             } else {
               const t = recorder.listTasks(50).find((x) => x.id !== task.id && x.workspaceId === me && ['completed', 'failed', 'cancelled', 'interrupted'].includes(x.status));
               if (t) prev = { id: t.id, title: t.title ?? 'Previous chat', status: t.status };
@@ -294,6 +381,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
               throw new AppError('VALIDATION', inj.blocked);
             }
             if (inj.text) seed = [inj.text, ...(seed ?? [])];
+            if (inj.handoffFrom) handoffInjected = true;
             if (inj.parts.length || inj.flags.length) {
               recorder.append(task.id, {
                 type: 'context.supplied',
@@ -309,6 +397,8 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
             /* project memory is optional context; any other failure must not stop the run */
           }
         }
+        // Project memory off (or the handoff did not fit): the switch handoff still reaches the new provider.
+        if (switchHandoff && !handoffInjected) seed = [switchHandoff, ...(seed ?? [])];
         const ac = new AbortController();
         const engine = createPatchEngine(ws);
         const runtime = createAgentRuntime({
@@ -350,15 +440,16 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
                 release();
                 // Files the CLI changed itself (not through an Orbyte patch) are recorded so a later provider knows.
                 try {
+                  const applied = new Set<string>();
+                  for (const e of recorder.events(task.id).slice(evCount)) {
+                    const m = e.type === 'patch.applied' ? /^Applied (.+)$/.exec(e.summary ?? '') : null;
+                    if (m) applied.add(m[1]!.split('\\').join('/'));
+                  }
+                  if (applied.size) deps.onPatchesApplied?.({ root: ws.root, paths: [...applied] });
                   if (before) {
-                    const applied = new Set<string>();
-                    for (const e of recorder.events(task.id).slice(evCount)) {
-                      const m = e.type === 'patch.applied' ? /^Applied (.+)$/.exec(e.summary ?? '') : null;
-                      if (m) applied.add(m[1]!.split('\\').join('/'));
-                    }
                     const afterSnap = await snapshotTree(ws.root);
                     const partial = !!(before.truncated || afterSnap.truncated);
-                    const direct = changedPaths(before, afterSnap).filter((p) => !applied.has(p));
+                    const direct = changedPaths(before, afterSnap).filter((p) => !applied.has(p) && !isOrbyteOwn(p));
                     if (direct.length || partial) {
                       const note = partial ? ' (large folder: only the first files were compared, so this list may be incomplete)' : '';
                       recorder.append(task.id, { type: 'agent.direct-edit', summary: `Changed outside Orbyte: ${direct.slice(0, 5).join(', ') || 'none found'}${note}`, payload: { paths: direct.slice(0, 30), partial } });

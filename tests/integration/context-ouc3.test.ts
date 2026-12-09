@@ -1,5 +1,5 @@
 // OUC-2/3: HANDOFF.md, INBOX ingestion (S10: hostile text only ever becomes a proposal) and the outside-work count.
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,11 +9,12 @@ import { openDatabase } from '../../src/main/persistence/db';
 import { createContextService } from '../../src/main/context/service';
 import { createRedactor } from '../../src/main/redact';
 import type { Workspace } from '../../src/main/workspace';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 async function setup() {
-  const root = mkdtempSync(join(tmpdir(), 'orbyte-o3-ws-'));
+  const root = makeTempDir(join(tmpdir(), 'orbyte-o3-ws-'));
   const ws: Workspace = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(root)));
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-o3-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-o3-db-'));
   const db = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!;
   const svc = createContextService({ db, redactor: createRedactor() });
   const init = await svc.init(ws);

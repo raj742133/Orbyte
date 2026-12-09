@@ -20,8 +20,10 @@ function blocks(src: string): Map<string, Record<string, string>> {
 const B = blocks(css);
 const rootVars = Object.assign({}, ...[...B].filter(([s]) => s === ':root').map(([, d]) => d)) as Record<string, string>;
 
+/** Theme blocks match <html> only (the Astryx wrapper also carries data-theme; see tokens.css). */
+const themeSel = (theme: 'dark' | 'light'): string => `:where(:root)[data-theme='${theme}']`;
 function scope(theme: 'dark' | 'light', accent: string): Record<string, string> {
-  return { ...rootVars, ...B.get(`[data-theme='${theme}']`), ...B.get(`[data-accent='${accent}']`) };
+  return { ...rootVars, ...B.get(themeSel(theme)), ...B.get(`[data-accent='${accent}']`) };
 }
 function resolveVar(vars: Record<string, string>, value: string, depth = 0): string {
   if (depth > 10) throw new Error(`var cycle at ${value}`);
@@ -77,7 +79,7 @@ describe('accent isolation', () => {
 
   it('status and diff tokens do not reference accent tokens', () => {
     for (const theme of ['dark', 'light'] as const) {
-      for (const [k, val] of Object.entries(B.get(`[data-theme='${theme}']`)!)) {
+      for (const [k, val] of Object.entries(B.get(themeSel(theme))!)) {
         if (/^--(status|diff)-/.test(k)) expect(val).not.toMatch(/accent/);
       }
     }

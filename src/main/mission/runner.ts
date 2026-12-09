@@ -39,6 +39,7 @@ export interface MissionRunnerDeps {
 export function createMissionRunner(deps: MissionRunnerDeps) {
   const cap = Math.max(1, deps.maxConcurrency ?? 1);
   const live = new Map<string, AbortController>();
+  let createChain: Promise<void> = Promise.resolve();
 
   async function attempt(missionId: string, node: MissionPlan['nodes'][number], res: NodeResult, signal: AbortSignal): Promise<void> {
     let tree: WorkerTree | undefined;
@@ -49,7 +50,10 @@ export function createMissionRunner(deps: MissionRunnerDeps) {
       }
       res.attempts = n + 1;
       try {
-        tree = await deps.worktrees.create(missionId, node.id);
+        // Serialized: two `git worktree add` calls at once can race on the repository's ref and config locks.
+        const made = createChain.then(() => deps.worktrees.create(missionId, node.id));
+        createChain = made.then(() => undefined, () => undefined);
+        tree = await made;
         const ac = new AbortController();
         const onAbort = () => ac.abort();
         signal.addEventListener('abort', onAbort, { once: true });

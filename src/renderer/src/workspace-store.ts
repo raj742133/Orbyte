@@ -74,9 +74,15 @@ interface WorkspaceState {
   sessionPaths: string[];
   setAgentRun(running: boolean): void;
   /** The last change an agent (or anything outside the editor) made to an open file, for the live highlight. */
-  live: { path: string; changes: LineChanges; n: number } | null;
+  /** `sticky`: an agent's edit; its marks stay until the user edits the file or dismisses them (others fade). */
+  live: { path: string; changes: LineChanges; n: number; sticky?: boolean } | null;
   /** Opens the file the assistant just changed, brings it forward and marks the lines that changed. */
   followChange(path: string): Promise<void>;
+  /** Removes the changed-lines marks (the user dismissed them or edited the file). */
+  dismissLive(): void;
+  /** An edit approved outside the agent runtime (Claude Code in the terminal, IDE bridge) will land on disk soon:
+   *  follow it like an agent edit when the file next changes (within a minute). */
+  expectChange(path: string): Promise<void>;
   showDiff(path: string, staged?: boolean): Promise<void>;
   /** Puts one change (hunk) of the shown working-tree diff back to how it was. Resolves to null or the error text. */
   revertHunk(index: number): Promise<string | null>;
@@ -148,6 +154,9 @@ export function createWorkspaceStore(api: OrbyteApi) {
       }
       set((s) => ({ dirs: { ...s.dirs, [path]: r.data.entries }, error: null }));
     };
+    /** expectChange: path -> the file's hash when the edit was approved (null = it did not exist) and when. */
+    const expected = new Map<string, { hash: string | null; at: number }>();
+    const EXPECT_MS = 60_000;
 
     return {
       info: null,
@@ -386,12 +395,23 @@ export function createWorkspaceStore(api: OrbyteApi) {
           if (!r.ok || !cur || isDirty(cur) || r.data.hash === cur.hash) continue;
           const next: OpenFile = { ...r.data, draft: r.data.content };
           const changes = changedLines(cur.content, r.data.content);
-          const follow = get().agentRun && hasChanges(changes);
+          const follow = (get().agentRun || expected.delete(t.path)) && hasChanges(changes);
           if (follow && !get().sessionPaths.includes(t.path)) set((s) => ({ sessionPaths: [...s.sessionPaths, t.path].slice(-500) }));
           set((s) => ({
             ...withTabs(s.tabs.map((x) => (x.path === t.path ? next : x)), follow ? t.path : (s.file?.path ?? null)),
-            ...(hasChanges(changes) ? { live: { path: t.path, changes, n: Date.now() } } : {}),
+            ...(hasChanges(changes) ? { live: { path: t.path, changes, n: Date.now(), sticky: follow } } : {}),
           }));
+        }
+        // Edits approved in the IDE bridge review: Claude Code writes them itself, so they show up here as a disk change.
+        for (const [p, e] of [...expected]) {
+          if (Date.now() - e.at > EXPECT_MS) {
+            expected.delete(p);
+            continue;
+          }
+          const r = await api.workspace.read({ path: p });
+          if (!r.ok || r.data.hash === e.hash) continue;
+          expected.delete(p);
+          await get().followChange(p);
         }
         // While the assistant works, a file that newly shows up as changed is opened so the edit can be watched.
         if (get().agentRun) {
@@ -422,7 +442,17 @@ export function createWorkspaceStore(api: OrbyteApi) {
         await get().openFile(path);
         get().activate(path);
         const keep = get().live;
-        if (hasChanges(changes) || !keep || keep.path !== path) set({ live: { path, changes, n: Date.now() } });
+        if (hasChanges(changes) || !keep || keep.path !== path) set({ live: { path, changes, n: Date.now(), sticky: true } });
+      },
+
+      dismissLive() {
+        if (get().live) set({ live: null });
+      },
+
+      async expectChange(path) {
+        if (!get().info) return;
+        const r = await api.workspace.read({ path });
+        expected.set(path, { hash: r.ok ? r.data.hash : null, at: Date.now() });
       },
 
       async refreshGit() {

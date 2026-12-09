@@ -1,13 +1,16 @@
 // Layout mode: the normal IDE layout (one full-page view at a time besides the workspace) or the chat layout
-// (the Assistant in the middle with a docked side pane: Draw, Browser, Notes or Preview). A pure UI preference kept in localStorage.
+// (the Assistant in the middle with a docked side pane: Draw, Browser, Notes, Changes or Skills). A pure UI preference kept in localStorage.
 export type LayoutMode = 'ide' | 'chat';
-export const SIDE_AREAS = ['draw', 'browser', 'notes', 'preview', 'session', 'skills'] as const;
+// 'code' shows the Explorer and Editor side by side in the pane; 'help' is the in-app guide.
+export const SIDE_AREAS = ['code', 'draw', 'browser', 'notes', 'session', 'skills', 'missions', 'help'] as const;
 export type SideArea = (typeof SIDE_AREAS)[number];
 export const isSideArea = (a: string): a is SideArea => (SIDE_AREAS as readonly string[]).includes(a);
 
 export const MODE_KEY = 'orbyte:layout-mode';
 /** Fired by the View menu; the active project's shell toggles. */
 export const TOGGLE_LAYOUT_EVENT = 'orbyte:toggle-layout';
+/** Fired by the View menu; the active project's shell shows or hides its terminal (also Ctrl+`). */
+export const TOGGLE_TERMINAL_EVENT = 'orbyte:toggle-terminal';
 
 export interface ModePrefs {
   layout: LayoutMode;

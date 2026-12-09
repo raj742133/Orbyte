@@ -1,11 +1,12 @@
 // Phase 6 Live Preview, real built app and a real dev server: ownership-verified start, isolated window,
 // captured diagnostics, blocked foreign requests, and a full process-tree stop.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 const PORT = 47311;
 let base = '';
@@ -21,7 +22,7 @@ const listening = (port: number) =>
   });
 
 async function boot(port: number) {
-  base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-pv-'));
+  base = makeTempDir(join(tmpdir(), 'orbyte-e2e-pv-'));
   ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(
@@ -165,139 +166,8 @@ test('tabs and address bar: several pages of the same origin, capped, foreign ad
   await api('stop');
 });
 
-test('panel UI: tab strip and address bar drive the preview and show rejections', async () => {
-  await boot(PORT + 6);
-  await page.getByRole('button', { name: 'Open folder' }).click();
-  await expect(page.locator('.explorer-root')).toContainText('fixture');
-  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
-  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
-  const panel = page.getByRole('region', { name: 'Dev server' });
-  await panel.getByRole('button', { name: 'Start dev server' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
+// The Preview view (its tab strip, address bar, find and zoom) was removed from the UI; the built-in Browser covers it.
+// The dev-server IPC above stays, so these checks drive it directly.
 
-  const tabs = panel.getByRole('tab');
-  const address = panel.getByLabel('Address');
-  await expect(tabs).toHaveCount(1);
-  await panel.getByRole('button', { name: 'New tab' }).click();
-  await expect(tabs).toHaveCount(2);
-  await expect(panel.getByRole('tab', { selected: true })).toHaveCount(1);
-  await panel.getByRole('button', { name: 'Close tab' }).first().click();
-  await expect(tabs).toHaveCount(1);
-  await expect(panel.getByRole('button', { name: 'Close tab' })).toHaveCount(0);
-
-  await address.fill('/docs');
-  await address.press('Enter');
-  await expect(address).toHaveValue(`http://127.0.0.1:${PORT + 6}/docs`);
-  await address.fill('http://example.com/');
-  await address.press('Enter');
-  await expect(panel.getByRole('alert')).toContainText(`Only pages on http://127.0.0.1:${PORT + 6} can be opened`);
-  await panel.getByRole('button', { name: 'Stop' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
-});
-
-test('find, zoom, per-tab error state, and open tabs restored after stop/start', async () => {
-  await boot(PORT + 7);
-  await page.getByRole('button', { name: 'Open folder' }).click();
-  await expect(page.locator('.explorer-root')).toContainText('fixture');
-  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
-  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
-  const panel = page.getByRole('region', { name: 'Dev server' });
-  await panel.getByRole('button', { name: 'Start dev server' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
-
-  // Find in page: the fixture heading matches once.
-  await panel.getByLabel('Find in page').fill('fixture');
-  await expect(panel.getByTestId('preview-find-count')).toHaveText('1/1', { timeout: 10_000 });
-  await panel.getByLabel('Find in page').press('Escape');
-  await expect(panel.getByTestId('preview-find-count')).toHaveText('');
-
-  // Zoom: steps of 10%, clamped by the main process, reset to 100%.
-  await panel.getByRole('button', { name: 'Zoom in' }).click();
-  await expect(panel.getByTestId('preview-zoom')).toHaveText('110%');
-  await panel.getByRole('button', { name: 'Zoom out' }).click();
-  await panel.getByRole('button', { name: 'Zoom out' }).click();
-  await expect(panel.getByTestId('preview-zoom')).toHaveText('90%');
-  await panel.getByRole('button', { name: 'Reset zoom' }).click();
-  await expect(panel.getByTestId('preview-zoom')).toHaveText('100%');
-
-  // A page whose load fails is flagged on its own tab only.
-  await panel.getByRole('button', { name: 'New tab' }).click();
-  await panel.getByLabel('Address').fill('/boom');
-  await panel.getByLabel('Address').press('Enter');
-  await expect(panel.getByRole('img', { name: /^Failed:/ })).toHaveCount(1, { timeout: 10_000 });
-  await panel.getByLabel('Address').fill('/about');
-  await panel.getByLabel('Address').press('Enter');
-  await expect(panel.getByRole('img', { name: /^Failed:/ })).toHaveCount(0, { timeout: 10_000 });
-
-  await expect(panel.getByRole('status', { name: 'Loading' })).toHaveCount(0, { timeout: 15_000 });
-  // Stop and start again: both pages come back and the active one is the second.
-  await panel.getByRole('button', { name: 'Stop' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
-  await expect.poll(() => listening(PORT + 7), { timeout: 10_000 }).toBe(false);
-  await panel.getByRole('button', { name: 'Start dev server' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
-  await expect(panel.getByRole('tab')).toHaveCount(2);
-  await expect(panel.getByLabel('Address')).toHaveValue(`http://127.0.0.1:${PORT + 7}/about`, { timeout: 10_000 });
-  await panel.getByRole('button', { name: 'Stop' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
-  await expect.poll(() => listening(PORT + 7), { timeout: 10_000 }).toBe(false);
-});
-
-test('screenshot, DevTools, and agent inspect tools return bounded untrusted output', async () => {
-  await boot(PORT + 8);
-  await page.getByRole('button', { name: 'Open folder' }).click();
-  await expect(page.locator('.explorer-root')).toContainText('fixture');
-  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
-  await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
-  const panel = page.getByRole('region', { name: 'Dev server' });
-  await panel.getByRole('button', { name: 'Start dev server' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Running', { timeout: 45_000 });
-  await expect(panel.getByRole('status', { name: 'Loading' })).toHaveCount(0, { timeout: 15_000 });
-
-  const tools = panel.getByRole('group', { name: 'Inspect tools' });
-  const out = panel.getByLabel('Inspect output');
-
-  // Screenshot comes back as an inline image.
-  await tools.getByRole('button', { name: 'Screenshot' }).click();
-  await expect(panel.getByRole('img', { name: /^Preview screenshot \d+×\d+$/ })).toBeVisible({ timeout: 10_000 });
-
-  // Read text, accessibility tree, console, network: all marked untrusted.
-  await tools.getByLabel('Inspect action').selectOption('text');
-  await tools.getByRole('button', { name: 'Run' }).click();
-  await expect(out).toContainText('untrusted page content');
-  await expect(out).toContainText('fixture');
-  await tools.getByLabel('Inspect action').selectOption('ax');
-  await tools.getByRole('button', { name: 'Run' }).click();
-  await expect(out).toContainText('heading');
-  await tools.getByLabel('Inspect action').selectOption('console');
-  await tools.getByRole('button', { name: 'Run' }).click();
-  await expect(out).toContainText('fixture-error');
-  await tools.getByLabel('Inspect action').selectOption('network');
-  await tools.getByRole('button', { name: 'Run' }).click();
-  await expect(out).toContainText(`http://127.0.0.1:${PORT + 8}/`);
-
-  // Type and click act on the page.
-  await tools.getByLabel('Inspect action').selectOption('type');
-  await tools.getByLabel('Selector').fill('#q');
-  await tools.getByLabel('Text to type').fill('hello');
-  await tools.getByRole('button', { name: 'Run' }).click();
-  await expect(out).toContainText('typed 5 characters');
-  await tools.getByLabel('Inspect action').selectOption('click');
-  await tools.getByLabel('Selector').fill('#b');
-  await tools.getByRole('button', { name: 'Run' }).click();
-  await expect(out).toContainText('clicked <button>');
-  await expect(panel.getByRole('tab', { name: '7' })).toBeVisible({ timeout: 10_000 });
-  await tools.getByLabel('Selector').fill('#nope');
-  await tools.getByRole('button', { name: 'Run' }).click();
-  await expect(out).toContainText('no element matches');
-
-  // DevTools opens and closes for the active tab.
-  await tools.getByRole('button', { name: 'DevTools' }).click();
-  await expect(tools.getByRole('button', { name: 'DevTools' })).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
-  await tools.getByRole('button', { name: 'DevTools' }).click();
-  await expect(tools.getByRole('button', { name: 'DevTools' })).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
-
-  await panel.getByRole('button', { name: 'Stop' }).click();
-  await expect(panel.getByTestId('preview-state')).toHaveText('Not running');
-  await expect.poll(() => listening(PORT + 8), { timeout: 10_000 }).toBe(false);
-});
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

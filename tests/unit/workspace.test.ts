@@ -1,5 +1,5 @@
 // Workspace read/list/write: encodings, EOL, stale-hash conflicts (R13), atomic rename, lock retry (R17), TOCTOU (R2).
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,11 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkspacePolicy } from '../../src/main/fs-policy';
 import { RETRY_DELAYS_MS, withLockRetry } from '../../src/main/fs-retry';
 import { createWorkspace, decodeText, encodeText, MAX_READ_BYTES, sha256 } from '../../src/main/workspace';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 let base: string;
 let root: string;
 beforeEach(() => {
-  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-ws-')));
+  base = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-ws-')));
   root = join(base, 'ws');
   mkdirSync(join(root, 'src'), { recursive: true });
 });

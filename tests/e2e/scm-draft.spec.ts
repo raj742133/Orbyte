@@ -1,9 +1,10 @@
 // AI commit message in Source control (R48). The draft channel is stubbed in the main process: no real CLI runs and nothing leaves the machine.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
@@ -13,7 +14,7 @@ let scm: Locator;
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, stdio: 'pipe' }).toString().trim();
 
 test.beforeEach(async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-draft-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-draft-'));
   ws = join(base, 'fixture');
   mkdirSync(join(ws, 'src'), { recursive: true });
   writeFileSync(join(ws, 'src', 'hello.ts'), 'export const hello = 1;\n');
@@ -49,6 +50,7 @@ async function open() {
   await page.waitForSelector('.workbench');
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'Go to Source Control' }).click(); // Explorer and Source Control share one side panel
   await expect(scm.getByRole('list', { name: 'Changes' })).toContainText('hello.ts');
 }
 
@@ -135,3 +137,6 @@ test('a provider failure is shown as text and does not touch the commit box', as
   await expect(scm.getByRole('status')).toHaveText('Claude Code timed out after 120s.');
   await expect(box).toHaveValue('keep me');
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

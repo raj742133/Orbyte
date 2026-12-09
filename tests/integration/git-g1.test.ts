@@ -1,11 +1,12 @@
 // G1 gate: branches, fetch/pull/push, discard, amend, undo against throwaway repos and a local bare remote. No network.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createGit, parseBranchHeaders, stripUrlCredentials } from '../../src/main/git';
 import { which } from '../../src/main/process';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const GIT = which('git');
 let base: string;
@@ -16,7 +17,7 @@ const run = (cwd: string, ...a: string[]) =>
   execFileSync(GIT!, ['-C', cwd, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { stdio: 'pipe' }).toString();
 
 beforeEach(() => {
-  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-g1-')));
+  base = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-g1-')));
   repo = join(base, 'repo');
   bare = join(base, 'remote.git');
   other = join(base, 'other');

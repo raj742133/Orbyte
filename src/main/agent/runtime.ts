@@ -2,11 +2,12 @@
 // ModelTurn before anything acts on it. A patch reaches disk only through PatchEngine.apply after a user decision
 // arrives through the ApprovalBroker. Every step is written to the Flight Recorder.
 import { AppError } from '../errors';
-import type { PatchEngine } from '../patch/engine';
+import { makeDiff, type PatchEngine } from '../patch/engine';
 import type { Recorder } from './recorder';
 import { ModelTurn } from '../../shared/schemas/agent';
 
-export type Decision = 'approve' | 'reject';
+/** Approve, reject, or approve only some change blocks of the patch (per-hunk accept). */
+export type Decision = 'approve' | 'reject' | { keep: number[] };
 
 /** Bounded autonomy (Phase 5). Present only when the renderer opted this run in; the model cannot set it. */
 export interface Autonomy {
@@ -37,17 +38,35 @@ export function isSensitivePath(p: string): boolean {
 
 class Cancelled extends Error {}
 
+/** Full text of a waiting patch for the in-editor review: the file before and the file as proposed (engine output, never the model's). */
+export interface PatchPreview {
+  path: string;
+  /** null when the patch creates the file. */
+  base: string | null;
+  proposed: string;
+  /** The engine's full-file diff; its change blocks are what `keep` indexes. */
+  diff: string;
+}
+
 /** Holds one pending decision per patch. Only decide() (the IPC approvals:decide handler) can resolve it. */
 export interface ApprovalBroker {
-  wait(taskId: string, patchId: string, signal: AbortSignal): Promise<Decision>;
+  wait(taskId: string, patchId: string, signal: AbortSignal, preview?: () => PatchPreview): Promise<Decision>;
   decide(taskId: string, patchId: string, decision: Decision): void;
   pending(): Array<{ taskId: string; patchId: string }>;
+  /** The base and proposed text of a patch that is still waiting; NOT_FOUND otherwise (or when the task id does not match). */
+  preview(taskId: string, patchId: string): PatchPreview;
 }
 
 export function createApprovalBroker(): ApprovalBroker {
-  const waiting = new Map<string, { taskId: string; resolve: (d: Decision) => void }>();
+  const waiting = new Map<string, { taskId: string; resolve: (d: Decision) => void; preview?: () => PatchPreview }>();
   return {
-    wait(taskId, patchId, signal) {
+    preview(taskId, patchId) {
+      const w = waiting.get(patchId);
+      if (!w || w.taskId !== taskId) throw new AppError('NOT_FOUND', 'No patch is waiting for that decision');
+      if (!w.preview) throw new AppError('NOT_FOUND', 'This change has no preview');
+      return w.preview();
+    },
+    wait(taskId, patchId, signal, preview) {
       return new Promise<Decision>((resolve, reject) => {
         if (signal.aborted) return reject(new Cancelled());
         const onAbort = () => {
@@ -57,6 +76,7 @@ export function createApprovalBroker(): ApprovalBroker {
         signal.addEventListener('abort', onAbort, { once: true });
         waiting.set(patchId, {
           taskId,
+          ...(preview ? { preview } : {}),
           resolve: (d) => {
             signal.removeEventListener('abort', onAbort);
             waiting.delete(patchId);
@@ -146,7 +166,11 @@ export function createAgentRuntime(deps: {
         const why = deps.autonomy ? ` (needs approval: ${reason})` : '';
         rec.setStatus(taskId, 'awaiting-approval', { type: 'approval.requested', summary: `Approve change to ${patch.path}?${why}`, artifactId: patch.id });
         try {
-          decision = await broker.wait(taskId, patch.id, signal);
+          const id = patch.id;
+          decision = await broker.wait(taskId, id, signal, () => {
+            const p = engine.get(id);
+            return { path: p.path, base: p.before, proposed: p.newContent, diff: makeDiff(p.path, p.before ?? '', p.newContent) };
+          });
         } catch (e) {
           engine.reject(patch.id);
           rec.setPatchState(patch.id, 'expired');
@@ -160,6 +184,11 @@ export function createAgentRuntime(deps: {
         rec.setStatus(taskId, 'running', { type: 'approval.rejected', summary: `Rejected ${patch.path}`, artifactId: patch.id });
         history.push(`The user rejected the change to ${patch.path}.`);
         continue;
+      }
+      if (typeof decision === 'object') {
+        const narrowed = engine.narrow(patch.id, decision.keep);
+        rec.append(taskId, { type: 'approval.partial', summary: `Kept ${decision.keep.length} of the proposed changes to ${patch.path}`, artifactId: patch.id, payload: { kept: decision.keep, newHash: narrowed.newHash } });
+        history.push(`The user accepted only some of the changes to ${patch.path}; the others were skipped.`);
       }
       engine.approve(patch.id);
       rec.setPatchState(patch.id, 'approved');

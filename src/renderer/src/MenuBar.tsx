@@ -1,8 +1,10 @@
 // File / Edit / View menu bar. Every entry is a fixed built-in action (the same ones the command palette and the
 // keyboard shortcuts run); nothing here executes user or model supplied text.
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { TOGGLE_LAYOUT_EVENT } from './layout-mode';
+import { TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT } from './layout-mode';
 import type { WorkspaceStore } from './workspace-store';
+import { OPEN_ONBOARDING_EVENT } from './Onboarding';
+import { OPEN_SETUP_EVENT } from './sign-in';
 
 interface Item {
   label: string;
@@ -13,7 +15,7 @@ interface Item {
 const fire = (key: string, extra: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, ...extra }));
 
-export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'editor' | 'assistant' | 'terminal' | 'preview' | 'session' | 'skills' | 'notes' | 'draw' | 'browser') => void }) {
+export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'scm' | 'editor' | 'assistant' | 'terminal' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help') => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const ws = () => useWs.getState();
@@ -40,16 +42,25 @@ export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: '
     ],
     View: [
       { label: 'Command Palette…', hint: 'Ctrl+Shift+P', run: () => fire('p', { shiftKey: true }) },
-      { label: 'Explorer', run: () => goTo('explorer') },
+      { label: 'Code (Explorer)', run: () => goTo('explorer') },
+      { label: 'Search in Files', hint: 'Ctrl+Shift+F', run: () => fire('f', { shiftKey: true }) },
+      { label: 'Source Control', run: () => goTo('scm') },
       { label: 'Editor', run: () => goTo('editor') },
       { label: 'Assistant', run: () => goTo('assistant') },
       { label: 'Terminal', run: () => goTo('terminal') },
-      { label: 'Preview', run: () => goTo('preview') },
+      { label: 'Toggle Terminal', hint: 'Ctrl+`', run: () => window.dispatchEvent(new CustomEvent(TOGGLE_TERMINAL_EVENT)) },
       { label: 'Changes', run: () => goTo('session') },
       { label: 'Skills', run: () => goTo('skills') },
-      { label: 'Draw', run: () => goTo('draw') },
+      { label: 'Notes', run: () => goTo('notes') },
+      { label: 'Board', run: () => goTo('draw') },
       { label: 'Browser', run: () => goTo('browser') },
-      { label: 'Toggle Chat Layout', hint: 'Ctrl+Alt+L', run: () => window.dispatchEvent(new CustomEvent(TOGGLE_LAYOUT_EVENT)) },
+      { label: 'Missions', run: () => goTo('missions') },
+      { label: 'Toggle IDE / Agent Layout', hint: 'Ctrl+Alt+L', run: () => window.dispatchEvent(new CustomEvent(TOGGLE_LAYOUT_EVENT)) },
+    ],
+    Help: [
+      { label: 'Guide and Shortcuts', hint: 'F1', run: () => goTo('help') },
+      { label: 'Welcome Tour…', run: () => window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT)) },
+      { label: 'Set Up Agents…', run: () => window.dispatchEvent(new Event(OPEN_SETUP_EVENT)) },
     ],
   };
   const names = Object.keys(menus);

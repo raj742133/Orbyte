@@ -1,5 +1,5 @@
 // Phase 6: Proof Mode results survive a restart. Real node:sqlite in a temp dir, real migrations.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { createProof } from '../../src/main/proof';
 import { createProofHistory, MAX_PER_PROJECT } from '../../src/main/proof-history';
 import type { Workspace } from '../../src/main/workspace';
 import type { ProofResult } from '../../src/shared/schemas/proof';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const dirs: string[] = [];
 const dbs: DatabaseSync[] = [];
@@ -23,7 +24,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 const tmp = () => {
-  const d = mkdtempSync(join(tmpdir(), 'orbyte-proofhist-'));
+  const d = makeTempDir(join(tmpdir(), 'orbyte-proofhist-'));
   dirs.push(d);
   return d;
 };

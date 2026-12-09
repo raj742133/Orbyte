@@ -1,8 +1,9 @@
 // TESTING.md Phase 1 E2E: the real built app under Electron (rows 1, 2, 4, 5, 7, 8, 9).
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 const PLAINTEXT = 'sk-e2e-test-value-not-a-real-key-0123456789';
 
@@ -21,7 +22,7 @@ let app: ElectronApplication;
 let page: Page;
 
 test.beforeEach(async () => {
-  userData = mkdtempSync(join(tmpdir(), 'orbyte-e2e-'));
+  userData = makeTempDir(join(tmpdir(), 'orbyte-e2e-'));
   ({ app, page } = await launch(userData));
 });
 test.afterEach(async () => {
@@ -31,11 +32,14 @@ test.afterEach(async () => {
 test('#1 launches the shell from app://orbyte with all regions', async () => {
   await expect(page).toHaveTitle('Orbyte');
   expect(page.url()).toBe('app://orbyte/index.html');
-  for (const name of ['Explorer', 'Terminal']) await expect(page.getByRole('region', { name })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Explorer' })).toBeVisible();
+  // The terminal starts collapsed; the rail opens it.
+  await expect(page.getByRole('region', { name: 'Terminal' })).toBeHidden();
+  await page.getByRole('button', { name: 'Go to Terminal' }).click();
+  await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible();
   await expect(page.getByRole('main', { name: 'Editor' })).toBeVisible();
-  // Assistant and Preview are full-page views reached from the rail.
-  await page.getByRole('button', { name: 'Go to Preview' }).click();
-  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
+  // The Assistant is a full-page view reached from the rail; the Preview view was removed (the Browser covers it).
+  await expect(page.getByRole('button', { name: 'Go to Preview' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Go to Assistant' }).click();
   await expect(page.getByRole('contentinfo', { name: 'Status' }).getByRole('status')).toContainText(/v\d+\.\d+\.\d+/);
   await expect(page.getByLabel('Status')).toContainText(/Started in \d+ ms/);
@@ -71,7 +75,7 @@ test('#2 renderer is isolated: no Node, no require, frozen minimal bridge', asyn
     process: 'undefined',
     module: 'undefined',
     buffer: 'undefined',
-    keys: ['app', 'approvals', 'browser', 'chrome', 'context', 'events', 'git', 'github', 'missions', 'notion', 'preview', 'projects', 'proof', 'providers', 'scm', 'secrets', 'settings', 'skills', 'tasks', 'terminal', 'usage', 'voice', 'web', 'workspace'],
+    keys: ['app', 'approvals', 'browser', 'chrome', 'context', 'events', 'git', 'github', 'ide', 'missions', 'notion', 'preview', 'projects', 'proof', 'providers', 'scm', 'secrets', 'settings', 'skills', 'tasks', 'terminal', 'usage', 'voice', 'web', 'workspace'],
     settingsKeys: ['get', 'update'],
     frozen: true,
     ipc: 'undefined',
@@ -210,7 +214,7 @@ test('#11 IPC from a second window with the same origin and preload is refused a
 
 test('#7 corrupt database starts in read-only safe mode and refuses writes', async () => {
   await app.close();
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-e2e-corrupt-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-e2e-corrupt-'));
   writeFileSync(join(dir, 'orbyte.sqlite'), 'not a database '.repeat(500));
   ({ app, page } = await launch(dir));
   await expect(page.getByRole('contentinfo', { name: 'Status' }).getByRole('status')).toContainText(/safe mode/i);
@@ -218,3 +222,6 @@ test('#7 corrupt database starts in read-only safe mode and refuses writes', asy
   expect(res).toMatchObject({ ok: false, code: 'SAFE_MODE' });
   expect(JSON.stringify(await page.evaluate(() => (window as any).orbyte.app.getInfo()))).not.toContain(dir);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

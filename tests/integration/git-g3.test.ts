@@ -1,6 +1,6 @@
 // G3 gate: publish pieces against throwaway repos, a local bare remote and a faked GitHub REST. No network, no real token.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import type { Fetch } from '../../src/main/github/auth';
 import { createRepo, publish } from '../../src/main/github/publish';
 import { createGit, preflightKind, TOKEN_ENV, TOKEN_HELPER } from '../../src/main/git';
 import { which } from '../../src/main/process';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const GIT = which('git');
 const TOKEN = 'gho_' + 'b'.repeat(36);
@@ -18,7 +19,7 @@ const run = (cwd: string, ...a: string[]) =>
   execFileSync(GIT!, ['-C', cwd, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { stdio: 'pipe' }).toString();
 
 beforeEach(() => {
-  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-g3-')));
+  base = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-g3-')));
   repo = join(base, 'repo');
   bare = join(base, 'remote.git');
   execFileSync(GIT!, ['init', '-q', '-b', 'main', repo]);

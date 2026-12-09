@@ -1,4 +1,4 @@
-import { mkdtempSync, existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,10 +6,11 @@ import { createClaudeCodeClient } from '../../src/main/providers/claude-code';
 import { createPreviewMcp } from '../../src/main/preview-mcp';
 import { changedPaths, snapshotTree } from '../../src/main/agent/snapshot';
 import { ClaudeCodeTarget } from '../../src/shared/schemas/providers';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 describe.runIf(process.env['ORBYTE_LIVE'] === '1')('act mode, real claude', () => {
   it('allow writes, deny blocks', async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'orbyte-act-'));
+    const cwd = makeTempDir(join(tmpdir(), 'orbyte-act-'));
     const before = await snapshotTree(cwd);
     const asked: string[] = [];
     const mcp = createPreviewMcp({ tools: () => null, canWrite: () => true, approve: async (t, i) => { asked.push(`${t} ${JSON.stringify(i).slice(0, 80)}`); return !JSON.stringify(i).includes('deny.txt'); } });

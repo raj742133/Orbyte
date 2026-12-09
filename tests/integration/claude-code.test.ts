@@ -1,12 +1,13 @@
 // Claude Code CLI adapter against a fake `claude` (a Node script). Event shapes follow what Claude Code 2.1.251 was
 // observed to emit (see docs/claude-code/CLAUDE_CODE_POC_RESULTS.md); the real CLI is not run by these tests.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createClaudeCodeClient } from '../../src/main/providers/claude-code';
 import { ClaudeCodeTarget, ProviderInput, parseClaudeCodeTarget } from '../../src/shared/schemas/providers';
 import type { RunReport } from '../../src/main/providers/agent-cli';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const FAKE = `
 const fs = require('node:fs');
@@ -28,6 +29,9 @@ process.stdin.on('end', () => {
   } else if (mode === 'error') {
     out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: sid, result: 'boom' });
     process.exit(1);
+  } else if (mode === 'expired') {
+    out({ type: 'result', subtype: 'success', is_error: true, session_id: sid, result: 'Failed to authenticate: this login reached its time limit. Run claude auth login. sk-ant-secret456' });
+    process.exit(1);
   } else if (mode === 'auth') {
     process.stderr.write('Not logged in. Please run /login. sk-ant-secret123\\n');
     process.exit(1);
@@ -38,7 +42,7 @@ process.stdin.on('end', () => {
 `;
 
 function setup(mode: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-cc-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-cc-'));
   const script = join(dir, 'fake-claude.js');
   const log = join(dir, 'log.ndjson');
   writeFileSync(script, FAKE);
@@ -173,6 +177,16 @@ describe('createClaudeCodeClient', () => {
     const s = setup('error');
     const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
     await expect(client.next({ taskId: 't', prompt: 'a', history: [], signal: live() })).rejects.toThrow(/did not return a result/);
+  });
+
+  it('shows the CLI error text and a sign-in hint when a login expired (is_error with subtype success)', async () => {
+    const s = setup('expired');
+    const client = createClaudeCodeClient({ target: target(), resolve: s.resolve, baseEnv: s.baseEnv, passEnv: [/^FAKE_/] });
+    const msg = String(((await client.next({ taskId: 't', prompt: 'a', history: [], signal: live() }).catch((e: Error) => e)) as Error).message);
+    expect(msg).toMatch(/time limit/);
+    expect(msg).toMatch(/Sign in/);
+    expect(msg).not.toMatch(/exit 1, success/);
+    expect(msg).not.toContain('sk-ant-secret456');
   });
 
   it('hints at sign-in and redacts keys when the CLI is not logged in', async () => {

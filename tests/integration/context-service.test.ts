@@ -1,5 +1,5 @@
 // OUC-1: project memory service (I1, I4, I6, S2-S4, S5, S7, S8, C1, C2, R1-R6 subset, UT3-UT7).
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -11,16 +11,17 @@ import { createRedactor } from '../../src/main/redact';
 import { createContextService, nextDecisionId, validateDecisionsEdit } from '../../src/main/context/service';
 import { buildDigest, buildHandoff } from '../../src/main/context/injection';
 import { DIGEST_BUDGET } from '../../src/shared/schemas/context';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 async function rig() {
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-ctx-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-ctx-db-'));
   const store = openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') });
   const redactor = createRedactor();
   const svc = createContextService({ db: store.db, redactor });
   const open = async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'orbyte-ctx-ws-'));
+    const dir = makeTempDir(join(tmpdir(), 'orbyte-ctx-ws-'));
     return { dir, ws: createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(dir)), { trash: async (abs) => rmSync(abs, { recursive: true, force: true }) }) };
   };
   return { svc, redactor, open, db: store.db! };

@@ -1,15 +1,16 @@
 // Phase 8 E2E: the Skills panel in the real app. Offline: only inputs that are refused before any request.
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let userData: string;
 let app: ElectronApplication;
 let page: Page;
 
 test.beforeEach(async () => {
-  userData = mkdtempSync(join(tmpdir(), 'orbyte-e2e-skills-'));
+  userData = makeTempDir(join(tmpdir(), 'orbyte-e2e-skills-'));
   const env = { ...process.env, ORBYTE_USER_DATA_DIR: userData } as Record<string, string>;
   delete env['ELECTRON_RENDERER_URL'];
   delete env['ELECTRON_RUN_AS_NODE'];
@@ -50,3 +51,6 @@ test('skills IPC validates names and tokens from the real renderer', async () =>
   expect(res.unknown).toMatchObject({ ok: false, code: 'NOT_FOUND' });
   expect(res.project).toMatchObject({ ok: false, code: 'VALIDATION' }); // no open folder: refused before any request
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

@@ -1,11 +1,12 @@
 // Phase 8: Skills installer against a fake GitHub and a real temp disk. No network.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSkills, parseSource, type SkillAction } from '../../src/main/skills/installer';
 import { SkillList, SkillManifest, SkillPreview } from '../../src/shared/schemas/skills';
 import { pax, tarGz, type Entry } from '../fixtures/tar';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const SHA1 = '1'.repeat(40);
 const SHA2 = '2'.repeat(40);
@@ -58,7 +59,7 @@ function make(over: { maxDownloadBytes?: number } = {}) {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'orbyte-skills-'));
+  root = makeTempDir(join(tmpdir(), 'orbyte-skills-'));
   machineDir = join(root, 'userData', 'skills');
   workspace = join(root, 'ws');
   mkdirSync(workspace);

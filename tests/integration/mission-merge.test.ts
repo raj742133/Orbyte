@@ -1,16 +1,17 @@
 // Phase 9: crash recovery, merge review, apply (no commit, never overwrites local edits) and discard, against REAL git.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createMissionService, type MissionServiceDeps } from '../../src/main/mission/service';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
 const PID = '00000000-0000-4000-8000-000000000000';
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), 'orbyte-mmerge-'));
+  const root = makeTempDir(join(tmpdir(), 'orbyte-mmerge-'));
   g(root, 'init', '-q');
   g(root, 'config', 'user.email', 't@t');
   g(root, 'config', 'user.name', 't');
@@ -19,7 +20,7 @@ function setup() {
   writeFileSync(join(root, 'a.txt'), 'one\ntwo\nthree\n');
   g(root, 'add', '.');
   g(root, 'commit', '-q', '-m', 'init');
-  return { root, baseDir: mkdtempSync(join(tmpdir(), 'orbyte-mmwt-')), stateDir: mkdtempSync(join(tmpdir(), 'orbyte-mmst-')) };
+  return { root, baseDir: makeTempDir(join(tmpdir(), 'orbyte-mmwt-')), stateDir: makeTempDir(join(tmpdir(), 'orbyte-mmst-')) };
 }
 
 function svcFor(s: ReturnType<typeof setup>, work: (wtRoot: string) => void, confirmAction = async () => true) {
@@ -108,6 +109,22 @@ describe('Phase 9 merge review, apply, discard and recovery', () => {
     expect(existsSync(join(s.baseDir, missionId, 'a'))).toBe(false);
     expect(existsSync(join(s.root, 'out.txt'))).toBe(true);
     expect(svc.status(missionId).nodes['a']!.branch).toBeUndefined();
+  }, 90_000);
+
+  it('two disjoint steps both merge, uncommitted, one after the other (the second must not undo the first)', async () => {
+    const s = setup();
+    const head = g(s.root, 'rev-parse', 'HEAD');
+    // Each worktree folder is named after its step: step a adds out.txt, step b edits a.txt.
+    const svc = svcFor(s, (w) => (w.endsWith('b') ? writeFileSync(join(w, 'a.txt'), 'one\nB\nthree\n') : addOut(w)));
+    const two = { title: 'm', nodes: [{ id: 'a', title: 'a', prompt: 'p', ownedPaths: ['out.txt'] }, { id: 'b', title: 'b', prompt: 'p', ownedPaths: ['a.txt'] }] };
+    const { missionId } = await svc.start(PID, two);
+    await wait(svc, missionId);
+    expect(await svc.apply(missionId, 'a')).toEqual({ merged: true });
+    expect(await svc.apply(missionId, 'b')).toEqual({ merged: true });
+    expect(readFileSync(join(s.root, 'out.txt'), 'utf8')).toBe('new\n');
+    expect(readFileSync(join(s.root, 'a.txt'), 'utf8')).toBe('one\nB\nthree\n');
+    expect(g(s.root, 'rev-parse', 'HEAD')).toBe(head);
+    expect(existsSync(join(s.root, '.git', 'MERGE_HEAD'))).toBe(false);
   }, 90_000);
 
   it('after a restart: finished steps stay reviewable, interrupted steps are marked failed, bad files are ignored', async () => {

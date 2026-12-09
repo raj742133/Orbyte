@@ -3,7 +3,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { toast } from './Toast';
 import { Icon } from './icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClaudeConfig } from './ClaudeConfig';
 import type { WorkspaceStore } from './workspace-store';
 import type { InstalledSkill, SkillList, SkillPreview, SkillScope } from '../../shared/schemas/skills';
@@ -25,6 +25,7 @@ export function SkillsPanel({ useWs }: { useWs?: WorkspaceStore } = {}) {
   const [list, setList] = useState<SkillList | null>(null);
   const [preview, setPreview] = useState<SkillPreview | null>(null);
   const [source, setSource] = useState('');
+  const sourceRef = useRef<HTMLInputElement>(null);
   const [scope, setScope] = useState<SkillScope>('machine');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,9 +69,19 @@ export function SkillsPanel({ useWs }: { useWs?: WorkspaceStore } = {}) {
     <div className="skills-view">
       <ClaudeConfig {...(useWs ? { useWs } : {})} />
 
+      <section className="skills-section skills-orbyte" aria-labelledby="skills-orbyte-h">
+      <header className="skills-section-head">
+        <div className="skills-section-title">
+          <h3 id="skills-orbyte-h">
+            Added in Orbyte <span className="skills-count">{list ? list.skills.length : '…'}</span>
+          </h3>
+          <p className="small muted">Skills you install from GitHub through Orbyte. Each stays off until you switch it on; then Orbyte hands it to the assistant when a task matches. Nothing downloaded is ever run.</p>
+        </div>
+      </header>
       <div className="skills-install">
-      <h3 className="skills-sub">Install from GitHub</h3>
-      <p className="small muted skills-note">Add skills from GitHub. Switch on the ones you want: Orbyte hands the relevant ones to the assistant automatically. Nothing downloaded is ever run.</p>
+      <h4 className="skills-sub">
+        <Icon name="download" /> Install from GitHub
+      </h4>
       <form
         className="skills-form"
         aria-label="Add a skill"
@@ -79,7 +90,7 @@ export function SkillsPanel({ useWs }: { useWs?: WorkspaceStore } = {}) {
           if (!busy && source.trim()) void inspect(source.trim(), scope);
         }}
       >
-        <input className="skills-input" aria-label="GitHub source" placeholder="owner/repo, owner/repo@ref or owner/repo@ref#folder" value={source} maxLength={300} onChange={(e) => setSource(e.target.value)} />
+        <input ref={sourceRef} className="skills-input" aria-label="GitHub source" placeholder="owner/repo, owner/repo@ref or owner/repo@ref#folder" value={source} maxLength={300} onChange={(e) => setSource(e.target.value)} />
         <select className="skills-select" aria-label="Install scope" value={scope} onChange={(e) => setScope(e.target.value as SkillScope)}>
           <option value="machine">This computer</option>
           <option value="project" disabled={!list?.projectAvailable}>This project</option>
@@ -163,8 +174,18 @@ export function SkillsPanel({ useWs }: { useWs?: WorkspaceStore } = {}) {
           ))}
         </ul>
       ) : (
-        <p className="small muted" data-testid="skills-empty">No skills installed.</p>
+        <div className="skills-empty">
+          <span className="notes-empty-icon" aria-hidden="true">
+            <Icon name="puzzle" />
+          </span>
+          <p className="notes-empty-title" data-testid="skills-empty">No skills installed.</p>
+          <p className="small muted">Only skills added here from GitHub are listed in this section. The Claude Code items above are loaded by Claude Code itself.</p>
+          <button type="button" className="btn small" onClick={() => sourceRef.current?.focus()}>
+            <Icon name="plus" /> Add a skill from GitHub
+          </button>
+        </div>
       )}
+      </section>
     </div>
   );
 }

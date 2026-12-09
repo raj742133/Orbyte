@@ -1,15 +1,16 @@
 // Claude Code provider in the Assistant: usage line and the signed-out path (stubbed provider; no real CLI is run).
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 let app: ElectronApplication;
 let page: Page;
 
 test.beforeEach(async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-e2e-cc-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-cc-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'README.md'), '# Fixture\n');
@@ -139,3 +140,6 @@ test('Autonomous mode is opt-in per run and an applied chat offers Undo this run
   await expect(page.locator('.asst')).toContainText('Undone 1 change, left 1 you edited since');
   expect(await app.evaluate(() => (globalThis as unknown as { __undo: number }).__undo)).toBe(1);
 });
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());

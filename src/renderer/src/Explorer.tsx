@@ -110,7 +110,7 @@ function Tree({ useWs, dir, depth, ops }: { useWs: WorkspaceStore; dir: string; 
                   ops.more(ev, e);
                 }}
               >
-                ⋯
+                <Icon name="more" />
               </button>
             )}
             {isDir && expanded[e.path] && <Tree useWs={useWs} dir={e.path} depth={depth + 1} ops={ops} />}

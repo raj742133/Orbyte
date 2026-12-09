@@ -1,12 +1,13 @@
 // Manual (spends one real Claude Code turn): approved project memory must reach a real claude CLI run through Orbyte's adapter.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const AGY = process.argv[2] === 'agy';
 (async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-real-ctx-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-ctx-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'README.md'), '# Fixture\n');

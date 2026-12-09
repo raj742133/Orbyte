@@ -1,13 +1,14 @@
 // OUC-4 on temp files only: the real ~/.claude/settings.json is never touched.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createHookManager, HOOK_MARK, planHookInstall } from '../../src/main/context/hooks';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 function mk(original: string | null) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-hook-'));
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-hook-'));
   const settingsPath = join(dir, 'claude', 'settings.json');
   mkdirSync(join(dir, 'claude'));
   if (original !== null) writeFileSync(settingsPath, original);
@@ -75,7 +76,7 @@ describe('OUC-4 hooks installer', () => {
     const { dir, mgr } = mk(null);
     await mgr.install(null);
     const script = join(dir, 'data', `${HOOK_MARK}.cjs`);
-    const proj = mkdtempSync(join(tmpdir(), 'orbyte-hook-proj-'));
+    const proj = makeTempDir(join(tmpdir(), 'orbyte-hook-proj-'));
     expect(spawnSync(process.execPath, [script], { cwd: proj }).status).toBe(0);
     expect(existsSync(join(proj, '.orbyte'))).toBe(false);
     mkdirSync(join(proj, '.orbyte', 'context'), { recursive: true });

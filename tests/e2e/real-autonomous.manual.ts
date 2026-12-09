@@ -1,13 +1,14 @@
 // Manual: real CLI in Autonomous mode (arg: claude|agy). Throwaway fixture only. Run: npx playwright test --config=... is not used; run with tsx-like via node after build.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const which = process.argv[2] === 'agy' ? 'agy' : 'claude';
 (async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-real-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'README.md'), '# Fixture\nThe secret word is PINEAPPLE.\n');

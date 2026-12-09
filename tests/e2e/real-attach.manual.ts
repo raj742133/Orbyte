@@ -1,12 +1,13 @@
 // Manual: real claude CLI. (1) attach an image and a video through the real composer, (2) ask for a whole-project architecture diagram.
 // Throwaway fixture project only. PROVIDER=agy runs it on Antigravity; ONLY=diagram skips the attachment steps; CLIP=mp4 uses a real MP4 clip (needs ffmpeg). Run: npm run build && npx tsx tests/e2e/real-attach.manual.ts
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type Page } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
-const base = mkdtempSync(join(tmpdir(), 'orbyte-real-att-'));
+const base = makeTempDir(join(tmpdir(), 'orbyte-real-att-'));
 const ws = join(base, 'fixture');
 const files: Record<string, string> = {
   'src/api/server.ts': "import { login } from '../auth/login';\nimport { getOrders } from '../orders/repo';\nexport function start() { login('a'); getOrders(); }\n",

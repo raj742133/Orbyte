@@ -1,7 +1,7 @@
 // Task runner wiring: provider -> client -> runtime -> recorder, against a fake `agy` (a Node script).
 // The real CLI was never run. These tests pin Orbyte's behaviour: provider.run event, cancel, one run at a time,
 // and the failures that must not create a task.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,12 +15,17 @@ import { modelClientFor } from '../../src/main/providers/clients';
 import { createLimiter, type Limiter } from '../../src/main/limiter';
 import type { Workspace } from '../../src/main/workspace';
 import type { Provider } from '../../src/shared/schemas/providers';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const FAKE = `
 const fs = require('node:fs');
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-if (process.env.FAKE_AGY === 'ok') {
+if (process.env.FAKE_AGY === 'todo') {
+  const again = process.argv.includes('--conversation');
+  const turn = again ? { type: 'final', message: 'added' } : { type: 'patch', message: 'adding', ops: [{ path: 'TODO.md', search: '', replace: '- [ ] x\\n' }] };
+  out({ type: 'result', conversation_id: 'conv-9', status: 'SUCCESS', response: JSON.stringify(turn) });
+} else if (process.env.FAKE_AGY === 'ok') {
   out({ type: 'init', conversation_id: 'conv-9' });
   out({ type: 'result', conversation_id: 'conv-9', status: 'SUCCESS', response: '{"type":"final","message":"done"}' });
 } else {
@@ -50,21 +55,23 @@ const provider = (o: Partial<Provider> = {}): Provider => ({
   ...o,
 });
 
-async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: boolean; limiter?: Limiter; confirm?: (root: string) => Promise<boolean> } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'orbyte-runner-'));
+async function setup(mode: 'ok' | 'hang' | 'todo', opts: { p?: Provider; noWorkspace?: boolean; limiter?: Limiter; confirm?: (root: string) => Promise<boolean>; onPatchesApplied?: (e: { root: string; paths: string[] }) => void } = {}) {
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-runner-'));
   const script = join(dir, 'fake-agy.js');
   writeFileSync(script, FAKE);
   writeFileSync(join(dir, 'log.ndjson'), '');
   process.env['FAKE_AGY'] = mode;
   process.env['FAKE_LOG'] = join(dir, 'log.ndjson');
-  const wsDir = mkdtempSync(join(tmpdir(), 'orbyte-runner-ws-'));
+  const wsDir = makeTempDir(join(tmpdir(), 'orbyte-runner-ws-'));
   const ws: Workspace = createWorkspace(createWorkspacePolicy(await openWorkspaceRoot(wsDir)));
-  const dbDir = mkdtempSync(join(tmpdir(), 'orbyte-runner-db-'));
+  const dbDir = makeTempDir(join(tmpdir(), 'orbyte-runner-db-'));
   const recorder = createRecorder(openDatabase({ file: join(dbDir, 'o.sqlite'), backupsDir: join(dbDir, 'b') }).db!);
   const p = opts.p ?? provider();
+  const broker = createApprovalBroker();
   const runner = createTaskRunner({
     recorder,
-    broker: createApprovalBroker(),
+    broker,
+    ...(opts.onPatchesApplied ? { onPatchesApplied: opts.onPatchesApplied } : {}),
     provider: () => p,
     workspace: () => (opts.noWorkspace ? null : ws),
     confirmWorkspace: opts.confirm,
@@ -72,7 +79,7 @@ async function setup(mode: 'ok' | 'hang', opts: { p?: Provider; noWorkspace?: bo
     clientFor: (prov, ctx) =>
       modelClientFor(prov, { reveal: async () => 'unused', ...ctx, resolve: () => ({ file: process.execPath, prefixArgs: [script] }), passEnv: [/^FAKE_/] }),
   });
-  return { recorder, runner, p };
+  return { recorder, runner, p, broker, ws };
 }
 
 const req = (p: Provider) => ({ providerId: p.id, prompt: 'say done' });
@@ -88,6 +95,18 @@ describe('task runner', () => {
     const run = s.recorder.events(task.id).find((e) => e.type === 'provider.run');
     expect(run?.summary).toMatch(/^Antigravity CLI run ok in \d+\.\ds$/);
     expect(JSON.parse(run!.redactedPayloadJson)).toMatchObject({ mode: 'login', status: 'ok', conversationId: 'conv-9' });
+  }, 20_000);
+
+  it('reports the patches a run applied (so main can refresh the To-dos panel for Antigravity)', async () => {
+    const seen: Array<{ root: string; paths: string[] }> = [];
+    const s = await setup('todo', { onPatchesApplied: (e) => seen.push(e) });
+    const task = await s.runner.start({ providerId: s.p.id, prompt: "add 'x' to my to-do" });
+    for (let i = 0; i < 100 && !s.broker.pending().length; i++) await new Promise((r) => setTimeout(r, 50));
+    const [w] = s.broker.pending();
+    s.broker.decide(w!.taskId, w!.patchId, 'approve');
+    await s.runner.settled(task.id);
+    expect(s.recorder.getTask(task.id).status).toBe('completed');
+    expect(seen).toEqual([{ root: s.ws.root, paths: ['TODO.md'] }]);
   }, 20_000);
 
   it('asks once per folder before the first run; a decline starts nothing', async () => {

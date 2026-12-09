@@ -176,24 +176,32 @@ export function NotepadPanel({ useWs }: { useWs: WorkspaceStore }) {
 
   if (!root) {
     return (
-      <div className="notepad-empty muted">
-        <Icon name="fileText" />
-        <span>Open a folder to keep notes in the project.</span>
+      <div className="notes-empty">
+        <span className="notes-empty-icon" aria-hidden="true">
+          <Icon name="fileText" />
+        </span>
+        <p className="notes-empty-title">No folder open</p>
+        <p className="small muted">Open a folder to keep notes in the project.</p>
       </div>
     );
   }
 
   return (
-    <div className="notepad">
-      <div className="notepad-bar">
-        <span className="notepad-file muted small">{NOTES_PATH}</span>
-        <span className={`notepad-status small ${status === 'saved' ? 'muted' : ''}`} role="status" data-status={status}>
+    <div className="notes-page notepad">
+      <div className="notes-toolbar">
+        <span className="notes-file">
+          <Icon name="fileText" />
+          {NOTES_PATH}
+        </span>
+        <span className={`notes-status small ${status === 'saved' ? 'muted' : ''}`} role="status" data-status={status}>
+          {status === 'saved' ? <Icon name="check" /> : null}
           {LABEL[status]}
         </span>
+        <span className="notes-toolbar-end">
         {api.voice && (
           <button
             type="button"
-            className={`icon-btn${dictation.listening ? ' recording' : ''}`}
+            className={`icon-btn ghost${dictation.listening ? ' recording' : ''}`}
             aria-label={dictation.listening ? 'Stop dictation' : 'Dictate into notes'}
             aria-pressed={dictation.listening}
             title={dictation.listening ? 'Stop dictation (microphone is on)' : dictation.refining ? 'Improving the transcript…' : 'Dictate (on-device speech recognition)'}
@@ -203,6 +211,7 @@ export function NotepadPanel({ useWs }: { useWs: WorkspaceStore }) {
             <Icon name="mic" />
           </button>
         )}
+        </span>
       </div>
       {status === 'conflict' && (
         <div className="composer-note notepad-conflict" role="alert">
@@ -234,7 +243,7 @@ export function NotepadPanel({ useWs }: { useWs: WorkspaceStore }) {
         ref={area}
         className="notepad-text"
         aria-label="Project notes"
-        placeholder="Write anything worth keeping. Notes are saved to NOTES.md in this project. Use the microphone to dictate."
+        placeholder={`Start writing. Ideas, decisions, links: anything worth keeping.\n\nSaved automatically to ${NOTES_PATH} in this project${api.voice ? '. Use the microphone to dictate.' : '.'}`}
         value={text}
         maxLength={MAX_NOTE}
         readOnly={dictation.listening || status === 'loading'}

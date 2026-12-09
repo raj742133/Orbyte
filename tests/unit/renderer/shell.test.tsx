@@ -61,7 +61,7 @@ describe('resolveTheme / applyAppearance', () => {
 
   it('writes data-theme and data-accent on the root', () => {
     const root = document.createElement('html');
-    applyAppearance({ theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '' }, root);
+    applyAppearance({ theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true }, root);
     expect(root.dataset['theme']).toBe('light');
     expect(root.dataset['accent']).toBe('teal');
   });
@@ -82,9 +82,10 @@ describe('workbench shell', () => {
     expect(store.getState().error).toBe('Settings could not be loaded.');
   });
 
-  it('renders the five labelled regions and status bar', async () => {
+  it('renders the labelled regions and status bar', async () => {
     await renderApp();
-    for (const name of ['Explorer', 'Assistant', 'Terminal', 'Preview']) expect(screen.getByRole('region', { name })).toBeTruthy();
+    for (const name of ['Explorer', 'Assistant', 'Terminal']) expect(screen.getByRole('region', { name })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull();
     expect(screen.getByRole('main', { name: 'Editor' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Orbyte' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('v0.1.0');

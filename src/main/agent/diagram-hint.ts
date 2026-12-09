@@ -21,6 +21,9 @@ const HINT = [
   'Arrows need points (relative to x,y, starting [0,0]), startBinding and endBinding ({"elementId","focus":0,"gap":4} or null) and endArrowhead "arrow"; list each bound arrow in boundElements of the shapes it joins. Lay shapes out on a grid with at least 60px between them so arrows stay readable.',
 ].join('\n');
 
+/** The Excalidraw file instructions alone (for a board request the diagram words above do not catch). */
+export const EXCALIDRAW_HINT = HINT;
+
 /** Context lines for a prompt that asks for a diagram; none otherwise. */
 export function diagramContext(prompt: string): { lines: string[]; names: string[] } {
   if (!DIAGRAM_REQUEST.test(prompt)) return { lines: [], names: [] };

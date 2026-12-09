@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createVoice, type VoiceWorker } from '../../src/main/voice';
 import { downloadModels, MODEL_FILES, type ModelFile } from '../../src/main/voice-models';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const dirs: string[] = [];
 const tmp = () => {
-  const d = mkdtempSync(join(tmpdir(), 'orbyte-voice-'));
+  const d = makeTempDir(join(tmpdir(), 'orbyte-voice-'));
   dirs.push(d);
   return d;
 };

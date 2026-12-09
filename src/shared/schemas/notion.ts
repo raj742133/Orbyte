@@ -17,6 +17,15 @@ export const NotionLinkRequest = z.object({ database: z.string().trim().min(1).m
 export const NotionTodo = z.object({ title: z.string().trim().min(1).max(NOTION_MAX_TITLE), done: z.boolean() }).strict();
 export const NotionSyncRequest = z.object({ todos: z.array(NotionTodo).max(NOTION_MAX_TODOS) }).strict();
 
+/** Today tab: the linked database's items dated today (when it has a date column), else its open items. */
+export const NotionTodayRequest = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict();
+export const NotionToday = z
+  .object({
+    dateColumn: z.string().max(300).nullable(),
+    items: z.array(z.object({ id: z.string().max(40), title: z.string().max(NOTION_MAX_TITLE), done: z.boolean() }).strict()).max(500),
+  })
+  .strict();
+export const NotionSetDone = z.object({ id: z.string().regex(/^[0-9a-fA-F-]{32,36}$/), done: z.boolean() }).strict();
 export const NotionStatus = z
   .object({
     connected: z.boolean(),

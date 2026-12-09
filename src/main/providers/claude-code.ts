@@ -12,7 +12,7 @@ import { AppError } from '../errors';
 import { allowListEnv, spawnStream, which } from '../process';
 import type { ModelClient } from '../agent/runtime';
 import type { ClaudeCodeTarget } from '../../shared/schemas/providers';
-import { extractTurn, type RunReport } from './agent-cli';
+import { extractTurn, firstPrompt, type RunReport } from './agent-cli';
 import type { UsageEvent } from '../../shared/ipc/api';
 import { PREVIEW_MCP_TOOL_NAMES } from '../preview-mcp';
 
@@ -30,6 +30,8 @@ export interface ClaudeCodeDeps {
   isolated?: boolean;
   /** Extra directories the agent may read (saved attachments). Passed as --add-dir; read tools only. */
   addDirs?: readonly string[];
+  /** Lean chat turns (the "Lean chat turns" setting). Applies in propose mode only; act mode keeps the full tool set. */
+  lean?: boolean;
   now?: () => number;
   onRun?: (r: RunReport) => void;
   onStep?: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void;
@@ -38,10 +40,11 @@ export interface ClaudeCodeDeps {
 const MAX_PROMPT_CHARS = 60_000;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 
+const OTHER_AGENT = 'The user can switch this chat between you (Claude Code) and Antigravity (Google\'s coding agent); you cannot message it directly.';
 const ENVELOPE = [
-  'You are a coding assistant controlled by Orbyte IDE. You may read files with Read, Glob and Grep, but do not edit files or run commands yourself.',
+  `You are Claude Code, a coding assistant inside Orbyte IDE. You may read files with Read, Glob and Grep, but do not edit files or run commands yourself. ${OTHER_AGENT}`,
   'Your final reply must be exactly one JSON object and nothing else.',
-  'To answer or explain: {"type":"final","message":"..."}',
+  'To answer or explain: {"type":"final","message":"..."} where message is your reply written directly to the user, as in a chat (Markdown is fine), never a third-person summary of what you did.',
   'To propose file changes: {"type":"patch","message":"...","ops":[{"path":"relative/path","search":"exact existing text","replace":"new text"}]}',
   'Use at most 20 ops. "search" must match the current file text exactly. Never use absolute paths or "..".',
   'To create a new file use an empty "search" ("") and put the whole file in "replace".',
@@ -50,12 +53,16 @@ const ENVELOPE = [
 
 // act mode: the CLI edits and runs commands itself, but every such action is approved in a native Orbyte dialog
 // (--permission-prompt-tool). Verified against Claude Code 2.1.325 (docs/claude-code/RATIONALE_AGENT_EDIT_AND_COMMANDS.md).
+// No JSON envelope here: act mode never returns patches, and asking for {"message": "what you did"} produced third-person
+// status lines ("Responded to greeting. …") instead of answers. The final text is shown to the user as is.
 const ACT_ENVELOPE = [
-  'You are a coding assistant controlled by Orbyte IDE. You may read, edit and create files and run commands in the project folder. Each edit and command is approved by the user in a dialog, so make the changes directly instead of proposing patches, and only do what the task needs.',
-  'Your final reply must be exactly one JSON object and nothing else: {"type":"final","message":"..."} where message says what you did and what you could not do.',
+  `You are Claude Code, a coding assistant inside Orbyte IDE. You may read, edit and create files and run commands in the project folder. Each edit and command is approved by the user in a dialog, so make the changes directly instead of proposing patches, and only do what the task needs. ${OTHER_AGENT}`,
+  'End with your reply to the user in plain Markdown, written directly to them: answer their question, or say what you changed and anything you could not do.',
   'When the task asks you to create or change something, do it now with sensible defaults. Do not ask for requirements first.',
 ].join('\n');
 export const APPROVE_TOOL = 'mcp__orbyte-preview__approve';
+const SHOW_CODE =
+  'When your answer points at specific code in this project (where something is defined, rendered or handled), call the open_file tool with the path and line range so Orbyte opens it in its Code tab for the user (highlight_code for several ranges in one file).';
 
 function workspaceHint(cwd: string | undefined): string {
   if (!cwd) return '';
@@ -113,13 +120,16 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       if (!cli) throw new AppError('PROVIDER_FAILED', 'The Claude CLI (claude) was not found on PATH. Install it and sign in first.');
 
       const act = target.agentMode === 'act' && !deps.isolated;
+      const lean = !!deps.lean && !act && !deps.isolated;
       const session = taskId ? sessions.get(taskId) : undefined;
+      const mcp = deps.mcpConfig && !deps.isolated ? await deps.mcpConfig().catch(() => null) : null;
+      // With Orbyte's MCP server attached, code-location answers open the file in the Code tab (open_file / highlight_code).
+      const envelope = (act ? ACT_ENVELOPE : ENVELOPE) + (mcp ? `\n${SHOW_CODE}` : '');
       const text = session
-        ? `Continue the task. New information:\n${history.slice(session.sent).join('\n\n') || '(none)'}\n\nReply with the same JSON format.`
-        : `${act ? ACT_ENVELOPE : ENVELOPE}${workspaceHint(deps.cwd)}\n\nTask:\n${prompt}${history.length ? `\n\nContext so far:\n${history.join('\n\n')}` : ''}`;
+        ? `Continue the task. New information:\n${history.slice(session.sent).join('\n\n') || '(none)'}\n\n${act ? 'End with your reply to the user, as before.' : 'Reply with the same JSON format.'}`
+        : firstPrompt(envelope, workspaceHint(deps.cwd), prompt, history);
       if (text.length > MAX_PROMPT_CHARS) throw new AppError('TOO_LARGE', 'The prompt is too large for the CLI');
 
-      const mcp = deps.mcpConfig && !deps.isolated ? await deps.mcpConfig().catch(() => null) : null;
       if (act && !mcp) throw new AppError('PROVIDER_FAILED', 'Edit and command mode needs the approval channel, which is not available right now.');
       const args = [
         ...cli.prefixArgs,
@@ -133,6 +143,10 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         // Isolated one-shot jobs get no tools at all (the diff is the only input, and a model must not be able to read
         // .env through Read/Glob/Grep) and leave no saved session behind. Both flags were checked on claude 2.1.325.
         ...(deps.isolated ? ['--tools', '', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome'] : ['--allowedTools', mcp ? `Read,Glob,Grep,${PREVIEW_MCP_TOOL_NAMES.join(',')}` : 'Read,Glob,Grep']),
+        // Lean chat turns (propose mode only): the built-in tool set is cut to the three read tools this mode allows anyway
+        // (the other ~12 tool schemas, ~45k characters, are sent with every request otherwise), and installed skills,
+        // plugin commands and the user's own MCP servers are left out. MCP tools from --mcp-config stay. Flags checked on 2.1.325.
+        ...(lean ? ['--tools', 'Read,Glob,Grep', '--disable-slash-commands', '--strict-mcp-config'] : []),
         ...(mcp ? ['--mcp-config', mcp] : []),
         ...(act ? ['--permission-prompt-tool', APPROVE_TOOL, '--setting-sources', 'project'] : []),
         ...(target.model ? ['--model', target.model] : []),
@@ -225,7 +239,8 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
             if (cw) usage.contextWindow = cw;
           }
           if (o['is_error'] === true || (typeof o['subtype'] === 'string' && o['subtype'] !== 'success')) {
-            failure = typeof o['subtype'] === 'string' ? o['subtype'] : 'error';
+            // An API error (expired login, overload) arrives as subtype "success" + is_error with the message in `result`.
+            failure = o['is_error'] === true && typeof o['result'] === 'string' && o['result'].trim() ? scrub(o['result']) : typeof o['subtype'] === 'string' ? o['subtype'] : 'error';
           } else if (typeof o['result'] === 'string') response = o['result'];
         }
       };
@@ -261,8 +276,8 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       }
       if (failure !== null || res.code !== 0 || response === null) {
         report('failed');
-        const raw = `${res.stderrTail} ${typeof response === 'string' ? response : ''}`;
-        const hint = /not (logged|signed) in|\/login|authentication|invalid api key|please run/i.test(raw)
+        const raw = `${res.stderrTail} ${failure ?? ''} ${typeof response === 'string' ? response : ''}`;
+        const hint = /not (logged|signed) in|\/login|auth login|failed to authenticate|authentication|invalid api key|please run/i.test(raw)
           ? ' It is not signed in: use Sign in, or run `claude auth login` in a terminal.'
           : '';
         const err = scrub(res.stderrTail);
@@ -270,7 +285,7 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       }
 
       if (taskId && sessionId) sessions.set(taskId, { sessionId, sent: history.length });
-      const turn = extractTurn(response);
+      const turn = extractTurn(response, { lenient: act });
       const t = turn as { message?: unknown; ops?: unknown };
       const hasOps = Array.isArray(t.ops) && t.ops.length > 0;
       if (!hasOps && (typeof t.message !== 'string' || t.message.trim() === '')) {

@@ -1,12 +1,13 @@
 // Manual: real claude CLI, two turns in one chat. Run: npx playwright test --config=... is not used; run with tsx-like via node after build.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 (async () => {
-  const base = mkdtempSync(join(tmpdir(), 'orbyte-real-'));
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-'));
   const ws = join(base, 'fixture');
   mkdirSync(ws, { recursive: true });
   writeFileSync(join(ws, 'README.md'), '# Fixture\nThe secret word is PINEAPPLE.\n');

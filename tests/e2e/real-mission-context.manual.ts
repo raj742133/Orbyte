@@ -1,12 +1,13 @@
 // Manual (spends two real Claude Code turns): OUC-5. Approved project memory lives only in the PRIMARY checkout (untracked),
 // so a worker can only know the codeword if the mission pinned it. Two workers (concurrency 2) each write the codeword to a file.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
-const base = mkdtempSync(join(tmpdir(), 'orbyte-realmctx-'));
+const base = makeTempDir(join(tmpdir(), 'orbyte-realmctx-'));
 const ws = join(base, 'fixture');
 const g = (...a: string[]) => execFileSync('git', a, { cwd: ws, encoding: 'utf8' });
 const plan = JSON.stringify({

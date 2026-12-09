@@ -5,12 +5,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { openChat, useProjects } from './projects-context';
 import { SEEN_KEY, lineItems, loadSeen, type LineItem, type LineState } from './status-line';
+import { useIdeStatus } from './ide-bridge';
 
 const LABEL: Record<LineState, string> = { working: 'Working', waiting: 'Needs you', done: 'Done', failed: 'Failed' };
 
 export function StatusLine() {
   const projects = useProjects();
   const [seen, setSeen] = useState(loadSeen);
+  const ide = useIdeStatus(typeof window === 'undefined' ? null : window.orbyte);
   const items = useMemo(() => (projects ? lineItems(projects.chats, projects.labelOf, seen) : []), [projects, seen]);
 
   const open = (it: LineItem) => {
@@ -74,6 +76,11 @@ export function StatusLine() {
         ))}
       </ul>
       {items.some((i) => i.state !== 'working') ? <kbd className="status-line-hint">Ctrl+Alt+A next</kbd> : null}
+      {ide && ide.clients > 0 ? (
+        <span className="status-line-count status-line-ide" role="status" data-testid="ide-connected" title={`Claude Code in the terminal is connected to Orbyte (port ${ide.port ?? '?'}).`}>
+          <i aria-hidden="true" /> Claude Code connected
+        </span>
+      ) : null}
     </footer>
   );
 }
