@@ -101,6 +101,65 @@ test('+ in the project strip opens the folder picker, names the tab after the fo
   await expect(page.locator('.project-dot[data-open]')).toHaveCount(2);
 });
 
+test('there is no cap on open projects: six open, the strip scrolls and the ▾ menu lists and switches to all of them', async () => {
+  for (let i = 1; i <= 6; i++) {
+    await page.getByRole('button', { name: 'Open another project' }).click();
+    await expect(page.locator('.topbar .project-tab')).toHaveCount(i);
+  }
+  await expect(page.locator('.toast, [role=alert]').filter({ hasText: /At most|No more projects/ })).toHaveCount(0);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 700));
+  const view = page.locator('.project-view:not([hidden])');
+  const all = view.getByRole('button', { name: 'All open projects' });
+  await expect(all).toBeVisible();
+  // Nothing in the title bar overlaps: tabs end before the search pill, which ends before the layout switch.
+  const box = (sel: string) => view.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right }; });
+  const tabs = await box('.project-tabs');
+  const title = await box('.topbar-title');
+  const right = await box('.topbar-right');
+  expect(tabs.r).toBeLessThanOrEqual(title.l + 1);
+  expect(title.r).toBeLessThanOrEqual(right.l + 1);
+  await all.click();
+  const menu = view.getByRole('menu', { name: 'Open projects' });
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(6);
+  const first = await view.locator('.project-tab').first().getAttribute('data-testid');
+  await menu.getByRole('menuitemradio').first().click();
+  await expect(view.locator('.project-tab[data-active]')).toHaveAttribute('data-testid', first!);
+  await expect(menu).toHaveCount(0);
+});
+
+test('the Explorer ⋯ button opens the same menu as right-click, on screen', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  const item = page.getByRole('treeitem', { name: /README\.md/ });
+  await item.hover();
+  await item.getByRole('button', { name: 'More actions for README.md' }).click();
+  const menu = page.getByRole('menu', { name: 'Actions for README.md' });
+  await expect(menu).toBeVisible();
+  for (const n of ['Rename', 'Duplicate', 'Copy path', 'Copy relative path', 'Delete']) await expect(menu.getByRole('menuitem', { name: n, exact: true })).toBeVisible();
+  // The menu sits inside the window (it used to be placed relative to the panel and clipped away).
+  const r = await menu.evaluate((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
+  const vp = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+  expect(r.x).toBeGreaterThanOrEqual(0);
+  expect(r.x + r.w).toBeLessThanOrEqual(vp.w);
+  expect(r.y + r.h).toBeLessThanOrEqual(vp.h);
+  await menu.getByRole('menuitem', { name: 'Rename' }).click();
+  await expect(page.getByLabel('Rename README.md')).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('the Agent sidebar group ⋯ button opens its menu', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.getByRole('button', { name: 'Agent', exact: true }).click();
+  await page.getByRole('button', { name: 'New group' }).click();
+  await page.keyboard.press('Enter');
+  const more = page.getByRole('button', { name: 'More for group New group' });
+  await more.click();
+  const menu = page.getByRole('menu', { name: 'New group group actions' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /Rename group/ })).toBeVisible();
+  await menu.getByRole('menuitem', { name: /Delete group/ }).click();
+  await expect(more).toHaveCount(0);
+});
+
 test('Assistant provider and model choices survive the periodic project refresh', async () => {
   const f = page.locator('form.connect');
   await f.locator('select').selectOption('claude');

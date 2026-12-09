@@ -28,13 +28,15 @@ export interface ClientDeps {
   addDirs?: readonly string[];
   /** Lean chat turns (app setting): fewer built-in tools, no installed skills for propose-mode turns. */
   lean?: boolean;
+  /** Claude Code only: a fork's first turn resumes the parent's session (--resume --fork-session). Ignored for Antigravity. */
+  resume?: { sessionId: string; fallback: readonly string[] };
 }
 
 export async function modelClientFor(p: Provider, deps: ClientDeps): Promise<ModelClient> {
   if (p.kind === 'claude-code') {
     const c = parseClaudeCodeTarget(p.target);
     if (!c.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
-    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, addDirs: deps.addDirs, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv, mcpConfig: deps.mcpConfig, isolated: deps.isolated, lean: deps.lean });
+    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, addDirs: deps.addDirs, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv, mcpConfig: deps.mcpConfig, isolated: deps.isolated, lean: deps.lean, ...(deps.resume ? { resume: deps.resume } : {}) });
   }
   if (p.kind !== 'agent-cli') throw new AppError('PROVIDER_FAILED', `Tasks cannot run with a ${p.kind} provider yet`);
   const t = parseAgentCliTarget(p.target);

@@ -13,4 +13,5 @@ export const ProjectSummary = z
   })
   .strict();
 export type ProjectSummary = z.infer<typeof ProjectSummary>;
-export const MAX_PROJECTS = 4;
+// There is no cap on open projects: Ctrl+1..9 reach the first nine, the rest are in the tab strip's overflow menu and
+// the command bar.

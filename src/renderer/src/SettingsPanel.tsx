@@ -236,6 +236,33 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
             </span>
             <input type="checkbox" role="switch" className="switch" aria-label="Lean chat turns" checked={settings.leanChat} onChange={(e) => void update({ leanChat: e.target.checked })} />
           </label>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Auto-compact long chats</strong>
+              <span className="settings-hint">
+                When a chat&apos;s last run used {settings.compactAt}% or more of the model&apos;s context window, the next message first summarizes the conversation so far (same agent, no tools) and sends that summary instead of the full history. Works for Claude Code and Antigravity. The full history stays visible; &quot;Compact now&quot; is in the composer&apos;s Options.
+              </span>
+            </span>
+            <input type="checkbox" role="switch" className="switch" aria-label="Auto-compact long chats" checked={settings.autoCompact} onChange={(e) => void update({ autoCompact: e.target.checked })} />
+          </label>
+          <label className="settings-row">
+            <span className="settings-row-text">
+              <strong>Compact at</strong>
+              <span className="settings-hint">Percent of the context window (1–95).</span>
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={95}
+              aria-label="Compact at percent of the context window"
+              value={settings.compactAt}
+              disabled={!settings.autoCompact}
+              onChange={(e) => {
+                const n = Math.round(Number(e.target.value));
+                if (Number.isFinite(n) && n >= 1 && n <= 95) void update({ compactAt: n });
+              }}
+            />
+          </label>
           </section>
           <section className="settings-card" id="settings-accounts">
           <h3 className="settings-section">Accounts</h3>

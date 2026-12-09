@@ -8,6 +8,8 @@ import { AppError } from '../errors';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { listClaudeSessions, searchClaudeSessions } from '../claude-sessions';
+import { forkSlice, type ForkSlice } from './chat-history';
+import type { EventType } from '../../shared/schemas/agent';
 
 /**
  * The chats of one folder. The Chat sidebar is a per-folder tree (each folder, then only its chats), so the list is
@@ -49,23 +51,41 @@ export function taskListHandlers(recorder: Recorder, workspace: () => Workspace 
       return out;
     },
     // A new chat in the same folder that starts with a copy of this chat's conversation; the original is untouched.
-    'tasks:fork': ({ taskId }) => {
+    // "Fork from here" (upToEventId) keeps the conversation up to and including that message; "Ask in side chat" (side)
+    // is the same copy marked as a side chat with the quoted text. The first follow-up is seeded with the copied turns
+    // (tasks.ts); a fork at the latest message of a Claude Code chat resumes that session with --fork-session instead.
+    'tasks:fork': ({ taskId, upToEventId, side, quote }) => {
       const src = mine().find((t) => t.id === taskId);
       if (!src) throw new AppError('NOT_FOUND', 'That chat is not in this folder.');
       const events = recorder.events(taskId);
-      const first = events.find((e) => e.type === 'task.created');
-      const prompt = first ? payloadOf(first).prompt : undefined;
-      const fork = recorder.createTask({ workspaceId: src.workspaceId, mode: src.mode, ...(typeof prompt === 'string' ? { prompt } : {}) });
-      for (const e of events) {
-        if (e === first || (e.type !== 'user.message' && e.type !== 'model.response')) continue;
-        recorder.append(fork.id, { type: e.type, summary: e.summary ?? '', payload: payloadOf(e) });
+      let slice: ForkSlice;
+      try {
+        slice = forkSlice(events, upToEventId);
+      } catch {
+        throw new AppError('NOT_FOUND', 'That message is not in this chat.');
       }
-      recorder.renameTask(fork.id, `Fork of ${src.title ?? 'chat'}`.slice(0, 120));
+      const fork = recorder.createTask({ workspaceId: src.workspaceId, mode: src.mode, ...(slice.prompt !== undefined ? { prompt: slice.prompt } : {}) });
+      for (const e of slice.copy) recorder.append(fork.id, { type: e.type as EventType, summary: e.summary ?? '', payload: fullPayload(e) });
+      recorder.append(fork.id, {
+        type: 'fork.created',
+        summary: side ? 'Side chat opened' : upToEventId && !slice.atLatest ? `Forked at message ${slice.messages}` : 'Forked',
+        payload: { fromTaskId: taskId, upToEventId: upToEventId ?? null, messages: slice.messages, nativeSession: side ? null : slice.nativeSession, side: !!side },
+      });
+      if (side) recorder.append(fork.id, { type: 'chat.side', summary: 'Side chat', payload: { parentTaskId: taskId, quote: (quote ?? '').slice(0, 4000) } });
+      recorder.renameTask(fork.id, `${side ? 'Side chat: ' : 'Fork of '}${src.title ?? 'chat'}`.slice(0, 120));
       return recorder.setStatus(fork.id, 'completed');
     },
   };
 }
 
+const fullPayload = (e: { redactedPayloadJson: string }): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(e.redactedPayloadJson);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
 const payloadOf = (e: { redactedPayloadJson: string }): { prompt?: unknown; message?: unknown } => {
   try {
     return JSON.parse(e.redactedPayloadJson) as { prompt?: unknown; message?: unknown };

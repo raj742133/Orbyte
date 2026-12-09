@@ -129,6 +129,7 @@ function boot(dir = makeTempDir(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:discover': () => ({ skills: [], truncated: false }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
     'skills:inspect': () => ({ token: '00000000-0000-4000-8000-000000000000', scope: 'machine', owner: 'o', repo: 'r', ref: 'HEAD', sha: 'a'.repeat(40), candidates: [], others: [], warnings: [] }),
     'tasks:undo': () => ({ undone: 0, skipped: 0 }),
+    'tasks:compact': () => ({ compacted: false, messages: 0 }),
     'ide:status': () => ({ enabled: false, port: null, clients: 0, error: null }),
     'ide:selection': () => ({ sent: 0 }),
     'ide:atMention': () => ({ sent: 0 }),
@@ -147,12 +148,12 @@ describe('settings persistence', () => {
   it('defaults, round-trips, and survives a restart', async () => {
     const a = boot();
     expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
-    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true } });
+    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75 } });
     a.store.db!.close();
     stores.length = 0;
 
     const b = boot(a.dir);
-    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true } });
+    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75 } });
   });
 
   it('rejects invalid values and leaves stored settings unchanged', async () => {
@@ -161,7 +162,7 @@ describe('settings persistence', () => {
     for (const bad of [{ theme: 'neon' }, { accent: 'chartreuse' }, { theme: 'dark', fontSize: 99 }, 'dark', null, []]) {
       expect(await a.call('settings:update', bad)).toMatchObject({ ok: false, code: 'VALIDATION' });
     }
-    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true } });
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75 } });
   });
 
   it('falls back to defaults when a stored row is tampered with', async () => {

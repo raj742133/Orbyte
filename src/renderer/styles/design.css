@@ -2568,3 +2568,56 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 }
 @media (max-width: 600px) { :root[data-design='bento'] .topbar .project-tabs { display: none; } }
 :root[data-design='bento'] .statusbar > .status-line { overflow: hidden; }
+
+/* ==== Chat features (fork / side chat / compaction) — owned by the chat-features change, 2026-12-09 ==== */
+/* Message hover actions: Fork from here, Ask in side chat. Shown on hover or keyboard focus; never cover the text. */
+.msg { position: relative; }
+.msg-actions {
+  display: flex; gap: var(--space-1); justify-content: flex-end;
+  margin-top: var(--space-1);
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--duration-fast) ease;
+}
+.msg-user > .msg-actions { position: absolute; right: 40px; bottom: -20px; margin: 0; z-index: 1; }
+.msg-user { margin-bottom: 14px; }
+.msg:hover > .msg-actions, .msg:hover .msg-body > .msg-actions, .msg-actions:focus-within { opacity: 1; pointer-events: auto; }
+.msg-action {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid var(--border-subtle); background: var(--surface-1); color: var(--text-secondary);
+  font-size: var(--text-xs); cursor: pointer;
+}
+.msg-action:hover:not(:disabled) { background: var(--hover-bg); color: var(--text-primary); }
+.msg-action:disabled { opacity: .5; cursor: default; }
+.msg-action svg { width: 12px; height: 12px; }
+@media (hover: none) { .msg-actions { opacity: 1; pointer-events: auto; } }
+
+/* Compaction divider: a quiet rule with a label; the summary expands below it. */
+.compact-divider { margin: var(--space-3) var(--space-2); }
+.compact-divider > summary { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; list-style: none; color: var(--text-muted); }
+.compact-divider > summary::-webkit-details-marker { display: none; }
+.compact-divider-line { flex: 1; height: 1px; background: var(--border-subtle); }
+.compact-divider-label { white-space: nowrap; }
+.compact-divider[open] > summary { color: var(--text-secondary); }
+.compact-divider-summary { margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px dashed var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); }
+.chat-note { margin: var(--space-2); text-align: center; }
+
+/* Side chat drawer inside the Assistant panel, between the conversation and the composer. */
+.side-chat {
+  display: flex; flex-direction: column; min-height: 0; max-height: 46%;
+  margin: 0 var(--space-2) var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+  background: var(--surface-1); overflow: hidden;
+}
+.side-chat-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+.side-chat-head svg { width: var(--icon-sm); height: var(--icon-sm); }
+.side-chat-spacer { flex: 1; }
+.side-chat-body { flex: 1; min-height: 60px; overflow: auto; padding: var(--space-2) var(--space-3); }
+.side-chat-quote { margin: 0 0 var(--space-2); padding: var(--space-1) var(--space-2); border-left: 2px solid var(--accent-solid); color: var(--text-secondary); font-size: var(--text-sm); white-space: pre-wrap; max-height: 6.5em; overflow: auto; }
+.side-chat-turn { margin-bottom: var(--space-2); }
+.side-chat-q { margin: 0 0 var(--space-1); font-weight: var(--weight-semibold); white-space: pre-wrap; }
+.side-chat-a { font-size: var(--text-sm); }
+.side-chat-composer { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-subtle); }
+.side-chat-composer textarea { resize: none; width: 100%; background: var(--surface-0); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-1) var(--space-2); font: inherit; }
+.side-chat-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+@media (prefers-reduced-motion: reduce) { .msg-actions { transition: none; } }
+/* ==== end chat features ==== */

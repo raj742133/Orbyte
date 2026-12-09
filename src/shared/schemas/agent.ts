@@ -33,6 +33,15 @@ export const EventType = z.enum([
   'context.external-change',
   /** The editor's open file (or selection) was quoted into the prompt as untrusted context. */
   'context.open-file',
+  /** The chat's earlier messages were summarized (auto or "Compact now"); later turns are seeded with the summary. */
+  'context.compacted',
+  'context.compact-failed',
+  /** This chat is a fork ("Fork from here") or side chat of another chat. */
+  'fork.created',
+  /** A fork's first Claude Code turn resumed the parent's session with --fork-session. */
+  'fork.resumed',
+  /** "Ask in side chat": the quoted text the side question is about. */
+  'chat.side',
   'error',
 ]);
 export type EventType = z.infer<typeof EventType>;
@@ -67,6 +76,28 @@ export const ModelTurn = z.discriminatedUnion('type', [
 export type ModelTurn = z.infer<typeof ModelTurn>;
 
 export const TaskIdRequest = z.object({ taskId: z.string().uuid() }).strict();
+/**
+ * Fork a chat. `upToEventId`: the fork keeps the conversation up to and including that message (a recorded event of
+ * the chat; omitted = the whole chat). `side`: an "Ask in side chat" record (nested under the parent, hidden from the
+ * main list). `quote`: the part of the message the side question is about (untrusted model text, shown and seeded as text).
+ */
+export const TaskForkRequest = z
+  .object({
+    taskId: z.string().uuid(),
+    upToEventId: z.string().min(1).max(100).optional(),
+    side: z.boolean().optional(),
+    quote: z.string().max(4000).optional(),
+  })
+  .strict();
+/** Summarize a chat's conversation so far now ("Compact now"), with the provider the user picked. */
+export const TaskCompactRequest = z
+  .object({
+    taskId: z.string().uuid(),
+    providerId: z.string().uuid(),
+    model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/).optional(),
+  })
+  .strict();
+export const TaskCompactResult = z.object({ compacted: z.boolean(), messages: z.number().int().min(0) }).strict();
 /** Starts a task with a stored provider. The renderer names the provider by id only; never a command or path. */
 export const TaskEffort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 /** One image attached to a message (a video arrives as still frames with `source`). Main re-checks the bytes; `mime` is only a hint. */

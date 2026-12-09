@@ -611,17 +611,17 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
       )}
       {layout === 'chat' && sideOpen && (
         <div className="side-tabs" ref={sideTabsRef}>
-          <span className="side-title">
+          <span className="side-title" title={sideMeta(side).name}>
             <Icon name={sideMeta(side).icon} />
-            {sideMeta(side).name}
+            <span className="side-title-text">{sideMeta(side).name}</span>
           </span>
           <span className="side-actions">
             {side === 'session' ? (
               <span className="changes-switch" role="tablist" aria-label="Changes or Git">
                 {(['changes', 'git'] as const).map((t) => (
-                  <button key={t} type="button" role="tab" className="side-subtab" aria-selected={changesTab === t} onClick={() => { setChangesTab(t); setActive(t === 'git' ? 'scm' : 'session'); }}>
+                  <button key={t} type="button" role="tab" className="side-subtab" aria-label={t === 'git' ? 'Git' : 'Changes'} title={t === 'git' ? 'Git' : 'Changes'} aria-selected={changesTab === t} onClick={() => { setChangesTab(t); setActive(t === 'git' ? 'scm' : 'session'); }}>
                     <Icon name={t === 'git' ? 'gitBranch' : 'layers'} />
-                    {t === 'git' ? 'Git' : 'Changes'}
+                    <span className="side-btn-text">{t === 'git' ? 'Git' : 'Changes'}</span>
                   </button>
                 ))}
               </span>
@@ -636,8 +636,9 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
                 <Icon name="sidebar" />
               </button>
             ) : null}
-            <button type="button" className="side-full" aria-pressed={sideFull} onClick={() => setSideFull((f) => !f)}>
-              {sideFull ? 'Split view' : 'Full width'}
+            <button type="button" className="side-full" aria-pressed={sideFull} aria-label={sideFull ? 'Split view' : 'Full width'} title={sideFull ? 'Split view' : 'Full width'} onClick={() => setSideFull((f) => !f)}>
+              <Icon name={sideFull ? 'minimize' : 'maximize'} />
+              <span className="side-btn-text">{sideFull ? 'Split view' : 'Full width'}</span>
             </button>
             <button type="button" className="icon-btn ghost" aria-label="Close side pane" title="Close" onClick={() => toggleSide(side)}>
               <Icon name="x" />
@@ -700,7 +701,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
               Safe mode: {info.safeModeReason || 'unknown cause'}
             </span>
           )}
-          <span className="status-version">{info?.version ? `v${info.version}` : loaded ? 'Unknown version' : 'Loading…'}</span>
+          <span className="status-version" title={info?.version ? `v${info.version}` : undefined}>{info?.version ? `v${info.version}` : loaded ? 'Unknown version' : 'Loading…'}</span>
         </span>
         {/* The window's session line lives in the on-screen project's status bar: one bar, not two. */}
         {isActive && <StatusLine />}

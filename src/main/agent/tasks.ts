@@ -23,6 +23,7 @@ import type { TaskActiveFile, TaskAutoRoute } from '../../shared/schemas/agent';
 import { activeFileContext } from './active-file';
 import { attachmentLines, insideRoot, saveAttachments, type AttachmentInput, type SavedAttachment } from './attachments';
 import { DIGEST_BUDGET, DIGEST_BUDGET_ANTIGRAVITY, type ContextInjection } from '../../shared/schemas/context';
+import { COMPACT_INPUT_CHARS, COMPACT_PROMPT, lastCompaction, messageCount, pendingNativeFork, shouldAutoCompact } from './chat-history';
 
 export type PinnedContext = Pick<ContextInjection, 'text' | 'parts' | 'dropped' | 'flags'> & { missionId: string };
 
@@ -34,8 +35,21 @@ export interface TaskRunnerDeps {
   /** Builds the model client for a provider. Throws for kinds that cannot run tasks. */
   clientFor: (
     p: Provider,
-    ctx: { cwd: string; addDirs?: string[]; onRun: (r: RunReport) => void; onStep: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void; model?: string; effort?: string },
+    ctx: {
+      cwd: string;
+      addDirs?: string[];
+      onRun: (r: RunReport) => void;
+      onStep: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void;
+      model?: string;
+      effort?: string;
+      /** Claude Code only: the fork's first turn resumes the parent's session with --fork-session; `fallback` is the seeded transcript if that fails. */
+      resume?: { sessionId: string; fallback: string[] };
+    },
   ) => Promise<ModelClient>;
+  /** Auto-compaction settings, read per run. Absent: chats are never compacted automatically. */
+  compaction?: () => { auto: boolean; percent: number };
+  /** One-shot, no-tools text job with a provider (the compaction summary). Returns the reply text. */
+  summarize?: (p: Provider, job: { cwd: string; prompt: string; history: string[]; model?: string; signal: AbortSignal }) => Promise<string>;
   /** Where attachments are saved (`<userData>/attachments`). Without it a run with attachments is refused. */
   attachmentsDir?: string;
   /** Live progress sink (main -> renderer event). Failures here never affect the run. */
@@ -75,6 +89,8 @@ export interface TaskRunner {
   /** Reverts the chat's applied patches, newest first. Files edited since are left alone and counted as skipped. */
   undo(taskId: string): Promise<{ undone: number; skipped: number }>;
   cancel(taskId: string): { cancelled: boolean };
+  /** "Compact now": summarizes the chat so far with this provider and records it; later turns are seeded with the summary. */
+  compact(input: { taskId: string; providerId: string; model?: string }): Promise<{ compacted: boolean; messages: number }>;
   /** Aborts every run and resolves when they have all finished (their process trees are killed). */
   cancelAll(): Promise<void>;
   readonly count: number;
@@ -90,30 +106,45 @@ const MAX_SEED_CHARS = 12_000;
  * Earlier prompts and replies of a chat as context lines, newest kept when over the size cap. With `currentKind`, a reply
  * written by the other agent of the chat is labelled with its name instead of "you" (it was not this agent's answer).
  */
-export function conversationOf(events: ReadonlyArray<{ type: string; summary?: string; redactedPayloadJson: string }>, currentKind?: string): string[] {
-  const lines: string[] = [];
+export function conversationOf(events: ReadonlyArray<{ type: string; summary?: string; redactedPayloadJson: string }>, currentKind?: string, opts: { maxChars?: number } = {}): string[] {
+  const maxChars = opts.maxChars ?? MAX_SEED_CHARS;
+  let lines: string[] = [];
   let runKind = '';
+  let sideQuote: string | null = null;
   for (const e of events) {
-    let p: { prompt?: unknown; message?: unknown; kind?: unknown } = {};
+    let p: { prompt?: unknown; message?: unknown; kind?: unknown; quote?: unknown } = {};
     try {
       p = JSON.parse(e.redactedPayloadJson) as typeof p;
     } catch {
       continue;
     }
     if (e.type === 'provider.run' && typeof p.kind === 'string') runKind = p.kind;
+    if (e.type === 'chat.side') sideQuote = typeof p.quote === 'string' ? p.quote : '';
     if ((e.type === 'task.created' || e.type === 'user.message') && typeof p.prompt === 'string') lines.push(`Earlier, the user asked: ${p.prompt}`);
     else if (e.type === 'model.response' && typeof p.message === 'string' && p.message) {
       const other = currentKind && runKind && runKind !== currentKind ? KIND_NAME[runKind] : undefined;
       lines.push(other ? `Earlier, ${other} (the other agent in this chat) replied: ${p.message}` : `Earlier, you replied: ${p.message}`);
     }
   }
+  // Compacted chat: the summarized messages are replaced by their summary (the user still sees the full history).
+  const compacted = lastCompaction(events);
+  if (compacted) {
+    lines = [`Summary of the earlier conversation (${compacted.covered} message${compacted.covered === 1 ? '' : 's'}, compacted to save context): ${compacted.summary}`, ...lines.slice(compacted.covered)];
+  }
+  if (sideQuote !== null) {
+    lines.push(
+      sideQuote
+        ? `This is a side chat. The user wants to ask a side question about this part of the conversation, without continuing the main thread: """${sideQuote.slice(0, 4000)}""" Answer the side question briefly.`
+        : 'This is a side chat. The user wants to ask a side question about the conversation above, without continuing the main thread. Answer the side question briefly.',
+    );
+  }
   let total = 0;
   const kept: string[] = [];
   let cut = lines.length;
   for (let i = lines.length - 1; i >= 0; i--) {
     total += lines[i]!.length;
-    if (total > MAX_SEED_CHARS && kept.length > 0) break;
-    kept.unshift(lines[i]!.slice(0, MAX_SEED_CHARS));
+    if (total > maxChars && kept.length > 0) break;
+    kept.unshift(lines[i]!.slice(0, maxChars));
     cut = i;
   }
   // Turns that no longer fit are condensed to a short outline instead of silently dropped.
@@ -203,7 +234,20 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
       recorder.append(r.taskId, {
         type: 'provider.run',
         summary: `${r.cli ?? 'Antigravity CLI'} run ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s`,
-        payload: { mode: r.mode, model: r.model, status: r.status, durationMs: r.durationMs, events: r.events, conversationId: r.conversationId, ...(r.kind ? { kind: r.kind } : {}), ...(r.effort ? { effort: r.effort } : {}) },
+        payload: {
+          mode: r.mode,
+          model: r.model,
+          status: r.status,
+          durationMs: r.durationMs,
+          events: r.events,
+          conversationId: r.conversationId,
+          ...(r.kind ? { kind: r.kind } : {}),
+          ...(r.effort ? { effort: r.effort } : {}),
+          // Per-chat context usage for auto-compaction (numbers only). Key names avoid "token": the recorder redacts those.
+          ...(r.usage?.contextTokens ? { contextUsed: r.usage.contextTokens } : {}),
+          ...(r.usage?.inputTokens ? { inputUsed: r.usage.inputTokens } : {}),
+          ...(r.usage?.contextWindow ? { contextWindow: r.usage.contextWindow } : {}),
+        },
       });
     } catch {
       /* a recorder failure must not break the run */
@@ -219,7 +263,74 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     }
   };
 
+  /**
+   * Summarizes a chat's conversation (everything in `events`) with `provider` and records a `context.compacted` event:
+   * later turns are seeded with the summary instead of the summarized messages. The summary is model text (untrusted)
+   * and is only ever shown and seeded as text. Returns null when cancelled or when it failed (the failure is recorded).
+   */
+  const summarizeChat = async (
+    provider: Provider,
+    events: ReturnType<Recorder['events']>,
+    o: { cwd: string; model?: string | undefined; signal: AbortSignal; auto: boolean; usage?: { tokens: number; window: number } | null; taskId: string },
+  ): Promise<{ summary: string; covered: number } | null> => {
+    if (!deps.summarize) return null;
+    const covered = messageCount(events);
+    const before = lastCompaction(events)?.covered ?? 0;
+    try {
+      deps.onProgress?.({ taskId: o.taskId, text: 'Compacting the conversation…', at: Date.now() });
+    } catch {
+      /* progress is best-effort */
+    }
+    try {
+      const text = await deps.summarize(provider, { cwd: o.cwd, prompt: COMPACT_PROMPT, history: conversationOf(events, provider.kind, { maxChars: COMPACT_INPUT_CHARS }), ...(o.model ? { model: o.model } : {}), signal: o.signal });
+      if (o.signal.aborted) return null;
+      const summary = text.trim().slice(0, 8000);
+      if (!summary) throw new Error('The summary was empty');
+      const n = covered - before;
+      recorder.append(o.taskId, {
+        type: 'context.compacted',
+        summary: `Context compacted: ${n} message${n === 1 ? '' : 's'} summarized${o.auto ? ' (automatic)' : ''}`,
+        payload: { summary, covered, summarized: n, auto: o.auto, kind: provider.kind, ...(o.usage ? { used: o.usage.tokens, window: o.usage.window } : {}) },
+      });
+      return { summary, covered };
+    } catch (e) {
+      if (o.signal.aborted) return null;
+      try {
+        recorder.append(o.taskId, { type: 'context.compact-failed', summary: `Compaction failed, so the full conversation was used: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, payload: { auto: o.auto } });
+      } catch {
+        /* informational */
+      }
+      if (!o.auto) throw e;
+      return null;
+    }
+  };
+
   return {
+    async compact({ taskId, providerId, model: requestedModel }) {
+      const ws = deps.workspace();
+      if (!ws) throw new AppError('NO_WORKSPACE', 'Open the folder of this chat first');
+      if (active.size > 0 || starting) throw new AppError('BUSY', 'A task is already running. Cancel it or wait for it to finish.');
+      if (!deps.summarize) throw new AppError('VALIDATION', 'Compaction is not available in this build');
+      const task = recorder.getTask(taskId);
+      if (task.workspaceId !== workspaceKey(ws.root)) throw new AppError('VALIDATION', 'That chat belongs to a different folder');
+      const provider = deps.provider(providerId);
+      if (!provider.enabled) throw new AppError('PROVIDER_FAILED', 'This provider is disabled');
+      if (provider.kind !== 'claude-code' && provider.kind !== 'agent-cli') throw new AppError('VALIDATION', 'Compaction needs Claude Code or Antigravity');
+      const events = recorder.events(taskId);
+      const fresh = messageCount(events) - (lastCompaction(events)?.covered ?? 0);
+      if (fresh < 2) return { compacted: false, messages: 0 };
+      const ac = new AbortController();
+      let finish = () => {};
+      const done = new Promise<void>((r) => (finish = r));
+      active.set(taskId, { ac, done });
+      try {
+        const s = await summarizeChat(provider, events, { cwd: ws.root, model: requestedModel, signal: ac.signal, auto: false, taskId });
+        return { compacted: !!s, messages: s ? fresh : 0 };
+      } finally {
+        active.delete(taskId);
+        finish();
+      }
+    },
     async start({ providerId, prompt, taskId, model: requestedModel, effort: requestedEffort, autonomous, pinnedContext, attachments, autoRoute, activeFile }) {
       const ws = deps.workspace();
       if (!ws) throw new AppError('NO_WORKSPACE', 'Open a folder before running a task');
@@ -291,10 +402,24 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
             earlierFiles = [];
           }
         }
-        const model = await deps.clientFor(provider, { cwd: ws.root, onRun: onRunHere, onStep, model: modelOverride, effort, ...(addDirs.length ? { addDirs } : {}) });
+        // A follow-up's earlier turns: compaction (context too full) and a fork's native Claude Code session are decided here.
+        let earlier: ReturnType<Recorder['events']> = [];
+        if (taskId) {
+          try {
+            earlier = recorder.events(taskId);
+          } catch {
+            earlier = [];
+          }
+        }
+        const compactNeed = taskId && deps.summarize && deps.compaction && (provider.kind === 'claude-code' || provider.kind === 'agent-cli') ? shouldAutoCompact(earlier, provider.kind, modelOverride, deps.compaction()) : null;
+        const nativeFork = taskId && !compactNeed && provider.kind === 'claude-code' && lastRunKind(earlier) === 'claude-code' ? pendingNativeFork(earlier) : null;
+        const convo = taskId ? conversationOf(earlier, provider.kind) : [];
+        const model = await deps.clientFor(provider, { cwd: ws.root, onRun: onRunHere, onStep, model: modelOverride, effort, ...(addDirs.length ? { addDirs } : {}), ...(nativeFork ? { resume: { sessionId: nativeFork, fallback: convo } } : {}) });
 
         let task: TaskRun;
         let seed: string[] | undefined;
+        /** Seed lines put before the conversation lines (so a compaction can swap the conversation part in place). */
+        let pre = 0;
         /** Set when this follow-up runs on a different provider kind than the chat's last run. */
         let switchHandoff: string | null = null;
         if (taskId) {
@@ -302,10 +427,11 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           task = recorder.getTask(taskId);
           if (undoing.has(taskId)) throw new AppError('BUSY', 'This chat is being undone. Wait for it to finish.');
           if (task.workspaceId !== workspaceKey(ws.root)) throw new AppError('VALIDATION', 'That chat belongs to a different folder');
-          const earlier = recorder.events(taskId);
-          seed = conversationOf(earlier, provider.kind);
+          // A fork resuming the parent's Claude Code session already has the conversation; it is not sent twice.
+          seed = nativeFork ? [] : [...convo];
           const fromKind = lastRunKind(earlier);
           recorder.append(taskId, { type: 'user.message', summary: 'Follow-up', payload: { prompt } });
+          if (nativeFork) recorder.append(taskId, { type: 'fork.resumed', summary: 'Fork continues the parent Claude Code session (--fork-session)', payload: { kind: provider.kind } });
           if (fromKind && fromKind !== provider.kind) {
             // 'auto' when the per-turn route chose this provider; otherwise the user picked it.
             const why = route && route.kind === provider.kind ? 'auto' : 'manual';
@@ -328,7 +454,9 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         }
         if (saved.length) {
           recorder.append(task.id, { type: 'attachments.added', summary: `Attached ${saved.length} image${saved.length === 1 ? '' : 's'}`, payload: { files: saved.map((f) => ({ name: f.name, path: f.path, ...(f.source ? { source: f.source } : {}), ...(f.at !== undefined ? { at: f.at } : {}) })) } });
-          seed = [...attachmentLines(saved), ...(seed ?? [])];
+          const lines = attachmentLines(saved);
+          seed = [...lines, ...(seed ?? [])];
+          pre += lines.length;
         }
         if (earlierFiles.length) seed = [...(seed ?? []), ...attachmentLines(earlierFiles, { earlier: true })];
         // Include open file: main re-reads it through the workspace policy and quotes it as untrusted text (never blocks a run).
@@ -343,6 +471,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           const sc = await deps.skillContext?.(prompt);
           if (sc?.names.length) {
             seed = [...sc.lines, ...(seed ?? [])];
+            pre += sc.lines.length;
             recorder.append(task.id, { type: 'skills.used', summary: `Used skills: ${sc.names.join(', ')}`, payload: { names: sc.names } });
           }
         } catch {
@@ -351,7 +480,10 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
         // Project memory (OUC-1): approved context for CLI providers. Never stops a run, except when the user's constraints cannot fit.
         let handoffInjected = false;
         if (pinnedContext) {
-          if (pinnedContext.text) seed = [pinnedContext.text, ...(seed ?? [])];
+          if (pinnedContext.text) {
+            seed = [pinnedContext.text, ...(seed ?? [])];
+            pre++;
+          }
           recorder.append(task.id, {
             type: 'context.supplied',
             summary: `Project memory sent (pinned for mission ${pinnedContext.missionId}): ${pinnedContext.parts.map((p) => p.name).join(', ') || 'nothing'}`,
@@ -380,7 +512,10 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
               if (!taskId) recorder.setStatus(task.id, 'failed', { type: 'error', summary: inj.blocked });
               throw new AppError('VALIDATION', inj.blocked);
             }
-            if (inj.text) seed = [inj.text, ...(seed ?? [])];
+            if (inj.text) {
+              seed = [inj.text, ...(seed ?? [])];
+              pre++;
+            }
             if (inj.handoffFrom) handoffInjected = true;
             if (inj.parts.length || inj.flags.length) {
               recorder.append(task.id, {
@@ -398,7 +533,10 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
           }
         }
         // Project memory off (or the handoff did not fit): the switch handoff still reaches the new provider.
-        if (switchHandoff && !handoffInjected) seed = [switchHandoff, ...(seed ?? [])];
+        if (switchHandoff && !handoffInjected) {
+          seed = [switchHandoff, ...(seed ?? [])];
+          pre++;
+        }
         const ac = new AbortController();
         const engine = createPatchEngine(ws);
         const runtime = createAgentRuntime({
@@ -435,6 +573,21 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
               const before = await snapshotTree(ws.root).catch(() => null);
               const evCount = recorder.events(task.id).length;
               try {
+                // Auto-compaction: the context of the last run crossed the threshold, so the earlier conversation is
+                // summarized first (same provider, no tools) and the summary replaces it in this run's seed.
+                if (compactNeed && deps.summarize && seed) {
+                  // The chat is working from here on (the UI shows it running and the Agents count includes it).
+                  try {
+                    recorder.setStatus(task.id, 'running', { type: 'task.status', summary: 'Compacting the conversation before this turn' });
+                  } catch {
+                    /* informational */
+                  }
+                  const s = await summarizeChat(provider, earlier, { cwd: ws.root, model: modelOverride, signal: ac.signal, auto: true, usage: compactNeed, taskId: task.id });
+                  if (s) {
+                    const next = conversationOf([...earlier, { type: 'context.compacted', summary: '', redactedPayloadJson: JSON.stringify({ summary: s.summary, covered: s.covered }) }], provider.kind);
+                    seed.splice(pre, convo.length, ...next);
+                  }
+                }
                 await runtime.run(task.id, prompt, ac.signal, seed);
               } finally {
                 release();
@@ -554,9 +707,10 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   };
 }
 
-export function taskRunHandlers(runner: TaskRunner): Pick<Handlers, 'tasks:run' | 'tasks:cancel' | 'tasks:undo'> {
+export function taskRunHandlers(runner: TaskRunner): Pick<Handlers, 'tasks:run' | 'tasks:cancel' | 'tasks:undo' | 'tasks:compact'> {
   return {
     'tasks:run': (req) => runner.start(req),
+    'tasks:compact': (req) => runner.compact(req),
     'tasks:cancel': ({ taskId }) => runner.cancel(taskId),
     'tasks:undo': ({ taskId }) => runner.undo(taskId),
   };

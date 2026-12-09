@@ -45,8 +45,9 @@ test('#1 launches the shell from app://orbyte with all regions', async () => {
   await expect(page.getByLabel('Status')).toContainText(/Started in \d+ ms/);
   // Phase 4: the Assistant panel reads the Flight Recorder through the bridge (empty on a fresh profile).
   const assistant = page.getByRole('region', { name: 'Assistant' });
-  await expect(assistant.getByText('No patches waiting.')).toBeVisible();
   await expect(assistant.getByText(/No agent tasks yet/)).toBeVisible();
+  // The approvals card shows only while patches wait.
+  await expect(assistant.getByRole('region', { name: /Waiting for approval/ })).toHaveCount(0);
   // No provider yet: the Connect form shows, and login mode needs the terms acknowledgement first. Nothing is submitted.
   const connect = assistant.getByRole('form', { name: 'Connect Antigravity CLI' });
   await expect(connect).toBeVisible();

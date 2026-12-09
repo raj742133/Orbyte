@@ -40,6 +40,7 @@ import '@astryxdesign/theme-neutral/theme.css';
 import '../styles/tokens.css';
 import '../styles/app.css';
 import '../styles/design.css';
+import '../styles/layout.css'; // last: responsive layout, scrolling and title-bar rules (round 8)
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));

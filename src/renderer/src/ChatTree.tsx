@@ -10,7 +10,7 @@ import { scopedApi, useProjectId } from './project-api';
 import { requestResume } from './AssistantPane';
 import { isMacPlatform, projectKeyHint } from './app-shortcuts';
 import { projectOrder } from './project-order';
-import { forkRows, loadForkLinks, saveForkLink } from './forks';
+import { forkRows, isSideChat, loadForkLinks, loadSideChats, saveForkLink } from './forks';
 import { getProjectColors, PROJECT_COLORS, setProjectColor, subscribeProjectColors } from './project-colors';
 
 type External = { id: string; title: string; updatedAt: number };
@@ -47,6 +47,8 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
   const menuRef = useRef<HTMLDivElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [forkLinks, setForkLinks] = useState<Record<string, string>>(loadForkLinks);
+  // Side chats ("Ask in side chat") stay out of the main list; they are listed in history (Ctrl+Y). Read per render: cheap.
+  const sideChats = loadSideChats();
   const mac = isMacPlatform();
   useEffect(() => {
     if (!menu && !groupMenu) return;
@@ -289,7 +291,7 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
         const all = projects.chats[p.id];
         const folder = p.name ?? '';
         const closed = new Set(layout.closed);
-        const chats = all === null || all === undefined ? all : byOrder(all.filter((t) => !closed.has(t.id) && (!q || titleOf(t).toLowerCase().includes(q))), (t) => t.id, layout.chatOrder[folder] ?? []);
+        const chats = all === null || all === undefined ? all : byOrder(all.filter((t) => !closed.has(t.id) && !isSideChat(t, sideChats) && (!q || titleOf(t).toLowerCase().includes(q))), (t) => t.id, layout.chatOrder[folder] ?? []);
         const isFolded = folded.has(p.id) && !q;
         const showing = p.id === projects.current;
         const color = (p.name ? colors[p.name] : undefined) ?? g?.color;

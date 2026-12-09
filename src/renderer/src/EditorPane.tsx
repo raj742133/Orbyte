@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { gutterMarks, parseHunks } from './hunks';
 import { Button } from '@astryxdesign/core/Button';
 import * as monaco from './monaco';
@@ -511,14 +512,16 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
           </ul>
         </div>
       )}
-      {tabMenu && (
-        <ul className="ctx-menu" role="menu" aria-label="Tab actions" style={{ left: tabMenu.x, top: tabMenu.y }}>
+      {/* Portal: the panel's paint containment would make this fixed menu relative to (and clipped by) the panel. */}
+      {tabMenu && createPortal(
+        <ul className="ctx-menu" role="menu" aria-label="Tab actions" style={{ left: Math.min(tabMenu.x, window.innerWidth - 200), top: Math.min(tabMenu.y, window.innerHeight - 200) }}>
           <li role="none"><button type="button" role="menuitem" onClick={() => close(tabMenu.path)}>Close</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => closeMany(tabs.filter((t) => t.path !== tabMenu.path).map((t) => t.path))}>Close others</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => closeMany(tabs.map((t) => t.path))}>Close all</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => copyText(absPath(tabMenu.path))}>Copy path</button></li>
           <li role="none"><button type="button" role="menuitem" onClick={() => copyText(tabMenu.path)}>Copy relative path</button></li>
-        </ul>
+        </ul>,
+        document.body,
       )}
       {review ? <ProposedDiff key={review.patchId} review={review} language={langFor(review.path)} theme={themeName()} onClose={() => setReview(null)} onDecided={(d) => {
         // Claude Code writes an accepted edit itself: when it lands, open the file and mark the changed lines.
