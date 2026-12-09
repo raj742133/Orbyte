@@ -1523,7 +1523,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           data-dragging={dragging || undefined}
         >
           {/* One card: agent switch, Auto and target on top, the prompt, then the toolbar. */}
-          <div className="composer-box">
+          <div className="composer-box" data-point="composer">
           <ComposerTop>
             {providerSwitch}
             {autoControl}

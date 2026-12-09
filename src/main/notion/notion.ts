@@ -10,7 +10,7 @@
 import { lstat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { NOTION_MAX_TITLE, NOTION_MAX_TODOS, type NotionStatus, type NotionSyncResult, type NotionTodo } from '../../shared/schemas/notion';
+import { NOTION_MAX_TITLE, NOTION_MAX_TODOS, type NotionAdded, type NotionStatus, type NotionSyncResult, type NotionTodo } from '../../shared/schemas/notion';
 import { AppError } from '../errors';
 import type { Redactor } from '../redact';
 import type { SecretsService } from '../secrets';
@@ -50,6 +50,7 @@ export interface Notion {
   sync(ws: Workspace | null, todos: NotionTodo[]): Promise<NotionSyncResult>;
   today(ws: Workspace | null, date: string): Promise<{ dateColumn: string | null; items: { id: string; title: string; done: boolean }[] }>;
   setDone(ws: Workspace | null, id: string, done: boolean): Promise<{ saved: boolean }>;
+  add(ws: Workspace | null, title: string, date: string | null): Promise<NotionAdded>;
 }
 
 // ---- response schemas: Notion adds fields over time, so unknown keys are tolerated; the ones we use are checked ----
@@ -152,6 +153,12 @@ export function pickColumns(properties: Record<string, { type: string }>): { tit
     throw new AppError('VALIDATION', 'That Notion database has no checkbox column. In Notion, add a Checkbox property (for example "Done") to the database, then link it again.');
   }
   return { title, checkbox };
+}
+
+/** The database's date column for the Today tab and planner items (one named like Date/Due/Day wins), or null. */
+export function pickDateColumn(properties: Record<string, { type: string }>): string | null {
+  const dates = Object.entries(properties).filter(([, p]) => p.type === 'date').map(([n]) => n);
+  return dates.find((n) => /date|due|day|when|today/i.test(n)) ?? dates[0] ?? null;
 }
 
 interface Remote {
@@ -421,8 +428,7 @@ export function createNotion(d: NotionDeps): Notion {
     const { link } = l;
     const tok = await token();
     const db = await call(tok, 'GET', `/databases/${link.databaseId}`, undefined, DatabaseResponse, 'reading the database');
-    const dates = Object.entries(db.properties).filter(([, p]) => p.type === 'date').map(([n]) => n);
-    const dateColumn = dates.find((n) => /date|due|day|when|today/i.test(n)) ?? dates[0] ?? null;
+    const dateColumn = pickDateColumn(db.properties);
     const filter = dateColumn ? { property: dateColumn, date: { equals: date } } : { property: link.checkboxProperty, checkbox: { equals: false } };
     const r = await call(tok, 'POST', `/databases/${link.databaseId}/query`, { page_size: 100, filter }, QueryResponse, "reading today's items");
     const items = r.results.filter((p) => !p.archived && !p.in_trash).map((p) => remoteOf(p, link)).filter((x): x is Remote => !!x);
@@ -439,5 +445,45 @@ export function createNotion(d: NotionDeps): Notion {
     return { saved: true };
   }
 
-  return { status, connect, disconnect, link, unlink: unlinkProject, sync, today, setDone };
+  /**
+   * One new, unticked item in the linked database (the command bar's "add … to Notion", after the user said yes).
+   * With `date` it is a planner item: the database's date column is set to that day, and a database without one is
+   * refused rather than guessed at. Only POST /pages on the linked database; nothing else is changed.
+   */
+  async function add(wsIn: Workspace | null, titleIn: string, date: string | null): Promise<NotionAdded> {
+    const ws = requireWs(wsIn);
+    const l = await readLink(ws);
+    if (!l) throw new AppError('NOT_FOUND', 'This project is not linked to a Notion database yet. Link one in Notes > Notion first.');
+    const { link } = l;
+    const title = clean(titleIn);
+    if (!title) throw new AppError('VALIDATION', 'Nothing to add: the item has no text.');
+    if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new AppError('VALIDATION', 'Not a date.');
+    const tok = await token();
+    let dateColumn: string | null = null;
+    if (date) {
+      const db = await call(tok, 'GET', `/databases/${link.databaseId}`, undefined, DatabaseResponse, 'reading the database');
+      dateColumn = pickDateColumn(db.properties);
+      if (!dateColumn) {
+        throw new AppError('VALIDATION', 'That Notion database has no date column, so it cannot hold an item for a day. Add a Date property to it in Notion, or add the item without "for today".');
+      }
+    }
+    await call(
+      tok,
+      'POST',
+      '/pages',
+      {
+        parent: { database_id: link.databaseId },
+        properties: {
+          [link.titleProperty]: { title: [{ text: { content: title } }] },
+          [link.checkboxProperty]: { checkbox: false },
+          ...(dateColumn && date ? { [dateColumn]: { date: { start: date } } } : {}),
+        },
+      },
+      WrittenPage,
+      'adding an item to Notion',
+    );
+    return { added: true, title, ...(link.databaseTitle ? { databaseTitle: link.databaseTitle } : {}), dateColumn };
+  }
+
+  return { status, connect, disconnect, link, unlink: unlinkProject, sync, today, setDone, add };
 }

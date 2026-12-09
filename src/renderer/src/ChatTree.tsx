@@ -195,7 +195,7 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
   const keyOf = new Map(projectOrder(projects.list, 'chat', layout).slice(0, 9).map((id, i) => [id, projectKeyHint(i + 1, mac)]));
 
   return (
-    <div className="chat-tree">
+    <div className="chat-tree" data-point="sidebar">
       {hasFolders ? (
         <div className="chat-tree-head">
           <span className="chat-tree-title">Projects</span>
@@ -452,6 +452,8 @@ export function ChatTree({ openId, query }: { /** The chat open in the showing f
                       <button
                         type="button"
                         className="side-item"
+                        data-point="session-row"
+                        data-task={t.id}
                         draggable={!q}
                         onDragStart={(e) => {
                           dragging.current = { kind: 'chat', folder, id: t.id };

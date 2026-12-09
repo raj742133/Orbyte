@@ -1,6 +1,7 @@
 // The Notes area: four tabs over the project's own files. Notes (NOTES.md), Today (a daily planner), To-dos (TODO.md)
 // and Notion (optional sync of TODO.md). The chosen tab is remembered on this computer.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { NOTES_TAB_EVENT, NOTES_TAB_KEY } from './app-shortcuts';
 import { Icon, type IconName } from './icons';
 import { NotepadPanel } from './NotepadPanel';
 import { NotionPanel } from './NotionSync';
@@ -15,7 +16,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'todo', label: 'To-dos', icon: 'listChecks' },
   { id: 'notion', label: 'Notion', icon: 'book' },
 ];
-const TAB_KEY = 'orbyte:notes-tab';
+const TAB_KEY = NOTES_TAB_KEY;
 const loadTab = (): Tab => {
   try {
     const v = localStorage.getItem(TAB_KEY);
@@ -35,6 +36,15 @@ export function NotesArea({ useWs }: { useWs: WorkspaceStore }) {
       /* a convenience */
     }
   };
+  // The command bar's "Open Notion settings" (and anything else) can switch the tab.
+  useEffect(() => {
+    const h = (e: Event) => {
+      const t = (e as CustomEvent<{ tab?: unknown }>).detail?.tab;
+      if (TABS.some((x) => x.id === t)) setTabState(t as Tab);
+    };
+    window.addEventListener(NOTES_TAB_EVENT, h);
+    return () => window.removeEventListener(NOTES_TAB_EVENT, h);
+  }, []);
   const project = useWs((s) => s.info?.name ?? null);
   return (
     <div className="notes-area">

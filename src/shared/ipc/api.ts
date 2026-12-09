@@ -3,6 +3,7 @@ import type { ChromeFrame, ChromeState } from '../schemas/chrome';
 import type { WebState } from '../schemas/web';
 import type { AgentChangedEvent, EditorHighlightEvent } from '../schemas/editor';
 import type { IdeDiffEvent, IdeStatus } from '../schemas/ide';
+import type { UiPointEvent } from '../schemas/point';
 // Type of `window.orbyte`, derived from the contract. Types only; no runtime code.
 import type { Result } from '../schemas/app';
 import type { TerminalDataEvent, TerminalExitEvent } from '../schemas/terminal';
@@ -65,6 +66,8 @@ export interface EventPayloads {
   'ide:status-changed': IdeStatus;
   /** A Claude Code openDiff appeared or is gone. tabName is untrusted plain text. */
   'ide:diff': IdeDiffEvent;
+  /** The agent's point_at tool / `[[point:id]]` marker (validated in main). The label is untrusted plain text. */
+  'ui:point': UiPointEvent;
 }
 export interface OrbyteEvents {
   on<E extends EventName>(name: E, cb: (payload: EventPayloads[E]) => void): () => void;

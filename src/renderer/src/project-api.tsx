@@ -8,7 +8,7 @@ const SCOPED_TASKS = new Set(['run', 'undo', 'cancel', 'list']);
 /** github: only publish talks about a project's folder; sign-in state is app-wide. */
 const SCOPED_GITHUB = new Set(['publishCheck', 'publish', 'pulls', 'issues', 'createPull']);
 /** notion: the token is app-wide; the database link and the sync belong to a project. */
-const SCOPED_NOTION = new Set(['status', 'link', 'unlink', 'sync']);
+const SCOPED_NOTION = new Set(['status', 'link', 'unlink', 'sync', 'today', 'setDone', 'add']);
 
 export function scopedApi(api: OrbyteBridge, projectId: string): OrbyteBridge {
   if (projectId === 'default') return api;

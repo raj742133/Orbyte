@@ -50,7 +50,7 @@ export function StatusLine() {
     void window.orbyte?.app?.attention?.({ waiting, done, failed }).catch(() => undefined);
   }, [waiting, done, failed]);
   return (
-    <div className="status-line" role="group" aria-label="Sessions">
+    <div className="status-line" role="group" aria-label="Sessions" data-point="status-line">
       <span className="status-line-sum">
         {items.length === 0 ? (
           <span className="muted">No sessions running</span>
@@ -67,7 +67,7 @@ export function StatusLine() {
       <ul className="status-line-list">
         {items.slice(0, 8).map((it) => (
           <li key={it.taskId}>
-            <button type="button" className="status-chip" data-state={it.state} title={`${LABEL[it.state]}: ${it.project} · ${it.title}`} onClick={() => open(it)}>
+            <button type="button" className="status-chip" data-point="status-chip" data-task={it.taskId} data-state={it.state} title={`${LABEL[it.state]}: ${it.project} · ${it.title}`} onClick={() => open(it)}>
               <i aria-hidden="true" />
               <span className="status-chip-project">{it.project}</span>
               <span className="status-chip-title">{it.title}</span>

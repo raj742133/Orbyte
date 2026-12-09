@@ -30,6 +30,8 @@ if (mode === 'ok') {
   out({ event: 'result', result: { conversation_id: cid, status: 'SUCCESS', response: '{"type":"final","message":"real"}\\n' } });
 } else if (mode === 'open') {
   out({ type: 'result', conversation_id: cid, status: 'SUCCESS', response: JSON.stringify({ type: 'final', message: 'The toolbar is rendered in EditorPane.\\n[[open:src/EditorPane.tsx#L10-20]]\\n[[open:../../etc/passwd]]' }) });
+} else if (mode === 'point') {
+  out({ type: 'result', conversation_id: cid, status: 'SUCCESS', response: JSON.stringify({ type: 'final', message: 'The Board is the tab at the top right.\\n[[point:board-tab|Open boards here]]\\n[[point:not-a-target]] [[point:settings-button]]' }) });
 } else if (mode === 'empty') {
   out({ type: 'result', conversation_id: cid, status: 'SUCCESS', response: '   ' });
 } else if (mode === 'auth') {
@@ -255,6 +257,17 @@ describe('board and to-do requests on Antigravity (no per-run MCP in agy print m
     expect(turn.message).not.toMatch(/Note: Board/);
     // Main validates each one (openFileForAgent refuses the `..` path); the adapter only parses.
     expect(refs).toEqual([{ path: 'src/EditorPane.tsx', startLine: 10, endLine: 20 }, { path: '../../etc/passwd' }]);
+  });
+  it('app-location answers: asks for [[point:id]] markers, strips them and hands main only registry ids', async () => {
+    const f = setup('point');
+    const points: unknown[] = [];
+    const turn = (await createAgentCliClient({ target: target(), resolve: f.resolve, baseEnv: f.baseEnv, passEnv: [/^FAKE_/], onPointAt: (p) => points.push(p) }).next({ prompt: 'where is the board in orbyte?', history: [], signal: live() })) as { message: string };
+    const text = f.calls()[0]!.args[f.calls()[0]!.args.indexOf('-p') + 1]!;
+    expect(text).toMatch(/\[\[point:<id>\]\]/);
+    expect(text).toContain('board-tab');
+    expect(turn.message).toBe('The Board is the tab at the top right.');
+    // Unknown ids are dropped; only the first valid marker is acted on (one pointer at a time).
+    expect(points).toEqual([{ target: 'board-tab', label: 'Open boards here' }]);
   });
   it('adds nothing to other requests', async () => {
     const f = setup('ok');

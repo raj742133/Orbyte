@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { ScmDraftOutcome, ScmDraftRequest } from '../schemas/scm';
 import { GithubRepos, GithubListRequest, GithubOpenUrlRequest, GithubOpenUrlResult, GithubCreatePullRequest, GithubIssues, GithubPulls, GithubCloneRequest, GithubCloneResult, GithubPublishCheck, GithubPublishRequest, GithubPublishResult, GithubState } from '../schemas/github';
-import { NotionConnectRequest, NotionLinkRequest, NotionSetDone, NotionStatus, NotionSyncRequest, NotionSyncResult, NotionToday, NotionTodayRequest } from '../schemas/notion';
+import { NotionAddRequest, NotionAdded, NotionConnectRequest, NotionLinkRequest, NotionSetDone, NotionStatus, NotionSyncRequest, NotionSyncResult, NotionToday, NotionTodayRequest } from '../schemas/notion';
 import { AppInfo, SecretRef, SecretStoreRequest, Settings, SettingsPatch } from '../schemas/app';
 import {
   FileContent,
@@ -119,6 +119,7 @@ export const CONTRACT = {
   'notion:unlink': { request: scopedNone, response: NotionStatus, permission: 'write' },
   'notion:today': { request: scoped(NotionTodayRequest), response: NotionToday, permission: 'read' },
   'notion:setDone': { request: scoped(NotionSetDone), response: z.object({ saved: z.boolean() }).strict(), permission: 'write' },
+  'notion:add': { request: scoped(NotionAddRequest), response: NotionAdded, permission: 'write' },
   'notion:sync': { request: scoped(NotionSyncRequest), response: NotionSyncResult, permission: 'write' },
   'github:pulls': { request: scoped(GithubListRequest).optional(), response: GithubPulls, permission: 'read' },
   'github:issues': { request: scoped(GithubListRequest).optional(), response: GithubIssues, permission: 'read' },

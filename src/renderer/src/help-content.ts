@@ -144,6 +144,27 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     ],
   },
   {
+    id: 'voice',
+    title: 'Command bar and voice commands',
+    icon: 'sparkles',
+    lead: 'Type or say what you want; ask where things are.',
+    keywords: ['command bar', 'voice', 'talk', 'speak', 'microphone', 'hold to talk', 'question', 'ask', 'pointer', 'where is', 'confirm', 'yes', 'no', 'notion', 'planner'],
+    blocks: [
+      {
+        kind: 'steps',
+        items: [
+          'Alt+Space opens the command bar. Type a command (“open api”, “go to board”, “add to-do write release notes”, “run npm test”) or a question about Orbyte (“which session needs me”, “where is the board”, “what’s running”, “how do I fork a chat”).',
+          'Hold Ctrl+Alt+Space and talk; let go to run what you said through the same command bar. Esc, or the shortcut again while it transcribes, cancels. The keys are in Settings > Voice commands; View > Voice commands turns it off.',
+          'Answers appear in the command bar, never spoken aloud. When an answer is about a part of the window, a ring and an arrow point at it for a few seconds; Show me again repeats it.',
+          'Anything that changes something (typing into a chat prompt, writing TODO.md, running a command, adding to Notion) shows the plan with Yes and No first: Enter or a spoken “yes” runs it, Esc or “no” drops it. Nothing runs without a yes.',
+          'Notion: “add buy milk to Notion”, “add to my Notion planner for today: call the bank” or “note in Notion: ideas for the launch” adds one new item to the database this project links in Notes > Notion; “planner” or “today” also sets its date column to today. The plan names the database and the text first. If Notion is not connected the bar says so and offers Open Notion settings; the integration secret is only ever entered there.',
+        ],
+      },
+      { kind: 'note', tone: 'info', text: 'Speech is recognised on this computer with the same on-device model as dictation; nothing you say leaves the app. If the model is not installed, the bar offers the one-time download and asks first. If the microphone is blocked, turn it on in Windows Settings > Privacy & security > Microphone. Typing always works.' },
+      { kind: 'p', text: 'Agents can point too: Claude Code has a point_at tool, and Antigravity writes a short marker that Orbyte turns into the same ring, only for the project on screen.' },
+    ],
+  },
+  {
     id: 'keys',
     title: 'Keyboard shortcuts',
     icon: 'key',

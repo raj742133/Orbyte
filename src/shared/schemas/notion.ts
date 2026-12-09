@@ -26,6 +26,13 @@ export const NotionToday = z
   })
   .strict();
 export const NotionSetDone = z.object({ id: z.string().regex(/^[0-9a-fA-F-]{32,36}$/), done: z.boolean() }).strict();
+/** Command bar: one new item in the linked database; `date` (local YYYY-MM-DD) makes it a planner item for that day. */
+export const NotionAddRequest = z
+  .object({ title: z.string().trim().min(1).max(NOTION_MAX_TITLE), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() })
+  .strict();
+export const NotionAdded = z
+  .object({ added: z.literal(true), title: z.string().max(NOTION_MAX_TITLE), databaseTitle: z.string().max(300).optional(), dateColumn: z.string().max(300).nullable() })
+  .strict();
 export const NotionStatus = z
   .object({
     connected: z.boolean(),
@@ -57,3 +64,5 @@ export type NotionTodo = z.infer<typeof NotionTodo>;
 export type NotionSyncRequest = z.infer<typeof NotionSyncRequest>;
 export type NotionStatus = z.infer<typeof NotionStatus>;
 export type NotionSyncResult = z.infer<typeof NotionSyncResult>;
+export type NotionAddRequest = z.infer<typeof NotionAddRequest>;
+export type NotionAdded = z.infer<typeof NotionAdded>;

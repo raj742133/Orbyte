@@ -27,6 +27,18 @@ export const requestSignIn = (cmd: 'agy' | 'claude auth login'): boolean => {
   window.dispatchEvent(new Event(SIGN_IN_EVENT));
   return true;
 };
+/**
+ * The command bar's "run <command>", only after the user said yes to the plan it showed. One line, control characters
+ * removed, at most 300 characters; typed into the on-screen project's Terminal followed by Enter.
+ */
+export const requestRunCommand = (command: string): boolean => {
+  const line = command.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 300);
+  if (!line) return false;
+  signInRequest.pending = true;
+  signInRequest.cmd = line;
+  window.dispatchEvent(new Event(SIGN_IN_EVENT));
+  return true;
+};
 /** Resumes a Claude Code session in the Terminal. Only a UUID gets through, so the typed line is always "claude --resume <uuid>". */
 export const requestResume = (sessionId: string): boolean => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) return false;

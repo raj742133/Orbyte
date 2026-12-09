@@ -9,6 +9,7 @@ import { ClearHighlightArgs, HighlightArgs, MAX_HIGHLIGHT_RANGES, type EditorHig
 import { todoAdd, todoComplete, todoList } from './todo-tools';
 import { openFileForAgent } from './agent/open-file';
 import { MAX_TITLE, TODO_PATH } from '../shared/todo-md';
+import { POINT_TARGETS, POINT_TARGET_IDS, PointArgs } from '../shared/schemas/point';
 
 export interface PreviewTools {
   shot(): Promise<{ width: number; height: number; mime: string; dataUrl: string }>;
@@ -32,6 +33,8 @@ export interface PreviewMcpDeps {
   todos?: () => BoardFiles | null;
   /** A board or TODO.md was written by a tool, so the Draw / To-dos panel can re-read it. Best effort. */
   changed?: (e: { kind: 'board' | 'todos'; path: string }) => void;
+  /** point_at: draw a ring around one of Orbyte's own UI elements (validated id). Shown only if this project is on screen. */
+  point?: (a: PointArgs) => void;
 }
 export interface BoardFiles {
   files(): Promise<{ files: string[] }>;
@@ -61,6 +64,11 @@ const HIGHLIGHT_TOOLS = {
     desc: 'Open a project file in the Code tab the user sees, optionally at a line range that is then highlighted. Use it whenever your answer points at specific code (where something is defined, rendered or handled, or what you changed), so the user sees it without searching. Read-only: changes nothing on disk.',
     json: { type: 'object', properties: { path: { type: 'string', description: 'Project-relative path, e.g. src/app.ts' }, startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 }, label: { type: 'string', maxLength: 120 } }, required: ['path'], additionalProperties: false },
   },
+} as const;
+
+const POINT_TOOL = {
+  desc: `Point at a part of Orbyte's own window for the user: draws a ring and an arrow around it for about 3 seconds, with an optional short label. Use it when your answer tells the user where something is in Orbyte (a tab, button or panel). Read-only: changes nothing. Shown only while this project is on screen. Targets: ${POINT_TARGET_IDS.map((id) => `${id} (${POINT_TARGETS[id]})`).join('; ')}.`,
+  json: { type: 'object', properties: { target: { type: 'string', enum: POINT_TARGET_IDS }, label: { type: 'string', maxLength: 80 } }, required: ['target'], additionalProperties: false },
 } as const;
 
 const TODO_TOOLS = {
@@ -110,14 +118,14 @@ const ACTION: Record<string, 'text' | 'ax' | 'console' | 'network'> = {
 /** Names as the CLI sees them, for --allowedTools. Board writes (add_note, draw_flow) and todo_complete are left out on
  *  purpose: they go through the CLI's permission prompt, so the user approves each one. todo_add only appends an open
  *  item to TODO.md (low risk, undoable in the panel), so it runs without a prompt. */
-export const PREVIEW_MCP_TOOL_NAMES = [...Object.keys(READ_TOOLS), ...Object.keys(WRITE_TOOLS), 'browser_read_page', 'list_boards', 'read_board', ...Object.keys(HIGHLIGHT_TOOLS), 'todo_list', 'todo_add'].map((n) => `mcp__${SERVER_NAME}__${n}`);
+export const PREVIEW_MCP_TOOL_NAMES = [...Object.keys(READ_TOOLS), ...Object.keys(WRITE_TOOLS), 'browser_read_page', 'list_boards', 'read_board', ...Object.keys(HIGHLIGHT_TOOLS), 'point_at', 'todo_list', 'todo_add'].map((n) => `mcp__${SERVER_NAME}__${n}`);
 export const PREVIEW_MCP_SERVER_NAME = SERVER_NAME;
 /**
  * Tools that change nothing on disk or in a page, listed with the MCP `readOnlyHint` annotation. Chat turns run the CLI
  * in plan mode, and claude 2.1.325 refuses any MCP tool without that hint there ("Cannot call ... while in plan mode",
  * seen in a real run of open_file), even when --allowedTools names it.
  */
-export const READ_ONLY_TOOLS = new Set<string>([...Object.keys(READ_TOOLS), 'browser_read_page', 'list_boards', 'read_board', ...Object.keys(HIGHLIGHT_TOOLS), 'todo_list']);
+export const READ_ONLY_TOOLS = new Set<string>([...Object.keys(READ_TOOLS), 'browser_read_page', 'list_boards', 'read_board', ...Object.keys(HIGHLIGHT_TOOLS), 'point_at', 'todo_list']);
 
 type Json = Record<string, unknown>;
 const ok = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id, result });
@@ -164,6 +172,16 @@ export function createPreviewMcp(deps: PreviewMcpDeps) {
     }
     if (name in BOARD_TOOLS) return boardTool(name as keyof typeof BOARD_TOOLS, args);
     if (name in HIGHLIGHT_TOOLS) return highlightTool(name as keyof typeof HIGHLIGHT_TOOLS, args);
+    if (name === 'point_at' && deps.point) {
+      const a = PointArgs.safeParse(args ?? {});
+      if (!a.success) return textResult(`Invalid arguments: ${a.error.issues[0]?.message ?? ''}. Use one of: ${POINT_TARGET_IDS.join(', ')}.`, true);
+      try {
+        deps.point(a.data);
+      } catch {
+        return textResult('Pointing failed.', true);
+      }
+      return textResult(`Pointing at ${a.data.target} on the user's screen for a few seconds (shown only while this project is on screen).`);
+    }
     if (name in TODO_TOOLS && deps.todos) return todoTool(name as keyof typeof TODO_TOOLS, args);
     const tools = deps.tools();
     if (!tools) return textResult('The preview is not available for this project. Ask the user to start it.', true);
@@ -304,6 +322,7 @@ export function createPreviewMcp(deps: PreviewMcpDeps) {
       if (deps.boards) for (const [n, t] of Object.entries(BOARD_TOOLS)) all.push({ name: n, description: t.desc, inputSchema: t.json });
       if (deps.highlight) for (const [n, t] of Object.entries(HIGHLIGHT_TOOLS)) all.push({ name: n, description: t.desc, inputSchema: t.json });
       if (deps.todos) for (const [n, t] of Object.entries(TODO_TOOLS)) all.push({ name: n, description: t.desc, inputSchema: t.json });
+      if (deps.point) all.push({ name: 'point_at', description: POINT_TOOL.desc, inputSchema: POINT_TOOL.json });
       return ok(id, { tools: all.map((t) => (READ_ONLY_TOOLS.has(t.name) ? { ...t, annotations: { readOnlyHint: true } } : t)) });
     }
     if (method === 'tools/call') {

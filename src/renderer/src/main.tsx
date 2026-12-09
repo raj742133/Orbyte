@@ -29,6 +29,7 @@ import { loadAliases, projectLabel, saveAliases, withAlias } from './project-nam
 import type { TaskRun } from '../../shared/schemas/agent';
 import { ProjectTabs } from './ProjectTabs';
 import { CommandBar } from './CommandBar';
+import { Pointer } from './Pointer';
 import { applyDesign } from './design';
 import { applyBackground, applyTranslucent, getTranslucent } from './appearance';
 import { OPEN_PATH_EVENT, type OpenPathDetail } from './term-links';
@@ -161,7 +162,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
           <App
             useStore={useStore}
             title={<WorkspaceTitle useWs={useWs} />}
-            menu={(goTo) => <MenuBar useWs={useWs} goTo={goTo} />}
+            menu={(goTo) => <MenuBar useWs={useWs} goTo={goTo} useStore={useStore} />}
             tabs={active ? projectTabs : null}
             statusStart={<BranchChip useWs={useWs} />}
             statusEnd={<FileStatus useWs={useWs} />}
@@ -391,7 +392,8 @@ function Root() {
             <ProjectView key={p.id} id={p.id} active={p.id === shown} />
           ))}
         </div>
-        <CommandBar />
+        <CommandBar useStore={useStore} />
+        <Pointer />
         <PastChats />
         <Onboarding useStore={useStore} />
         <ConfirmHost />

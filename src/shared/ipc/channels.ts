@@ -37,6 +37,7 @@ export const CHANNELS = [
   'notion:sync',
   'notion:today',
   'notion:setDone',
+  'notion:add',
   'workspace:open',
   'workspace:current',
   'workspace:list',
@@ -191,7 +192,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 
 /** Main -> renderer events. The preload forwards only these, and only the payload (never the IpcRendererEvent). */
-export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed', 'voice:text', 'voice:progress', 'chrome:frame', 'chrome:state-changed', 'web:state-changed', 'editor:highlight', 'agent:changed', 'ide:status-changed', 'ide:diff'] as const;
+export const EVENTS = ['terminal:data', 'terminal:exit', 'tasks:progress', 'tasks:usage', 'workspace:changed', 'projects:changed', 'voice:text', 'voice:progress', 'chrome:frame', 'chrome:state-changed', 'web:state-changed', 'editor:highlight', 'agent:changed', 'ide:status-changed', 'ide:diff', 'ui:point'] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>
