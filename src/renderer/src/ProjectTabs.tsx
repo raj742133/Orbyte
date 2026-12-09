@@ -79,7 +79,7 @@ export function ProjectTabs({ list, current, onSelect, onAdd, onClose, labelOf }
   }, [allOpen]);
   return (
     <nav className="project-tabs" aria-label="Open projects" data-overflow={overflow ? '' : undefined}>
-      <div role="tablist" className="project-tablist" ref={stripRef}>
+      <div role="tablist" className="project-tablist" data-point="project-tabs" ref={stripRef}>
         {list.map((p, i) => {
           const color = colorOf(p.name, colors);
           return (

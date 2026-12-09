@@ -35,6 +35,85 @@ function toBase64(pcm: Int16Array): string {
   return btoa(s);
 }
 
+/** Where to turn the microphone back on, for the message shown when access is refused. */
+export const MIC_DENIED =
+  'Microphone access is blocked. Turn it on in Windows Settings > Privacy & security > Microphone (allow microphone access, and let desktop apps use it), then try again.';
+export const isMicDenied = (e: unknown): boolean => e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+
+export interface Mic {
+  close: () => void;
+}
+/**
+ * Opens the microphone, then calls `start` (which starts the recognizer; the mic is released if it throws), then streams
+ * 16 kHz mono PCM to main. Asking for the mic first means a refused microphone never starts the recognizer.
+ */
+export async function openMic(voice: VoiceApi, start: () => Promise<void>, level?: MutableRefObject<number>): Promise<Mic> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  try {
+    await start();
+  } catch (e) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw e;
+  }
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  const node = ctx.createScriptProcessor(4096, 1, 1);
+  node.onaudioprocess = (ev) => {
+    const f = ev.inputBuffer.getChannelData(0);
+    const pcm = new Int16Array(f.length);
+    let e = 0;
+    for (let i = 0; i < f.length; i++) {
+      const v = Math.max(-1, Math.min(1, f[i] ?? 0));
+      pcm[i] = v * 32767;
+      e += v * v;
+    }
+    if (level) level.current = Math.min(1, Math.sqrt(e / Math.max(1, f.length)) * 6);
+    void voice.audio({ pcm: toBase64(pcm) });
+  };
+  const src = ctx.createMediaStreamSource(stream);
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  src.connect(node);
+  node.connect(mute).connect(ctx.destination);
+  return {
+    close() {
+      if (level) level.current = 0;
+      node.onaudioprocess = null;
+      node.disconnect();
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close();
+    },
+  };
+}
+
+/** The one consent question before the speech models are downloaded (shared by dictation and voice commands). */
+export const modelConsentText = (bytes: number): string =>
+  `Dictation runs on this computer. It needs a one-time download of about ${Math.round(bytes / 1e6)} MB of speech models (from huggingface.co, checked against fixed hashes). Nothing you say leaves the app. The accuracy model is NVIDIA Parakeet TDT 0.6B v2 (CC-BY-4.0, huggingface.co/nvidia/parakeet-tdt-0.6b-v2). Download now?`;
+
+/**
+ * Makes sure the speech models are on disk: asks first (nothing is downloaded without a yes), then downloads and waits.
+ * Returns 'ready', 'declined' or 'cancelled'; throws with the reason when the download fails.
+ */
+export async function ensureSpeechModel(voice: VoiceApi, hooks: { onDownload: (d: DownloadView | null) => void; cancelled: () => boolean }): Promise<'ready' | 'declined' | 'cancelled'> {
+  let st = await voice.status({});
+  if (!st.ok) throw new Error(st.message);
+  if (st.data.state !== 'missing' && st.data.state !== 'downloading') return 'ready';
+  if (st.data.state === 'missing') {
+    if (!(await confirmDialog(modelConsentText(st.data.downloadBytes), 'Download'))) return 'declined';
+    hooks.onDownload({ received: 0, total: st.data.downloadBytes, file: '', cancelling: false });
+    await voice.download({});
+  }
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 700));
+    st = await voice.status({});
+    if (!st.ok) throw new Error(st.message);
+    if (st.data.state !== 'downloading') break;
+  }
+  hooks.onDownload(null);
+  if (st.data.state === 'ready') return 'ready';
+  if (hooks.cancelled()) return 'cancelled';
+  throw new Error(st.data.error ?? 'Download did not finish');
+}
+
 /** `onText(kind, text)`: partial replaces the live fragment; final commits it. */
 export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['events'] | undefined, onText: (kind: 'partial' | 'final' | 'refined', text: string) => void): Dictation {
   const [listening, setListening] = useState(false);
@@ -44,7 +123,7 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
   const [download, setDownload] = useState<DownloadView | null>(null);
   const [failed, setFailed] = useState(false);
   const cancelling = useRef(false);
-  const rig = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | null>(null);
+  const rig = useRef<Mic | null>(null);
   const level = useRef(0);
   const cb = useRef(onText);
   cb.current = onText;
@@ -79,12 +158,7 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
   const release = useCallback(() => {
     const r = rig.current;
     rig.current = null;
-    if (!r) return;
-    level.current = 0;
-    r.node.onaudioprocess = null;
-    r.node.disconnect();
-    r.stream.getTracks().forEach((t) => t.stop());
-    void r.ctx.close();
+    r?.close();
   }, []);
 
   const stop = useCallback(async () => {
@@ -109,63 +183,34 @@ export function useDictation(voice: VoiceApi | undefined, events: OrbyteBridge['
     setBusy(true);
     setError(null);
     try {
-      let st = await voice.status({});
-      if (!st.ok) throw new Error(st.message);
-      if (st.data.state === 'missing') {
-        const mb = Math.round(st.data.downloadBytes / 1e6);
-        const ok = await confirmDialog(`Dictation runs on this computer. It needs a one-time download of about ${mb} MB of speech models (from huggingface.co, checked against fixed hashes). Nothing you say leaves the app. The accuracy model is NVIDIA Parakeet TDT 0.6B v2 (CC-BY-4.0, huggingface.co/nvidia/parakeet-tdt-0.6b-v2). Download now?`, 'Download');
-        if (!ok) return;
-        cancelling.current = false;
-        setFailed(false);
-        setDownload({ received: 0, total: st.data.downloadBytes, file: '', cancelling: false });
-        await voice.download({});
-        for (;;) {
-          await new Promise((r) => setTimeout(r, 700));
-          st = await voice.status({});
-          if (!st.ok) throw new Error(st.message);
-          if (st.data.state !== 'downloading') break;
-        }
-        setDownload(null);
-        if (st.data.state !== 'ready') {
-          if (cancelling.current) return;
-          setFailed(true);
-          throw new Error(st.data.error ?? 'Download did not finish');
-        }
+      cancelling.current = false;
+      setFailed(false);
+      let model: Awaited<ReturnType<typeof ensureSpeechModel>>;
+      try {
+        model = await ensureSpeechModel(voice, { onDownload: setDownload, cancelled: () => cancelling.current });
+      } catch (e) {
+        setFailed(true);
+        throw e;
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-      owns.current = true;
-      const s = await voice.start({});
-      if (!s.ok) {
-        owns.current = false;
-        stream.getTracks().forEach((t) => t.stop());
-        throw new Error(s.message);
-      }
-      const ctx = new AudioContext({ sampleRate: 16000 });
-      const node = ctx.createScriptProcessor(4096, 1, 1);
-      node.onaudioprocess = (ev) => {
-        const f = ev.inputBuffer.getChannelData(0);
-        const pcm = new Int16Array(f.length);
-        let e = 0;
-        for (let i = 0; i < f.length; i++) {
-          const v = Math.max(-1, Math.min(1, f[i] ?? 0));
-          pcm[i] = v * 32767;
-          e += v * v;
-        }
-        level.current = Math.min(1, Math.sqrt(e / Math.max(1, f.length)) * 6);
-        void voice.audio({ pcm: toBase64(pcm) });
-      };
-      const src = ctx.createMediaStreamSource(stream);
-      const mute = ctx.createGain();
-      mute.gain.value = 0;
-      src.connect(node);
-      node.connect(mute).connect(ctx.destination);
-      rig.current = { ctx, stream, node };
+      if (model !== 'ready') return;
+      rig.current = await openMic(
+        voice,
+        async () => {
+          owns.current = true;
+          const s = await voice.start({});
+          if (!s.ok) {
+            owns.current = false;
+            throw new Error(s.message);
+          }
+        },
+        level,
+      );
       setListening(true);
     } catch (e) {
       owns.current = false;
       setDownload(null);
       release();
-      setError(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone access was denied.' : e instanceof Error ? e.message.slice(0, 160) : 'Dictation failed');
+      setError(isMicDenied(e) ? MIC_DENIED : e instanceof Error ? e.message.slice(0, 160) : 'Dictation failed');
     } finally {
       setBusy(false);
     }

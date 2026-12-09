@@ -53,6 +53,9 @@ export function matchShortcut(e: KeyLike, opts: { mac: boolean; inTerminal: bool
 export const NEW_SHELL_EVENT = 'orbyte:new-shell';
 export const STEP_CHAT_EVENT = 'orbyte:step-chat';
 export const GO_PANE_EVENT = 'orbyte:go-pane';
+/** Switch the Notes area to one of its tabs (detail: { tab }); NotesArea also remembers it under NOTES_TAB_KEY. */
+export const NOTES_TAB_EVENT = 'orbyte:notes-tab';
+export const NOTES_TAB_KEY = 'orbyte:notes-tab';
 export const SIDEBAR_KEY = 'orbyte:sidebar-hidden';
 
 /** The shortcut hint for project n (1-based) on this platform: "Ctrl+1", or "⌘1" on macOS. */
@@ -78,7 +81,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+W (in a chat)', does: 'Close the chat, keep it in Past chats', group: 'App' },
   { keys: 'Ctrl+Y', does: 'Past chats', group: 'App' },
   { keys: 'Ctrl+B', does: 'Show or hide the chat sidebar (Agent layout)', group: 'App' },
-  { keys: 'Alt+Space', does: 'Command bar (type what you want in plain words)', group: 'App' },
+  { keys: 'Alt+Space', does: 'Command bar (type what you want in plain words, or ask about Orbyte)', group: 'App' },
+  { keys: 'Hold Ctrl+Alt+Space', does: 'Voice command: talk while holding, let go to run (Esc cancels; change the keys in Settings > Voice commands)', group: 'App' },
   { keys: 'F1', does: 'Help (this guide)', group: 'App' },
   { keys: 'Ctrl+Alt+L', does: 'Switch between the IDE and Agent layouts', group: 'Panes and layout' },
   { keys: 'Alt+1…7', does: 'Jump to a view (dock order: Code, Source Control, Assistant, Terminal, Board, Browser, Notes)', group: 'Panes and layout' },

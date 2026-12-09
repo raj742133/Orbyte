@@ -81,7 +81,7 @@ function boot(dir = makeTempDir(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'notion:disconnect': () => ({ connected: false }),
     'notion:link': () => ({ connected: false }),
     'notion:unlink': () => ({ connected: false }),
-    'notion:today': () => ({ dateColumn: null, items: [] }), 'notion:setDone': () => ({ saved: false }), 'notion:sync': () => ({ todos: [], created: 0, updated: 0, pulled: 0, skipped: 0 }),
+    'notion:today': () => ({ dateColumn: null, items: [] }), 'notion:setDone': () => ({ saved: false }), 'notion:add': () => ({ added: true as const, title: 'x', dateColumn: null }),'notion:sync': () => ({ todos: [], created: 0, updated: 0, pulled: 0, skipped: 0 }),
     ...providerHandlers(createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id))),
     ...agentHandlers(createRecorder(store.db, { redactor }), createApprovalBroker()),
     ...taskListHandlers(createRecorder(store.db, { redactor }), () => null),
@@ -148,12 +148,12 @@ describe('settings persistence', () => {
   it('defaults, round-trips, and survives a restart', async () => {
     const a = boot();
     expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
-    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75 } });
+    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' } });
     a.store.db!.close();
     stores.length = 0;
 
     const b = boot(a.dir);
-    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75 } });
+    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' } });
   });
 
   it('rejects invalid values and leaves stored settings unchanged', async () => {
@@ -162,7 +162,7 @@ describe('settings persistence', () => {
     for (const bad of [{ theme: 'neon' }, { accent: 'chartreuse' }, { theme: 'dark', fontSize: 99 }, 'dark', null, []]) {
       expect(await a.call('settings:update', bad)).toMatchObject({ ok: false, code: 'VALIDATION' });
     }
-    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75 } });
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' } });
   });
 
   it('falls back to defaults when a stored row is tampered with', async () => {

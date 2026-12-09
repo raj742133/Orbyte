@@ -20,6 +20,8 @@ import { redactor } from '../redact';
 import { slugHasEffort } from '../../shared/agy-models';
 import { ANTIGRAVITY_TOOL_NOTE, antigravityToolLines, needsOrbyteTools } from '../agent/tool-hint';
 import { extractOpenMarkers } from '../agent/open-file';
+import { extractPointMarkers } from '../agent/point-at';
+import type { PointArgs } from '../../shared/schemas/point';
 
 export interface RunReport {
   taskId: string | undefined;
@@ -61,6 +63,8 @@ export interface AgentCliDeps {
   onStep?: (s: { taskId: string | undefined; text: string; code?: string; partial?: boolean }) => void;
   /** `[[open:path#Lx-y]]` markers taken out of the reply (unvalidated model output: main checks them against the workspace). */
   onOpenFile?: (ref: { path: string; startLine?: number; endLine?: number }) => void;
+  /** `[[point:id|label]]` markers taken out of the reply (id already checked against the fixed registry). */
+  onPointAt?: (p: PointArgs) => void;
 }
 
 /** Best-effort one-line summary of a step_update payload (its field names are unverified, so try the common ones). */
@@ -309,6 +313,19 @@ export function createAgentCliClient(deps: AgentCliDeps): ModelClient {
         throw new AppError('PROVIDER_FAILED', 'The Antigravity CLI returned an empty reply. Try again or rephrase the task.');
       }
       report('ok');
+      // "Where is X in Orbyte" answers: `[[point:id]]` lines are Orbyte's too. Strip them; main draws the pointer.
+      if (typeof t.message === 'string' && t.message.includes('[[point:')) {
+        const { message, points } = extractPointMarkers(t.message);
+        for (const p of points) {
+          try {
+            deps.onPointAt?.(p);
+          } catch {
+            /* pointing is a convenience */
+          }
+        }
+        turn = { ...(turn as Record<string, unknown>), message: message || 'Pointed it out on screen.' };
+        t.message = (turn as { message: string }).message;
+      }
       // Code-location answers: `[[open:path#Lx-y]]` lines are Orbyte's, not the user's. Strip them and hand them to main.
       if (typeof t.message === 'string' && t.message.includes('[[open:')) {
         const { message, refs } = extractOpenMarkers(t.message);

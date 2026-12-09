@@ -7,7 +7,19 @@ export type Intent =
   | { kind: 'type'; projectId: string; label: string; text: string }
   | { kind: 'panel'; panel: string }
   | { kind: 'layout'; layout: 'ide' | 'chat' }
-  | { kind: 'design'; design: string };
+  | { kind: 'design'; design: string }
+  | { kind: 'todo'; projectId: string; label: string; text: string }
+  | { kind: 'run'; projectId: string; label: string; command: string }
+  /** One new item in the Notion database linked to the project (Notes > Notion); `date` set = a planner item for that day. */
+  | { kind: 'notion'; projectId: string; label: string; text: string; date: string | null };
+
+/**
+ * Plans that change something outside the command bar (type into a prompt, write a file, run a command, write to
+ * Notion). The bar shows these with Yes / No and runs them only after a yes; everything else (switching views, layouts,
+ * projects) runs on Enter.
+ */
+export const SIDE_EFFECT_KINDS: ReadonlySet<Intent['kind']> = new Set(['type', 'todo', 'run', 'notion']);
+export const needsConfirm = (i: Intent): boolean => SIDE_EFFECT_KINDS.has(i.kind);
 
 export interface IntentProject {
   id: string;
@@ -35,16 +47,55 @@ export function matchProject(phrase: string, projects: readonly IntentProject[])
   return null;
 }
 
-export function parseIntent(input: string, projects: readonly IntentProject[], current: IntentProject | null, designs: readonly string[]): Intent | null {
+/** Today's date on this computer as YYYY-MM-DD (what Notion's date column holds for a planner item). */
+export const localDate = (d: Date = new Date()): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// "add <x> to (my) Notion (planner) (for today)", "add to my Notion planner for today: <x>", "note in Notion: <x>".
+// Checked before the to-do patterns, so "add task <x> to Notion" goes to Notion, not TODO.md.
+const NOTION_WHERE = String.raw`(?:to|in|into|on)\s+(?:my\s+|the\s+)?notion(?:\s+(?<list>planner|database|list|to-?dos?|tasks?))?(?<today>\s+(?:for\s+)?today)?`;
+const NOTION_PATTERNS = [
+  new RegExp(String.raw`^(?:add|put|save)\s+(?:this\s+)?${NOTION_WHERE}\s*[:,–-]\s*(?<text>.+)$`, 'i'),
+  new RegExp(String.raw`^(?:add|put|save)\s+(?:(?:a|an)\s+)?(?:(?:to-?do|task|item|note)\s*:?\s+)?(?<text>.+?)\s+${NOTION_WHERE}$`, 'i'),
+  new RegExp(String.raw`^(?:note|jot(?:\s+down)?)\s+(?:in|to|into)\s+(?:my\s+)?notion\s*[:,–-]?\s*(?<text>.+)$`, 'i'),
+];
+
+export function parseNotion(input: string, current: IntentProject | null, today: string = localDate()): Extract<Intent, { kind: 'notion' }> | null {
+  if (!current) return null;
+  const s = input.trim().replace(/[.!?]+$/, '');
+  for (const re of NOTION_PATTERNS) {
+    const g = re.exec(s)?.groups;
+    if (!g) continue;
+    const text = (g['text'] ?? '').trim().replace(/^[“"']|[”"']$/g, '').trim().slice(0, 300);
+    if (!text || /[\r\n]/.test(text)) return null;
+    const planner = !!g['today'] || /^planner$/i.test(g['list'] ?? '');
+    return { kind: 'notion', projectId: current.id, label: current.label, text, date: planner ? today : null };
+  }
+  return null;
+}
+
+export function parseIntent(input: string, projects: readonly IntentProject[], current: IntentProject | null, designs: readonly string[], today?: string): Intent | null {
   const s = input.trim();
   if (!s) return null;
   let m: RegExpMatchArray | null;
   if (/^(?:help|\?|guide|docs|shortcuts|keyboard shortcuts)$/i.test(s)) return { kind: 'panel', panel: 'Help' };
+  if (/\bnotion\b/i.test(s)) {
+    const n = parseNotion(s, current, today);
+    if (n) return n;
+  }
   if ((m = s.match(/^(?:send|type|ask)\s+(.+?)\s+to\s+(.+)$/i))) {
     const p = matchProject(m[2]!, projects);
     if (p) return { kind: 'type', projectId: p.id, label: p.label, text: m[1]! };
   }
   if ((m = s.match(/^(?:send|type|ask)\s+(.+)$/i)) && current) return { kind: 'type', projectId: current.id, label: current.label, text: m[1]! };
+  if ((m = s.match(/^(?:add|new|create)\s+(?:a\s+)?(?:to-?do|task)(?:\s*:\s*|\s+)(.+)$/i) ?? s.match(/^remind me to\s+(.+)$/i)) && current) {
+    const text = m[1]!.trim().replace(/[.!]+$/, '').slice(0, 300);
+    if (text) return { kind: 'todo', projectId: current.id, label: current.label, text };
+  }
+  if ((m = s.match(/^run\s+(?:the\s+command\s+)?(.+)$/i)) && current && !/[\r\n]/.test(m[1]!)) {
+    const command = m[1]!.trim().replace(/^[`"“](.*)[`"”]$/, '$1').slice(0, 300);
+    if (command) return { kind: 'run', projectId: current.id, label: current.label, command };
+  }
   if ((m = s.match(/^new\s+(?:chat|session|conversation)(?:\s+(?:in|for)\s+(.+))?$/i))) {
     const p = m[1] ? matchProject(m[1], projects) : current;
     return p ? { kind: 'new-chat', projectId: p.id, label: p.label } : null;
@@ -76,7 +127,16 @@ export function describeIntent(i: Intent): string {
     case 'panel': return `Show ${i.panel}`;
     case 'layout': return `Switch to the ${i.layout === 'ide' ? 'IDE' : 'Agent'} layout`;
     case 'design': return `Use the ${i.design} design`;
+    case 'todo': return `Add “${i.text}” to the to-dos in ${i.label} (writes TODO.md)`;
+    case 'run': return `Run “${i.command}” in a terminal in ${i.label}`;
+    case 'notion': return describeNotion(i);
   }
+}
+
+/** The Yes/No plan for a Notion write, naming the exact database (when known) and the text. */
+export function describeNotion(i: Extract<Intent, { kind: 'notion' }>, databaseTitle?: string): string {
+  const where = databaseTitle ? `the Notion database “${databaseTitle}”` : `the Notion database linked to ${i.label}`;
+  return `Add “${i.text}” as a new item in ${where}${i.date ? `, dated today (${i.date})` : ''}`;
 }
 
 /** Pure: the reference Drift-style editors type into the prompt for a selection. */

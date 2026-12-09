@@ -56,6 +56,11 @@ const MORE: RailItem[] = [panelItem('missions'), panelItem('skills'), panelItem(
 // Agent layout top bar: the everyday side panes as tabs; the rest under More (also in the View menu and command bar).
 const SIDE_MAIN: readonly SideArea[] = ['code', 'draw', 'browser', 'notes', 'session'];
 const SIDE_MORE: readonly SideArea[] = ['skills', 'missions', 'help'];
+// Pointer targets (point-registry.ts): which data-point id each dock button and side tab carries.
+const POINT_OF: Partial<Record<string, string>> = {
+  explorer: 'code-tab', code: 'code-tab', scm: 'source-control', assistant: 'assistant', terminal: 'terminal-button', draw: 'board-tab',
+  browser: 'browser-tab', notes: 'notes-tab', session: 'changes-tab', skills: 'skills-tab', missions: 'missions-tab', help: 'help-tab',
+};
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
 type View = 'workspace' | 'assistant' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help';
 const FULL_VIEWS: readonly string[] = ['assistant', 'session', 'skills', 'notes', 'draw', 'browser', 'missions', 'help'];
@@ -466,6 +471,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
                     type="button"
                     role="tab"
                     className="side-tab"
+                    data-point={POINT_OF[a]}
                     aria-selected={sideOpen && side === a}
                     title={sideOpen && side === a ? `Close ${p.name}` : `Open ${p.name}`}
                     onClick={() => toggleSide(a)}
@@ -480,6 +486,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
                   type="button"
                   className="side-tab"
                   data-icon-only=""
+                  data-point="more-views"
                   aria-label="More views"
                   title="More views"
                   aria-haspopup="menu"
@@ -498,6 +505,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
                           <button
                             type="button"
                             role="menuitem"
+                            data-point={POINT_OF[a]}
                             aria-current={sideOpen && side === a ? 'true' : undefined}
                             onClick={() => {
                               setMoreOpen(false);
@@ -516,7 +524,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
               </div>
             </div>
           )}
-          <div className="layout-toggle" role="group" aria-label="Layout" title="Switch layout (Ctrl+Alt+L)">
+          <div className="layout-toggle" data-point="layout-toggle" role="group" aria-label="Layout" title="Switch layout (Ctrl+Alt+L)">
             {(['ide', 'chat'] as const).map((m) => (
               <button key={m} type="button" className="layout-btn" aria-pressed={layout === m} onClick={() => setLayout(m)}>
                 {m === 'ide' ? 'IDE' : 'Agent'}
@@ -528,6 +536,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
               ref={triggerRef}
               type="button"
               className="icon-btn ghost"
+              data-point="settings-button"
               aria-label="Settings"
               title="Settings"
               aria-haspopup="dialog"
@@ -548,6 +557,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
             key={p.key}
             type="button"
             className="rail-btn"
+            data-point={POINT_OF[p.area]}
             aria-label={`Go to ${p.name}`}
             aria-current={active === p.area ? 'true' : undefined}
             data-open={p.area === 'terminal' && panelPrefs.term && view === 'workspace' ? '' : undefined}
@@ -561,6 +571,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
           <button
             type="button"
             className="rail-btn"
+            data-point="more-views"
             aria-label="More views"
             title="More views"
             aria-haspopup="menu"
@@ -577,6 +588,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
                   <button
                     type="button"
                     role="menuitem"
+                    data-point={POINT_OF[m.area]}
                     aria-label={`Go to ${m.name}`}
                     aria-current={active === m.area ? 'true' : undefined}
                     onClick={() => {
@@ -598,6 +610,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
           ref={triggerRef}
           type="button"
           className="rail-btn"
+          data-point="settings-button"
           aria-label="Settings"
           title="Settings"
           aria-haspopup="dialog"
@@ -619,7 +632,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
             {side === 'session' ? (
               <span className="changes-switch" role="tablist" aria-label="Changes or Git">
                 {(['changes', 'git'] as const).map((t) => (
-                  <button key={t} type="button" role="tab" className="side-subtab" aria-label={t === 'git' ? 'Git' : 'Changes'} title={t === 'git' ? 'Git' : 'Changes'} aria-selected={changesTab === t} onClick={() => { setChangesTab(t); setActive(t === 'git' ? 'scm' : 'session'); }}>
+                  <button key={t} type="button" role="tab" className="side-subtab" data-point={t === 'git' ? 'source-control' : undefined} aria-label={t === 'git' ? 'Git' : 'Changes'} title={t === 'git' ? 'Git' : 'Changes'} aria-selected={changesTab === t} onClick={() => { setChangesTab(t); setActive(t === 'git' ? 'scm' : 'session'); }}>
                     <Icon name={t === 'git' ? 'gitBranch' : 'layers'} />
                     <span className="side-btn-text">{t === 'git' ? 'Git' : 'Changes'}</span>
                   </button>
@@ -627,7 +640,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
               </span>
             ) : null}
             {side === 'code' ? (
-              <button type="button" className="icon-btn ghost" aria-pressed={panelPrefs.term} aria-label={panelPrefs.term ? 'Hide terminal' : 'Show terminal'} title={panelPrefs.term ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'} onClick={toggleTerminal}>
+              <button type="button" className="icon-btn ghost" data-point="terminal-button" aria-pressed={panelPrefs.term} aria-label={panelPrefs.term ? 'Hide terminal' : 'Show terminal'} title={panelPrefs.term ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'} onClick={toggleTerminal}>
                 <Icon name="terminal" />
               </button>
             ) : null}

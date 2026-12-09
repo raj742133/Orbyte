@@ -3,20 +3,25 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT } from './layout-mode';
 import type { WorkspaceStore } from './workspace-store';
+import type { AppStore } from './store';
 import { OPEN_ONBOARDING_EVENT } from './Onboarding';
 import { OPEN_SETUP_EVENT } from './sign-in';
 
 interface Item {
   label: string;
   hint?: string;
+  /** A switch (role menuitemcheckbox) when set. */
+  checked?: boolean;
   run(): void;
 }
 
 const fire = (key: string, extra: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, ...extra }));
 
-export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'scm' | 'editor' | 'assistant' | 'terminal' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help') => void }) {
+export function MenuBar({ useWs, goTo, useStore }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'scm' | 'editor' | 'assistant' | 'terminal' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help') => void; useStore?: AppStore }) {
   const [open, setOpen] = useState<string | null>(null);
+  const voiceOn = useStore?.((s) => s.settings.voiceCommands) ?? false;
+  const voiceKey = useStore?.((s) => s.settings.voiceKey) ?? 'Ctrl+Alt+Space';
   const root = useRef<HTMLDivElement>(null);
   const ws = () => useWs.getState();
 
@@ -56,6 +61,7 @@ export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: '
       { label: 'Browser', run: () => goTo('browser') },
       { label: 'Missions', run: () => goTo('missions') },
       { label: 'Toggle IDE / Agent Layout', hint: 'Ctrl+Alt+L', run: () => window.dispatchEvent(new CustomEvent(TOGGLE_LAYOUT_EVENT)) },
+      ...(useStore ? [{ label: 'Voice commands', hint: `Hold ${voiceKey}`, checked: voiceOn, run: () => void useStore.getState().update({ voiceCommands: !voiceOn }) }] : []),
     ],
     Help: [
       { label: 'Guide and Shortcuts', hint: 'F1', run: () => goTo('help') },
@@ -86,7 +92,7 @@ export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: '
   };
 
   return (
-    <div className="menubar" role="menubar" aria-label="Application menu" ref={root} onKeyDown={onKey}>
+    <div className="menubar" role="menubar" aria-label="Application menu" data-point="menu-bar" ref={root} onKeyDown={onKey}>
       {names.map((name) => (
         <div key={name} className="menubar-group">
           <button
@@ -106,13 +112,16 @@ export function MenuBar({ useWs, goTo }: { useWs: WorkspaceStore; goTo: (area: '
                 <li key={it.label} role="none">
                   <button
                     type="button"
-                    role="menuitem"
+                    role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                    aria-checked={it.checked}
+                    data-checked={it.checked ? '' : undefined}
                     onClick={() => {
                       setOpen(null);
                       // Run after the menu has closed so a command that opens an overlay is not fighting it for focus.
                       setTimeout(it.run, 0);
                     }}
                   >
+                    {it.checked !== undefined ? <span className="menubar-check" aria-hidden="true">{it.checked ? '✓' : ''}</span> : null}
                     <span>{it.label}</span>
                     {it.hint && <span className="menubar-hint">{it.hint}</span>}
                   </button>

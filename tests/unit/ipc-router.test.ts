@@ -69,7 +69,7 @@ function makeHandlers(over: Partial<Handlers> = {}): Handlers {
     'notion:disconnect': () => ({ connected: false }),
     'notion:link': () => ({ connected: false }),
     'notion:unlink': () => ({ connected: false }),
-    'notion:today': () => ({ dateColumn: null, items: [] }), 'notion:setDone': () => ({ saved: false }), 'notion:sync': () => ({ todos: [], created: 0, updated: 0, pulled: 0, skipped: 0 }),
+    'notion:today': () => ({ dateColumn: null, items: [] }), 'notion:setDone': () => ({ saved: false }), 'notion:add': () => ({ added: true as const, title: 'x', dateColumn: null }),'notion:sync': () => ({ todos: [], created: 0, updated: 0, pulled: 0, skipped: 0 }),
     'github:publishCheck': () => ({ login: null, defaultName: 'x', hasOrigin: false, hasCommits: true, warnings: [] }),
     'github:publish': () => ({ ok: true as const, cancelled: true, url: null }),
     'github:pulls': () => ({ items: [], more: false }),

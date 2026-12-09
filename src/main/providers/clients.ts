@@ -13,6 +13,8 @@ export interface ClientDeps {
   onStep?: AgentCliDeps['onStep'];
   /** Antigravity's `[[open:...]]` markers (unvalidated; main checks them). Claude Code uses the open_file MCP tool instead. */
   onOpenFile?: AgentCliDeps['onOpenFile'];
+  /** Antigravity's `[[point:id]]` markers (id validated against the registry). Claude Code uses the point_at MCP tool. */
+  onPointAt?: AgentCliDeps['onPointAt'];
   /** Tests inject a fake CLI. */
   resolve?: AgentCliDeps['resolve'];
   /** Test-only extra env names; see AgentCliDeps.passEnv. */
@@ -43,5 +45,5 @@ export async function modelClientFor(p: Provider, deps: ClientDeps): Promise<Mod
   if (!t.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
   // The key is read once per task and lives only in this closure and the child's environment.
   const key = t.value.mode === 'api-key' && p.secretRefId ? await deps.reveal(p.secretRefId) : undefined;
-  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, addDirs: deps.addDirs, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, onOpenFile: deps.onOpenFile, resolve: deps.resolve, passEnv: deps.passEnv, lean: deps.lean });
+  return createAgentCliClient({ target: deps.model ? { ...t.value, model: deps.model } : t.value, effort: deps.effort, addDirs: deps.addDirs, apiKey: () => key, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, onOpenFile: deps.onOpenFile, onPointAt: deps.onPointAt, resolve: deps.resolve, passEnv: deps.passEnv, lean: deps.lean });
 }

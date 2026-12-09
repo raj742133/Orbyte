@@ -17,7 +17,7 @@ import { checkForUpdate, downloadInstaller, latestInstaller, UPDATE_REPO } from 
 import { readFile, writeFile } from 'node:fs/promises';
 import { createSecretsService } from './secrets';
 import { createGithubAuth } from './github/auth';
-import { createNotion } from './notion/notion';
+import { createNotion, NOTION_API } from './notion/notion';
 import { listRepos } from './github/pulls';
 import { cloneRepo } from './git';
 import { createProviderRegistry } from './providers/registry';
@@ -36,6 +36,7 @@ import { createWebBrowser, type WebBrowser } from './browser';
 import { createProjectContext, type ProjectContext } from './project-context';
 import { createPreviewMcp } from './preview-mcp';
 import { AgentChangedEvent, EditorHighlightEvent } from '../shared/schemas/editor';
+import { UiPointEvent, type PointArgs } from '../shared/schemas/point';
 import { TODO_PATH } from '../shared/todo-md';
 import { createLimiter } from './limiter';
 import { createProjectRegistry, DEFAULT_PROJECT_ID, scopedHandlers } from './project-registry';
@@ -60,6 +61,7 @@ import { createDraftService, type DraftService } from './scm-draft';
 import { createSettingsService } from './settings';
 import { terminalHandlers } from './pty';
 import { createVoice, voiceHandlers } from './voice';
+import { fakeSpeechWorker } from './voice-fake';
 import { createExternalBrowser } from './external-browser';
 import { VoiceProgress } from '../shared/schemas/voice';
 import { workspaceHandlers } from './workspace-session';
@@ -167,7 +169,11 @@ function start(store: OpenResult): void {
     openUrl: (url) => shell.openExternal(url),
   });
   // Optional Notion to-do sync: the only host it can reach is api.notion.com, and redirects are refused.
-  const notion = createNotion({ secrets, redactor, fetch: (url, init) => fetch(url, init) });
+  // End-to-end tests only (never in a packaged build): ORBYTE_E2E_NOTION_URL sends those calls to a local fake Notion on
+  // 127.0.0.1 instead; anything else in the variable is ignored.
+  const e2eNotion = app.isPackaged ? undefined : process.env['ORBYTE_E2E_NOTION_URL'];
+  const notionBase = e2eNotion && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(e2eNotion) ? `${e2eNotion}/v1` : null;
+  const notion = createNotion({ secrets, redactor, fetch: (url, init) => fetch(notionBase && url.startsWith(NOTION_API) ? notionBase + url.slice(NOTION_API.length) : url, init) });
   const providers = createProviderRegistry(store.db, (id) => secrets.list().some((s) => s.id === id));
   // Flight Recorder: work left open by a previous run is recorded as interrupted, never resumed.
   // In safe mode the (read-only) DB still serves history reads; recovery waits for a normal start.
@@ -240,7 +246,13 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
         if (v.success) mainWindow?.webContents.send('editor:highlight', v.data);
       },
     },
+    point: (a) => sendPoint(a),
   });
+  // point_at / [[point:id]]: validated again before it leaves main; the renderer draws it only for the project on screen.
+  function sendPoint(a: PointArgs) {
+    const v = UiPointEvent.safeParse({ projectId: ctx.id, target: a.target, ...(a.label ? { label: a.label } : {}), at: Date.now() });
+    if (v.success) mainWindow?.webContents.send('ui:point', v.data);
+  }
   const runnerDeps: Omit<TaskRunnerDeps, 'workspace'> = {
       attachmentsDir: join(app.getPath('userData'), 'attachments'),
       limiter: agentSlots,
@@ -263,6 +275,12 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
               const v = EditorHighlightEvent.safeParse(e);
               if (v.success) mainWindow?.webContents.send('editor:highlight', v.data);
             }).catch(() => undefined);
+          },
+          // Antigravity's [[point:id]] markers: same event as the point_at MCP tool, same own-folder rule as above.
+          onPointAt: (p) => {
+            const w = ctx.workspace.workspace();
+            if (!w || w.root !== c.cwd) return;
+            sendPoint(p);
           },
         }),
       confirmWorkspace: async (root) => {
@@ -496,6 +514,10 @@ The preview will load this local server in an isolated window. Its pages are unt
     },
   });
   skillContext = skills.context;
+  // E2E only (ignored in packaged builds): a scripted transcriber instead of the speech models, so the hold-to-talk flow
+  // can be tested without real audio. Utterances are separated by "|"; each listening session takes the next one.
+  const fakeSpeech = app.isPackaged ? undefined : process.env['ORBYTE_E2E_FAKE_SPEECH'];
+  const fakeQueue = fakeSpeech ? fakeSpeech.split('|') : [];
   const voice = createVoice({
     dir: join(app.getPath('userData'), 'voice-models'),
     emit: (t) => mainWindow?.webContents.send('voice:text', t),
@@ -507,6 +529,7 @@ The preview will load this local server in an isolated window. Its pages are unt
       const c = utilityProcess.fork(join(__dirname, 'voice-worker.js'), [], { serviceName: 'orbyte-voice', stdio: 'ignore' });
       return { postMessage: (m) => c.postMessage(m), on: (e: string, cb: (m: never) => void) => void c.on(e as 'message', cb as never), kill: () => void c.kill() };
     },
+    ...(fakeSpeech ? { present: () => true, spawnWorker: () => fakeSpeechWorker(fakeQueue.shift() ?? '') } : {}),
   });
   app.on('will-quit', () => voice.dispose());
   // Headless Chrome page reader. Each new non-loopback origin needs a native main-process approval (a compromised renderer cannot click it).
@@ -771,13 +794,14 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
     },
     'notion:connect': ({ token }) => notion.connect(token),
     'notion:disconnect': () => notion.disconnect(),
-    ...scopedHandlers(projects, ['notion:status', 'notion:link', 'notion:unlink', 'notion:sync', 'notion:today', 'notion:setDone'], (c) => ({
+    ...scopedHandlers(projects, ['notion:status', 'notion:link', 'notion:unlink', 'notion:sync', 'notion:today', 'notion:setDone', 'notion:add'], (c) => ({
       'notion:status': () => notion.status(c.workspace.workspace()),
       'notion:link': ({ database }) => notion.link(c.workspace.workspace(), database),
       'notion:unlink': () => notion.unlink(c.workspace.workspace()),
       'notion:sync': ({ todos }) => notion.sync(c.workspace.workspace(), todos),
       'notion:today': ({ date }) => notion.today(c.workspace.workspace(), date),
       'notion:setDone': ({ id, done }) => notion.setDone(c.workspace.workspace(), id, done),
+      'notion:add': ({ title, date }) => notion.add(c.workspace.workspace(), title, date),
     })),
     ...providerHandlers(providers),
     ...agentHandlers(recorder, approvals),

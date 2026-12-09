@@ -2,7 +2,8 @@ import { Icon } from './icons';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { BackgroundPicker, TranslucentToggle, UpdateCheck } from './BackgroundPicker';
 import { Button } from '@astryxdesign/core/Button';
-import { ACCENTS, THEMES } from '../../shared/schemas/app';
+import { ACCENTS, THEMES, VoiceKey } from '../../shared/schemas/app';
+import { specFromEvent } from './voice-hold';
 import type { GithubState } from '../../shared/schemas/github';
 import type { AppStore } from './store';
 import { AgentSetup } from './AgentSetup';
@@ -15,8 +16,38 @@ const SECTIONS = [
   ['memory', 'Project memory'],
   ['scm', 'Source control'],
   ['claude', 'Claude Code'],
+  ['voice', 'Voice commands'],
   ['accounts', 'Accounts'],
 ] as const;
+
+/** Click, then press a chord: the new hold-to-talk shortcut. Esc or leaving the button keeps the old one. */
+function VoiceKeyRecorder({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (k: string) => void }) {
+  const [rec, setRec] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn small voice-key"
+      aria-label={`Hold-to-talk shortcut: ${value}${rec ? '. Press the new keys' : ''}`}
+      aria-pressed={rec}
+      disabled={disabled}
+      onClick={() => setRec(true)}
+      onBlur={() => setRec(false)}
+      onKeyDown={(e) => {
+        if (!rec) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') return setRec(false);
+        const k = specFromEvent(e);
+        if (k && VoiceKey.safeParse(k).success) {
+          onChange(k);
+          setRec(false);
+        }
+      }}
+    >
+      <kbd>{rec ? 'Press keys…' : value}</kbd>
+    </button>
+  );
+}
 
 interface Props {
   useStore: AppStore;
@@ -263,6 +294,25 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
               }}
             />
           </label>
+          </section>
+          <section className="settings-card" id="settings-voice">
+          <h3 className="settings-section">Voice commands</h3>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Hold to talk to the command bar</strong>
+              <span className="settings-hint">
+                Hold the shortcut and say a command or a question about Orbyte; let go to run it. Speech is recognised on this computer (the same on-device model as dictation). Answers are shown, never spoken, and anything that changes something asks Yes or No first. Also in View &gt; Voice commands.
+              </span>
+            </span>
+            <input type="checkbox" role="switch" className="switch" aria-label="Voice commands" checked={settings.voiceCommands} onChange={(e) => void update({ voiceCommands: e.target.checked })} />
+          </label>
+          <div className="settings-row">
+            <span className="settings-row-text">
+              <strong>Hold-to-talk shortcut</strong>
+              <span className="settings-hint">Click, then press the keys you want to hold (at least one of Ctrl, Alt, Shift). Esc keeps the current one.</span>
+            </span>
+            <VoiceKeyRecorder value={settings.voiceKey} disabled={!settings.voiceCommands} onChange={(k) => void update({ voiceKey: k })} />
+          </div>
           </section>
           <section className="settings-card" id="settings-accounts">
           <h3 className="settings-section">Accounts</h3>

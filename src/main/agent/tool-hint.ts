@@ -5,6 +5,7 @@
 // told why. Pure, no I/O; the prompt is untrusted and only selects fixed strings.
 import { DIAGRAM_REQUEST, EXCALIDRAW_HINT } from './diagram-hint';
 import { CODE_LOCATE_REQUEST, OPEN_MARKER_HINT } from './open-file';
+import { POINT_MARKER_HINT, UI_LOCATE_REQUEST } from './point-at';
 
 export const TODO_REQUEST = /\b(to-?dos?|todo ?list|to-do ?list)\b/i;
 export const BOARD_REQUEST = /\b(board|whiteboard|excalidraw|draw(?:ing)?|diagram|flow ?chart)\b/i;
@@ -16,6 +17,8 @@ export const HIGHLIGHT_REQUEST = /\bhighlight\b/i;
  * `[[open:...]]` marker (open-file.ts), so there is nothing to apologise for.
  */
 export function needsOrbyteTools(prompt: string): boolean {
+  // "Where is the board?" is a question about Orbyte's window (answered with a [[point:]] marker), not a board edit.
+  if (UI_LOCATE_REQUEST.test(prompt)) return false;
   return TODO_REQUEST.test(prompt) || BOARD_REQUEST.test(prompt);
 }
 
@@ -26,13 +29,15 @@ const BOARD_LINES = 'The board is the Draw tab: it shows the .excalidraw files i
 /** Extra instructions for Antigravity: do the to-do or board change as a patch (same files the panels read). */
 export function antigravityToolLines(prompt: string): string {
   const out: string[] = [];
-  if (TODO_REQUEST.test(prompt)) out.push(TODO_LINES);
-  if (BOARD_REQUEST.test(prompt)) {
+  const uiQuestion = UI_LOCATE_REQUEST.test(prompt);
+  if (TODO_REQUEST.test(prompt) && !uiQuestion) out.push(TODO_LINES);
+  if (BOARD_REQUEST.test(prompt) && !uiQuestion) {
     out.push(BOARD_LINES);
     // Diagram words already bring the Excalidraw file format through the skill context; plain board requests do not.
     if (!DIAGRAM_REQUEST.test(prompt)) out.push(EXCALIDRAW_HINT);
   }
   if (CODE_LOCATE_REQUEST.test(prompt)) out.push(OPEN_MARKER_HINT);
+  if (UI_LOCATE_REQUEST.test(prompt)) out.push(POINT_MARKER_HINT);
   return out.length ? `\n${out.join('\n')}` : '';
 }
 

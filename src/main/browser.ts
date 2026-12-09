@@ -2,9 +2,12 @@
 // own use: native WebContentsView tabs laid over the Browser view, in one persistent profile (so logins and cookies survive restarts).
 //  - Separate from the agent: no tool, MCP server or IPC channel hands page content to a model, and nothing here reads page text.
 //  - Web addresses only (http/https, no credentials); downloads, window.open to non-web URLs, and every permission except
-//    clipboard-write are refused. Popups open as tabs. Page content is untrusted and never reaches Node: no preload, sandboxed.
+//    clipboard-write are refused. Links and plain window.open calls open as tabs; a scripted popup window (window.open with
+//    window features, e.g. "Sign in with Google") opens as a small child window linked to its opener, so window.opener and
+//    postMessage work and the popup can close itself when sign-in finishes. Page content is untrusted and never reaches
+//    Node: no preload, sandboxed, same profile and guards as the tab that opened it.
 //  - The renderer sends intent plus the page rectangle; the main process owns the views and reports tab state back.
-import { WebContentsView, session as electronSession, type BrowserWindow, type Session } from 'electron';
+import { WebContentsView, session as electronSession, type BrowserWindow, type BrowserWindowConstructorOptions, type Session } from 'electron';
 import { AppError } from './errors';
 import { log } from './redact';
 import { browserKey, browserUserAgent, isAllowedFrameUrl, isWebUrl, permissionAllowed, resolveAddress, tabLabel } from './browser-policy';
@@ -20,7 +23,26 @@ export interface WebBrowserDeps {
   confirmClear: () => Promise<boolean>;
 }
 
-type Tab = { id: number; view: WebContentsView; title: string; url: string; loading: boolean; error: string | null; private: boolean; profile?: string; favicon?: string; favGen?: number };
+type Tab = { id: number; view: WebContentsView; title: string; url: string; loading: boolean; error: string | null; private: boolean; profile?: string; favicon?: string; favGen?: number; popups: Set<BrowserWindow> };
+
+/** Open popup windows per tab; a page that keeps opening more gets tabs instead. */
+export const MAX_POPUPS_PER_TAB = 3;
+
+/**
+ * Size of a popup window from window.open's features string ("width=500,height=600"), clamped to a sensible range.
+ * Pure. Sign-in popups usually ask for about 500x600.
+ */
+export function popupSize(features: string): { width: number; height: number } {
+  const get = (k: string) => {
+    const m = new RegExp(`(?:^|[,\\s])${k}\\s*=\\s*(\\d{2,5})`, 'i').exec(features);
+    return m ? Number(m[1]) : null;
+  };
+  const clamp = (n: number | null, lo: number, hi: number, d: number) => (n === null ? d : Math.min(hi, Math.max(lo, n)));
+  return { width: clamp(get('width'), 320, 1000, 500), height: clamp(get('height'), 360, 900, 640) };
+}
+
+/** True when window.open asked for a separate window (features given), which is how sign-in popups open. Links and plain window.open(url) are tabs. */
+export const isPopupRequest = (disposition: string): boolean => disposition === 'new-window';
 
 /** Favicons reach the renderer only as small image data URLs (its CSP allows data: images, never remote ones). */
 export const MAX_FAVICON_BYTES = 48 * 1024;
@@ -134,7 +156,7 @@ export function createWebBrowser(deps: WebBrowserDeps) {
     } finally {
       creating = false;
     }
-    const tab: Tab = { id: nextId++, view, title: '', url, loading: true, error: null, private: isPrivate, ...(profileName && !isPrivate ? { profile: profileName } : {}) };
+    const tab: Tab = { id: nextId++, view, title: '', url, loading: true, error: null, private: isPrivate, popups: new Set(), ...(profileName && !isPrivate ? { profile: profileName } : {}) };
     view.setVisible(false);
     win.contentView.addChildView(view);
     tabs.push(tab);
@@ -174,15 +196,38 @@ export function createWebBrowser(deps: WebBrowserDeps) {
       emit();
     });
     wc.setUserAgent(browserUserAgent(process.versions.chrome));
-    wc.setWindowOpenHandler(({ url }) => {
-      if (isWebUrl(url)) {
-        try {
-          addTab(url, true, tab.private, tab.profile);
-        } catch (e) {
-          say(e instanceof Error ? e.message : 'Could not open the link.');
-        }
-      } else say('A page tried to open something that is not a web address; it was blocked.');
+    wc.setWindowOpenHandler(({ url, disposition, features }) => {
+      if (!isWebUrl(url)) {
+        say('A page tried to open something that is not a web address; it was blocked.');
+        return { action: 'deny' };
+      }
+      const win = deps.window();
+      if (isPopupRequest(disposition) && tab.popups.size < MAX_POPUPS_PER_TAB && win && !win.isDestroyed()) {
+        // A real child window, so the opener link (window.opener, postMessage, window.close) works. Chromium creates it in
+        // the opener's profile; did-create-window below adds the same guards a tab has.
+        popupPending = Date.now();
+        const { width, height } = popupSize(features);
+        const options: BrowserWindowConstructorOptions = {
+          parent: win,
+          width,
+          height,
+          minimizable: false,
+          autoHideMenuBar: true,
+          backgroundColor: '#ffffff',
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webviewTag: false, spellcheck: false },
+        };
+        return { action: 'allow', outlivesOpener: false, overrideBrowserWindowOptions: options };
+      }
+      try {
+        addTab(url, true, tab.private, tab.profile);
+      } catch (e) {
+        say(e instanceof Error ? e.message : 'Could not open the link.');
+      }
       return { action: 'deny' };
+    });
+    wc.on('did-create-window', (child) => {
+      popupPending = 0;
+      wirePopup(tab, child);
     });
     const guard = (event: { preventDefault(): void }, url: string, isMainFrame: boolean) => {
       if (isMainFrame ? isWebUrl(url) : isAllowedFrameUrl(url)) return;
@@ -254,6 +299,41 @@ export function createWebBrowser(deps: WebBrowserDeps) {
     });
   }
 
+  /** A sign-in popup window: same untrusted-page rules as a tab. It closes itself (window.close) or goes with its tab. */
+  function wirePopup(tab: Tab, child: BrowserWindow): void {
+    tab.popups.add(child);
+    child.setMenu(null);
+    child.on('closed', () => tab.popups.delete(child));
+    const pc = child.webContents;
+    pc.setUserAgent(browserUserAgent(process.versions.chrome));
+    // A popup's own window.open: web addresses become tabs, never more windows.
+    pc.setWindowOpenHandler(({ url }) => {
+      if (isWebUrl(url)) {
+        try {
+          addTab(url, true, tab.private, tab.profile);
+          layout();
+          emit();
+        } catch (e) {
+          say(e instanceof Error ? e.message : 'Could not open the link.');
+        }
+      } else say('A page tried to open something that is not a web address; it was blocked.');
+      return { action: 'deny' };
+    });
+    const guard = (event: { preventDefault(): void }, url: string, isMainFrame: boolean) => {
+      if (isMainFrame ? isWebUrl(url) : isAllowedFrameUrl(url)) return;
+      event.preventDefault();
+      log('warn', 'Browser popup blocked a non-web navigation');
+    };
+    pc.on('will-frame-navigate', (event) => guard(event, event.url, event.isMainFrame));
+    pc.on('will-redirect', (event) => guard(event, event.url, event.isMainFrame));
+    pc.on('will-attach-webview', (event) => event.preventDefault());
+  }
+  const closePopups = (tab: Tab) => {
+    for (const w of [...tab.popups]) if (!w.isDestroyed()) w.close();
+    tab.popups.clear();
+  };
+  let popupPending = 0;
+
   const find = (id: number | undefined): Tab | undefined => tabs.find((t) => t.id === (id ?? active));
   const current = () => find(undefined);
 
@@ -261,6 +341,7 @@ export function createWebBrowser(deps: WebBrowserDeps) {
     const i = tabs.findIndex((t) => t.id === id);
     if (i < 0) return;
     const [tab] = tabs.splice(i, 1);
+    closePopups(tab!);
     const win = deps.window();
     if (win && !win.isDestroyed()) win.contentView.removeChildView(tab!.view);
     if (!tab!.view.webContents.isDestroyed()) tab!.view.webContents.close();
@@ -270,7 +351,8 @@ export function createWebBrowser(deps: WebBrowserDeps) {
   return {
     /** True while a tab's web contents is being built; the app-wide window hardening skips it (it would block every web origin). */
     get creating() {
-      return creating;
+      // Also while a popup window that a tab's page asked for is being built (cleared by did-create-window, or after 5 s).
+      return creating || (popupPending > 0 && Date.now() - popupPending < 5000);
     },
     state: (): WebState => snapshot(),
     /** Address-bar text -> navigate the active tab (or open the first tab). */
