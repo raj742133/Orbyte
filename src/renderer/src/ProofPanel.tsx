@@ -52,7 +52,7 @@ export function ProofPanel() {
           <strong>Proof</strong>
           {view ? <span className={`state-chip proof-${view.verdict}`}>{view.verdict}</span> : null}
         </button>
-        <Button variant="ghost" label={busy ? 'Running…' : 'Run checks'} onClick={() => void run()} isDisabled={busy} tooltip="Runs this project's own lint, typecheck, test and build scripts. They execute code from the open folder." />
+        <Button variant="secondary" label={busy ? 'Running…' : 'Run checks'} onClick={() => void run()} isDisabled={busy} tooltip="Runs this project's own lint, typecheck, test and build scripts. They execute code from the open folder." />
       </div>
       {open ? (
         <>

@@ -574,6 +574,27 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   };
   const [histOpen, setHistOpen] = useState(false);
   const [histQuery, setHistQuery] = useState('');
+  // The composer Options and Chat history popovers close on a click outside them or Escape anywhere, like the menus.
+  useEffect(() => {
+    if (!optsOpen && !histOpen) return;
+    const inside = (t: EventTarget | null, sel: string) => t instanceof Element && !!t.closest(sel);
+    const down = (e: PointerEvent) => {
+      if (optsOpen && !inside(e.target, '.opts-anchor')) (setOptsOpen(false), setSkillsOpen(false));
+      if (histOpen && !inside(e.target, '.hist-menu, .hist-anchor, [aria-label="Chat history"]')) setHistOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOptsOpen(false);
+      setSkillsOpen(false);
+      setHistOpen(false);
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('keydown', key);
+    };
+  }, [optsOpen, histOpen]);
   // Side chat drawer ("Ask in side chat"): the side chat's id, and text moved over from the main composer.
   const [side, setSide] = useState<{ id: string; prompt: string } | null>(null);
   const [compacting, setCompacting] = useState(false);

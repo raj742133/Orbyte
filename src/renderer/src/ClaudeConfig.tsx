@@ -231,8 +231,11 @@ export function ClaudeConfig({ useWs }: { useWs?: WorkspaceStore }) {
                 <button type="button" className="cc-group-head" aria-expanded={open} onClick={() => toggle(g.key)}>
                   <Icon name={open ? 'chevronDown' : 'chevronRight'} />
                   <Icon name={g.icon} />
-                  <span className="cc-group-name">{g.label}</span>
-                  <span className="cc-group-hint small muted">{g.key.startsWith('plugin:') ? (pluginOf(g.label) ? (pluginOn(pluginOf(g.label)!.id) ? 'Plugin on' : 'Plugin off') : 'Not installed: Claude Code does not load it') : g.hint}</span>
+                  <span className="cc-group-name" title={g.label}>{g.label}</span>
+                  {(() => {
+                    const hint = g.key.startsWith('plugin:') ? (pluginOf(g.label) ? (pluginOn(pluginOf(g.label)!.id) ? 'Plugin on' : 'Plugin off') : 'Not installed: Claude Code does not load it') : g.hint;
+                    return <span className="cc-group-hint small muted" title={hint}>{hint}</span>;
+                  })()}
                   <span className="cc-count">{g.items.length}</span>
                 </button>
                 {(() => {
@@ -271,8 +274,8 @@ export function ClaudeConfig({ useWs }: { useWs?: WorkspaceStore }) {
                             <Icon name={ICON[i.kind]} />
                           </span>
                           <span className="cc-text">
-                            <strong>{i.name}</strong>
-                            {i.description ? <span className="small muted">{i.description}</span> : null}
+                            <strong title={i.name}>{i.name}</strong>
+                            {i.description ? <span className="small muted" title={i.description}>{i.description}</span> : null}
                           </span>
                           <span className="cc-kind-tag small">{i.kind}</span>
                         </button>

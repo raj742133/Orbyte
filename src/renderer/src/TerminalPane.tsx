@@ -415,13 +415,20 @@ export function TerminalPane({ api, headSlot = null }: { api: OrbyteBridge; head
         ))}
       </div>
       <div className="terminal-toolbar">
-        <span role="status" className="terminal-status" data-pid={status.kind === 'running' ? status.pid : undefined}>
-          {status.kind === 'running'
-            ? `Running ${status.shell} (pid ${status.pid})`
-            : status.kind === 'exited'
-              ? `Exited${status.code == null ? '' : ` with code ${status.code}`}`
-              : 'No terminal running.'}
-        </span>
+        {(() => {
+          const statusText =
+            status.kind === 'running'
+              ? `Running ${status.shell} (pid ${status.pid})`
+              : status.kind === 'exited'
+                ? `Exited${status.code == null ? '' : ` with code ${status.code}`}`
+                : 'No terminal running.';
+          // The toolbar can cut this short in a narrow pane; the tooltip keeps the full line.
+          return (
+            <span role="status" className="terminal-status" title={statusText} data-pid={status.kind === 'running' ? status.pid : undefined}>
+              {statusText}
+            </span>
+          );
+        })()}
         {status.kind === 'running' && (
           <button type="button" className="icon-btn ghost" aria-label="Kill terminal" title="Kill terminal" onClick={() => void ctls.current.get(active.key)?.kill()}><Icon name="square" /></button>
         )}
