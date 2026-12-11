@@ -87,6 +87,23 @@ test('Browser tab loads pages, isolates them, turns popups into tabs, blocks dow
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await views())[0]?.visible, { timeout: 10_000 }).toBe(true);
 
+  // The on-screen pointer would be painted under the page: while its ring/arrow is over the page the view steps aside,
+  // and it comes back when the ~3 s ring is gone. A probe chat row is placed over the page so the ring lands there.
+  await page.evaluate(() => {
+    const host = [...document.querySelectorAll('.browser-stage')].find((e) => e.getBoundingClientRect().width > 1)!;
+    const r = host.getBoundingClientRect();
+    const probe = document.createElement('div');
+    probe.dataset['point'] = 'session-row';
+    probe.dataset['task'] = 'pointer-probe';
+    probe.style.cssText = `position:fixed;left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;width:60px;height:24px;pointer-events:none`;
+    document.body.appendChild(probe);
+    window.dispatchEvent(new CustomEvent('orbyte:point', { detail: { target: 'session:pointer-probe' } }));
+  });
+  await expect(page.getByTestId('pointer')).toBeVisible();
+  await expect.poll(async () => (await views())[0]?.visible).toBe(false);
+  await expect(page.getByTestId('pointer')).toBeHidden({ timeout: 6_000 });
+  await expect.poll(async () => (await views())[0]?.visible, { timeout: 10_000 }).toBe(true);
+
   // window.open becomes a new tab.
   await app.evaluate(({ BrowserWindow }, url) => {
     const c = (BrowserWindow.getAllWindows()[0]!.contentView.children as unknown as Array<{ webContents: { getURL(): string; executeJavaScript(s: string, g: boolean): Promise<unknown> } }>).find((x) => x.webContents.getURL().startsWith('http'))!;

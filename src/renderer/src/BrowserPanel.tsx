@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import type { WebState } from '../../shared/schemas/web';
 import { LiveChromeView } from './LiveChromeView';
 import { LivePreviewPanel } from './LivePreviewPanel';
+import { POINTER_BOX_ATTR, pointerCovers } from './point-registry';
 
 const EMPTY: WebState = { tabs: [], activeTab: null, notice: null };
 // [data-resizing]: while a layout divider is dragged the native view would swallow the pointer events, so it steps aside.
@@ -119,7 +120,10 @@ export function BrowserPanel() {
       raf = 0;
       const r = el.getBoundingClientRect();
       const onScreen = activeRef.current && r.width > 1 && r.height > 1 && el.offsetParent !== null;
-      const visible = onScreen && modeRef.current === 'web' && !startOpen.current && !document.querySelector(OVERLAYS);
+      // The on-screen pointer (ring, arrow, label) is DOM too: while it draws over the page the view steps aside, and it comes
+      // back when the ~3 s ring is removed (the layer leaving the DOM is a childList change the observer below sees).
+      const area = { left: r.left, top: r.top, width: r.width, height: r.height };
+      const visible = onScreen && modeRef.current === 'web' && !startOpen.current && !document.querySelector(OVERLAYS) && !pointerCovers(area);
       if (!visible && owner !== id) return;
       if (onScreen) owner = id;
       const b = { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)), width: Math.max(0, Math.round(r.width)), height: Math.max(0, Math.round(r.height)), visible };
@@ -137,7 +141,7 @@ export function BrowserPanel() {
       shown = on;
       if (on) {
         mo = new MutationObserver(schedule); // menus and dialogs open and close anywhere in the document
-        mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-resizing'] });
+        mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-resizing', POINTER_BOX_ATTR] });
       } else {
         mo?.disconnect();
         mo = null;

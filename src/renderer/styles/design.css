@@ -2594,12 +2594,31 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 
 /* Compaction divider: a quiet rule with a label; the summary expands below it. */
 .compact-divider { margin: var(--space-3) var(--space-2); }
-.compact-divider > summary { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; list-style: none; color: var(--text-muted); }
+.compact-divider > summary {
+  display: flex; align-items: center; gap: var(--space-2); padding: 2px 0; border-radius: var(--radius-sm); cursor: pointer; list-style: none;
+  color: var(--text-muted); transition: color var(--duration-fast, 120ms) ease;
+}
 .compact-divider > summary::-webkit-details-marker { display: none; }
-.compact-divider-line { flex: 1; height: 1px; background: var(--border-subtle); }
-.compact-divider-label { white-space: nowrap; }
-.compact-divider[open] > summary { color: var(--text-secondary); }
-.compact-divider-summary { margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px dashed var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); }
+.compact-divider > summary:hover, .compact-divider[open] > summary { color: var(--text-secondary); }
+.compact-divider > summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.compact-divider-line { flex: 1 1 16px; min-width: 16px; height: 1px; background: var(--border-subtle); }
+/* The label wraps (centred) in a narrow Agent-layout chat instead of pushing the rules out; a small chevron shows it opens. */
+.compact-divider-label { flex: 0 1 auto; min-width: 0; max-width: 80%; text-align: center; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: 1.4; }
+.compact-divider-label::after {
+  content: ''; display: inline-block; width: 5px; height: 5px; margin-inline-start: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg); transition: transform var(--duration-fast, 120ms) ease;
+}
+.compact-divider[open] .compact-divider-label::after { transform: translateY(1px) rotate(-135deg); }
+/* Long summaries scroll inside their own box so the chat below stays reachable. */
+.compact-divider-summary {
+  margin-top: var(--space-2); padding: var(--space-2) var(--space-3); max-height: min(45vh, 360px); overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1);
+  color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5;
+}
+.compact-divider-summary > p.muted { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.compact-divider-summary :is(p, li, pre, code) { font-size: inherit; }
+.compact-divider-summary :is(p, ul, ol):last-child { margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .compact-divider > summary, .compact-divider-label::after { transition: none; } }
 .chat-note { margin: var(--space-2); text-align: center; }
 
 /* Side chat drawer inside the Assistant panel, between the conversation and the composer. */

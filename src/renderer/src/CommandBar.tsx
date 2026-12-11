@@ -16,7 +16,7 @@ import { insertIntoPrompt, openChat, useProjects } from './projects-context';
 import { answerAppQuestion, type Answer, type AppSnapshot } from './app-answers';
 import { pointAt } from './point-registry';
 import { lineItems, loadSeen } from './status-line';
-import { createConfirmGate, holdStep, isVoiceDown, isVoiceUp, parseVoiceKey, spokenAnswer, DEFAULT_VOICE_KEY, type HoldEvent, type HoldState } from './voice-hold';
+import { createAltGrGuard, createConfirmGate, holdStep, isVoiceDown, isVoiceUp, parseVoiceKey, spokenAnswer, DEFAULT_VOICE_KEY, type HoldEvent, type HoldState } from './voice-hold';
 import { ensureSpeechModel, isMicDenied, MIC_DENIED, openMic, type DownloadView, type Mic } from './dictation';
 import { requestRunCommand } from './sign-in';
 import { scopedApi } from './project-api';
@@ -356,11 +356,13 @@ export function CommandBar({ useStore }: { useStore?: AppStore }) {
         else setStage({ kind: 'notice', text: `Hold ${voiceKey} while you talk, then let go.` });
       }
     };
+    const altGr = createAltGrGuard(); // AltGr arrives as Ctrl+Alt; it must not start hold-to-talk (see voice-hold.ts)
     const onDown = (e: KeyboardEvent) => {
       const L = live.current;
+      altGr.note(e, true);
       // The Settings shortcut recorder gets every chord while it is recording.
       if (e.target instanceof Element && e.target.closest('.voice-key[aria-pressed="true"]')) return;
-      if (L.voiceOn && L.spec && isVoiceDown(e, L.spec)) {
+      if (L.voiceOn && L.spec && isVoiceDown(e, L.spec, altGr.isAltGr(e))) {
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) step({ type: 'down', at: performance.now() });
@@ -381,13 +383,17 @@ export function CommandBar({ useStore }: { useStore?: AppStore }) {
     };
     const onUp = (e: KeyboardEvent) => {
       const L = live.current;
+      altGr.note(e, false);
       if (hold.current.kind === 'listening' && L.spec && isVoiceUp(e, L.spec)) {
         e.preventDefault();
         step({ type: 'up', at: performance.now() });
       }
     };
     // Focus leaving the window while the key is held: treat it as letting go (the keyup would never arrive).
-    const onBlur = () => hold.current.kind === 'listening' && step({ type: 'up', at: performance.now() });
+    const onBlur = () => {
+      altGr.reset();
+      if (hold.current.kind === 'listening') step({ type: 'up', at: performance.now() });
+    };
     window.addEventListener('keydown', onDown, true);
     window.addEventListener('keyup', onUp, true);
     window.addEventListener('blur', onBlur);

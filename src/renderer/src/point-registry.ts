@@ -89,6 +89,30 @@ export function arrowPlacement(box: Box, view: { width: number; height: number }
   return { side, tipX: cx, tipY: box.top - gap };
 }
 
+/** True when two boxes share any area (touching edges do not count). */
+export const boxesOverlap = (a: Box, b: Box): boolean => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+/**
+ * The parts the pointer draws (ring, arrow, label) are marked data-pointer-part; the layer also carries data-pointer-box,
+ * which changes whenever the ring moves, so a MutationObserver watching that attribute sees every move.
+ */
+export const POINTER_PART = '.pointer-layer [data-pointer-part]';
+export const POINTER_BOX_ATTR = 'data-pointer-box';
+
+/**
+ * Whether the on-screen pointer currently draws over `area`. The Browser tab's pages are native views painted above the
+ * whole renderer, so BrowserPanel hides the view while this is true (the same way it steps aside for menus and dialogs)
+ * and shows it again when the ~3 s ring is gone.
+ */
+export function pointerCovers(area: Box, root: ParentNode = document): boolean {
+  if (area.width <= 0 || area.height <= 0) return false;
+  for (const el of root.querySelectorAll(POINTER_PART)) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && boxesOverlap(area, { left: r.left, top: r.top, width: r.width, height: r.height })) return true;
+  }
+  return false;
+}
+
 /** Ask the overlay to point at something (the command bar's answers use this). */
 export function pointAt(req: PointRequest): void {
   window.dispatchEvent(new CustomEvent<PointRequest>(POINT_EVENT, { detail: req }));

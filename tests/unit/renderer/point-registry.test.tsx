@@ -2,7 +2,7 @@
 // Pointer target registry: fixed ids -> data-point selectors with fallbacks, first visible element wins, arrow placement.
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { arrowPlacement, POINT_SELECTORS, resolveTarget, selectorsFor } from '../../../src/renderer/src/point-registry';
+import { arrowPlacement, boxesOverlap, POINT_SELECTORS, pointerCovers, resolveTarget, selectorsFor } from '../../../src/renderer/src/point-registry';
 import { POINT_TARGET_IDS } from '../../../src/shared/schemas/point';
 
 afterEach(cleanup);
@@ -43,5 +43,41 @@ describe('pointer target registry', () => {
     expect(arrowPlacement({ left: 500, top: 300, width: 100, height: 40 }, view).side).toBe('right');
     expect(arrowPlacement({ left: 0, top: 10, width: 1200, height: 30 }, view)).toEqual({ side: 'bottom', tipX: 600, tipY: 50 });
     expect(arrowPlacement({ left: 0, top: 760, width: 1200, height: 30 }, view).side).toBe('top');
+  });
+});
+
+describe('pointer over the Browser tab page (native view)', () => {
+  const at = (el: Element, b: { left: number; top: number; width: number; height: number }) => {
+    el.getBoundingClientRect = () => ({ ...b, x: b.left, y: b.top, right: b.left + b.width, bottom: b.top + b.height, toJSON: () => b }) as DOMRect;
+  };
+  it('boxesOverlap: shared area only, touching edges do not count', () => {
+    const a = { left: 0, top: 0, width: 100, height: 100 };
+    expect(boxesOverlap(a, { left: 50, top: 50, width: 100, height: 100 })).toBe(true);
+    expect(boxesOverlap(a, { left: 100, top: 0, width: 50, height: 50 })).toBe(false);
+    expect(boxesOverlap(a, { left: 200, top: 200, width: 10, height: 10 })).toBe(false);
+  });
+  it('pointerCovers: true when the ring, arrow or label crosses the page area, false otherwise or with no pointer', () => {
+    const page = { left: 300, top: 100, width: 600, height: 500 };
+    const { container } = render(
+      <div className="pointer-layer">
+        <div data-pointer-part="ring" id="ring" />
+        <div data-pointer-part="arrow" id="arrow" />
+      </div>,
+    );
+    const ring = container.querySelector('#ring')!;
+    const arrow = container.querySelector('#arrow')!;
+    at(ring, { left: 10, top: 10, width: 40, height: 40 });
+    at(arrow, { left: 60, top: 20, width: 56, height: 24 });
+    expect(pointerCovers(page, container)).toBe(false); // ring and arrow both left of the page
+    at(arrow, { left: 290, top: 20, width: 56, height: 24 });
+    expect(pointerCovers(page, container)).toBe(false); // above the page
+    at(arrow, { left: 290, top: 120, width: 56, height: 24 });
+    expect(pointerCovers(page, container)).toBe(true); // the arrow reaches into the page
+    at(arrow, { left: 60, top: 20, width: 56, height: 24 });
+    at(ring, { left: 500, top: 300, width: 40, height: 40 });
+    expect(pointerCovers(page, container)).toBe(true); // the target itself sits where the page is drawn
+    expect(pointerCovers({ ...page, width: 0 }, container)).toBe(false); // no page on screen
+    cleanup();
+    expect(pointerCovers(page)).toBe(false); // no pointer at all
   });
 });
