@@ -88,7 +88,15 @@ export function parseIntent(input: string, projects: readonly IntentProject[], c
     if (p) return { kind: 'type', projectId: p.id, label: p.label, text: m[1]! };
   }
   if ((m = s.match(/^(?:send|type|ask)\s+(.+)$/i)) && current) return { kind: 'type', projectId: current.id, label: current.label, text: m[1]! };
-  if ((m = s.match(/^(?:add|new|create)\s+(?:a\s+)?(?:to-?do|task)(?:\s*:\s*|\s+)(.+)$/i) ?? s.match(/^remind me to\s+(.+)$/i)) && current) {
+  // The speech model writes "to-do" as "to do" and turns the natural "add X to my to-dos" into "to-do's" / "to-do." etc.
+  const sp = s.replace(/[.!]+$/, '');
+  if (
+    (m =
+      sp.match(/^(?:add|new|create)\s+(?:a\s+)?(?:to[-\s]?do|task)(?:\s*:\s*|\s+)(.+)$/i) ??
+      sp.match(/^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:my|the)\s+(?:to[-\s]?do(?:'?s)?|tasks?)(?:\s+list)?$/i) ??
+      sp.match(/^remind me to\s+(.+)$/i)) &&
+    current
+  ) {
     const text = m[1]!.trim().replace(/[.!]+$/, '').slice(0, 300);
     if (text) return { kind: 'todo', projectId: current.id, label: current.label, text };
   }

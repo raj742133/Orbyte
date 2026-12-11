@@ -258,6 +258,13 @@ describe('[[point:id]] markers (Antigravity)', () => {
     expect(antigravityToolLines('where is the board?')).toContain(POINT_MARKER_HINT);
     expect(needsOrbyteTools('where is the board?')).toBe(false);
     expect(needsOrbyteTools('draw a flow chart on the board')).toBe(true);
+    // A direct "point at …" (seen with real agy: without the marker hint it answered that it cannot point).
+    const ask = 'Point at the Board button in Orbyte’s window. Then reply in one short sentence.';
+    expect(UI_LOCATE_REQUEST.test(ask)).toBe(true);
+    expect(antigravityToolLines(ask)).toContain(POINT_MARKER_HINT);
+    expect(needsOrbyteTools(ask)).toBe(false);
+    expect(UI_LOCATE_REQUEST.test('point to the settings')).toBe(true);
+    expect(UI_LOCATE_REQUEST.test('point at the bug in this function')).toBe(false);
   });
 });
 
