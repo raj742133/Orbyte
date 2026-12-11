@@ -228,7 +228,9 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           </button>
           </section>
           <section className="settings-card" id="settings-memory">
-          <h3 className="settings-section">Project memory</h3>
+          <h3 className="settings-section">
+            <Icon name="sparkles" /> Project memory
+          </h3>
           <label className="settings-row switch-row">
             <span className="settings-row-text">
               <strong>Automatic memory drafts</strong>
@@ -238,7 +240,9 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           </label>
           </section>
           <section className="settings-card" id="settings-scm">
-          <h3 className="settings-section">Source control</h3>
+          <h3 className="settings-section">
+            <Icon name="gitBranch" /> Source control
+          </h3>
           <label className="settings-row switch-row">
             <span className="settings-row-text">
               <strong>Fetch in the background</strong>
@@ -248,7 +252,9 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           </label>
           </section>
           <section className="settings-card" id="settings-claude">
-          <h3 className="settings-section">Claude Code</h3>
+          <h3 className="settings-section">
+            <Icon name="terminal" /> Claude Code
+          </h3>
           <label className="settings-row switch-row">
             <span className="settings-row-text">
               <strong>Connect Claude Code in the terminal to Orbyte</strong>
@@ -296,7 +302,9 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           </label>
           </section>
           <section className="settings-card" id="settings-voice">
-          <h3 className="settings-section">Voice commands</h3>
+          <h3 className="settings-section">
+            <Icon name="mic" /> Voice commands
+          </h3>
           <label className="settings-row switch-row">
             <span className="settings-row-text">
               <strong>Hold to talk to the command bar</strong>
@@ -315,7 +323,9 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           </div>
           </section>
           <section className="settings-card" id="settings-accounts">
-          <h3 className="settings-section">Accounts</h3>
+          <h3 className="settings-section">
+            <Icon name="user" /> Accounts
+          </h3>
           <GithubAccount clientId={settings.githubClientId} onClientId={(v) => update({ githubClientId: v })} />
           </section>
           {error && (

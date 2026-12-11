@@ -173,8 +173,8 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
             </ul>
           ) : null}
           <div className="mission-actions">
-            <Button variant="ghost" label="Check plan" onClick={() => void check()} />
-            <Button variant="ghost" label={busy ? 'Starting…' : 'Start mission'} onClick={() => void start()} isDisabled={busy} />
+            <Button variant="secondary" label="Check plan" onClick={() => void check()} />
+            <Button variant="primary" label={busy ? 'Starting…' : 'Start mission'} onClick={() => void start()} isDisabled={busy} />
           </div>
           {note ? <p className="small" role="status" data-testid="mission-note">{note}</p> : null}
           {pending.length > 0 ? (
