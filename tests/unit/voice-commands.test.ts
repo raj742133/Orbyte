@@ -1,6 +1,6 @@
 // Voice commands, app answers, confirmation and the pointer: the pure parts (no microphone, no DOM).
 import { describe, expect, it, vi } from 'vitest';
-import { createConfirmGate, holdStep, isVoiceDown, isVoiceUp, keyName, MIN_HOLD_MS, parseVoiceKey, specFromEvent, spokenAnswer, type HoldState } from '../../src/renderer/src/voice-hold';
+import { createAltGrGuard, createConfirmGate, holdStep, isVoiceDown, isVoiceUp, keyName, MIN_HOLD_MS, parseVoiceKey, specFromEvent, spokenAnswer, type HoldState } from '../../src/renderer/src/voice-hold';
 import { describeIntent, describeNotion, localDate, needsConfirm, parseIntent, type Intent } from '../../src/renderer/src/intent';
 import { answerAppQuestion, bestHelpSnippet, type AppSnapshot } from '../../src/renderer/src/app-answers';
 import { PointArgs, UiPointEvent } from '../../src/shared/schemas/point';
@@ -40,6 +40,33 @@ describe('hold-to-talk shortcut', () => {
     expect(keyName('Enter')).toBeNull();
     expect(specFromEvent(key('KeyV', { ctrlKey: true, shiftKey: true }))).toBe('Ctrl+Shift+V');
     expect(specFromEvent(key('KeyV'))).toBeNull();
+  });
+  it('AltGr+Space (reported as Ctrl+Alt+Space) never starts hold-to-talk; real Ctrl+Alt+Space still does', () => {
+    const k = parseVoiceKey('Ctrl+Alt+Space')!;
+    const withState = (code: string, mods: Parameters<typeof key>[1], k2: string | undefined, altGraph: boolean) => ({ ...key(code, mods, k2), getModifierState: (m: string) => m === 'AltGraph' && altGraph });
+    // Signal 1: the event says AltGraph is held.
+    const altGrSpace = withState('Space', { ctrlKey: true, altKey: true }, ' ', true);
+    expect(isVoiceDown(altGrSpace, k)).toBe(false);
+    expect(specFromEvent(withState('KeyE', { ctrlKey: true, altKey: true }, '€', true))).toBeNull();
+    // Real Ctrl+Alt+Space from the left keys: modifier state says no AltGraph.
+    const realSpace = withState('Space', { ctrlKey: true, altKey: true }, ' ', false);
+    expect(isVoiceDown(realSpace, k)).toBe(true);
+
+    // Signal 2: the guard remembers that the Alt went down as AltGr, even when the Space event reports no AltGraph state.
+    const g = createAltGrGuard();
+    g.note(key('ControlLeft', { ctrlKey: true }, 'Control'), true); // Windows' synthetic left Ctrl
+    g.note(key('AltRight', { ctrlKey: true, altKey: true }, 'AltGraph'), true);
+    const bare = key('Space', { ctrlKey: true, altKey: true }, ' ');
+    expect(g.isAltGr(bare)).toBe(true);
+    expect(isVoiceDown(bare, k, g.isAltGr(bare))).toBe(false);
+    g.note(key('AltRight', {}, 'AltGraph'), false); // AltGr released
+    g.note(key('AltLeft', { ctrlKey: true, altKey: true }, 'Alt'), true); // now a real left Alt with Ctrl
+    expect(g.isAltGr(bare)).toBe(false);
+    expect(isVoiceDown(bare, k, g.isAltGr(bare))).toBe(true);
+    // Losing focus forgets a held AltGr (its keyup would never arrive).
+    g.note(key('AltRight', { altKey: true }, 'AltGraph'), true);
+    g.reset();
+    expect(g.isAltGr(bare)).toBe(false);
   });
   it('hold state machine: start on press, run on release, cancel on Esc, a quick tap is not a command', () => {
     let s: HoldState = { kind: 'idle' };

@@ -4,7 +4,7 @@
 // prefers-reduced-motion the ring is static (CSS). It never takes focus and lets every click through.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { POINT_TARGETS } from '../../shared/schemas/point';
-import { POINT_EVENT, POINT_MS, arrowPlacement, isPointTarget, resolveTarget, type Box, type PointRequest, type Side } from './point-registry';
+import { POINT_EVENT, POINT_MS, POINTER_BOX_ATTR, arrowPlacement, isPointTarget, resolveTarget, type Box, type PointRequest, type Side } from './point-registry';
 import { useProjects } from './projects-context';
 
 const ANGLE: Record<Side, number> = { right: 0, left: 180, bottom: 90, top: -90 };
@@ -65,15 +65,15 @@ export function Pointer() {
   const ring: Box = { left: box.left - pad, top: box.top - pad, width: box.width + pad * 2, height: box.height + pad * 2 };
   const a = arrowPlacement(ring, { width: window.innerWidth, height: window.innerHeight });
   return (
-    <div className="pointer-layer" data-testid="pointer" data-target={req.target} key={req.n}>
-      <div className="pointer-ring" style={{ left: ring.left, top: ring.top, width: ring.width, height: ring.height }} />
-      <div className="pointer-arrow" data-side={a.side} style={{ left: a.tipX, top: a.tipY, '--pointer-angle': `${ANGLE[a.side]}deg` } as CSSProperties}>
+    <div className="pointer-layer" data-testid="pointer" data-target={req.target} key={req.n} {...{ [POINTER_BOX_ATTR]: `${Math.round(ring.left)},${Math.round(ring.top)},${Math.round(ring.width)},${Math.round(ring.height)}` }}>
+      <div className="pointer-ring" data-pointer-part="ring" style={{ left: ring.left, top: ring.top, width: ring.width, height: ring.height }} />
+      <div className="pointer-arrow" data-pointer-part="arrow" data-side={a.side} style={{ left: a.tipX, top: a.tipY, '--pointer-angle': `${ANGLE[a.side]}deg` } as CSSProperties}>
         <svg width="56" height="24" viewBox="0 0 56 24" aria-hidden="true">
           <path d="M2 12 L16 3 L16 9 L54 9 L54 15 L16 15 L16 21 Z" />
         </svg>
       </div>
       {req.label ? (
-        <div className="pointer-label" data-side={a.side} style={{ left: a.tipX, top: a.tipY }}>
+        <div className="pointer-label" data-pointer-part="label" data-side={a.side} style={{ left: a.tipX, top: a.tipY }}>
           {req.label}
         </div>
       ) : null}

@@ -217,9 +217,12 @@
 :root[data-design] .hist-list .hist-title > .fork-mark { margin-right: 6px; vertical-align: -1px; }
 :root[data-design] .hist-list .hist-open { min-width: 0; }
 
-/* Usage footer (Agent sidebar): label, state and link on one centred line. */
+/* Usage footer (Agent sidebar): label, state and link on one line. The label is the display face in caps and the other
+   two are the UI face, so centring their boxes still left "Off" sitting low: the off row aligns on the text baseline,
+   with one line-height and no padding-block, so every glyph shares the same baseline. */
 :root[data-design] .workbench[data-view='chat'] .asst-side > .usage-card.usage-foot { align-items: center; }
-:root[data-design] .usage-foot.usage-off :is(.side-h, .usage-off-note, .link-btn) { line-height: 20px; align-self: center; }
+:root[data-design] .workbench[data-view='chat'] .asst-side > .usage-card.usage-foot.usage-off { align-items: baseline; }
+:root[data-design] .usage-foot.usage-off :is(.side-h, .usage-off-note, .link-btn) { line-height: 20px; align-self: baseline; padding-block: 0; vertical-align: baseline; }
 
 /* Narrow side panes: section heads wrap their actions under the title; card grids never ask for more than the pane. */
 :root[data-design] form.browser-bar { flex-wrap: wrap; row-gap: 6px; border-radius: 18px; }
@@ -234,3 +237,10 @@
 /* Editor empty state in a narrow pane: the shortcut cards shrink with it. */
 :root[data-design] .editor-empty { min-width: 0; max-width: 100%; padding-inline: var(--space-3); box-sizing: border-box; }
 :root[data-design] .editor-empty > * { max-width: 100%; min-width: 0; }
+/* At a 720px window the Code side pane's editor half is ~200px: the shortcut rows wrap the key under the label instead
+   of pushing past the pane (it used to overflow by ~8px), and the list takes the full inner width. */
+:root[data-design] .editor-empty { text-align: center; }
+:root[data-design] .editor-empty ul { width: min(280px, 100%); }
+:root[data-design] .editor-empty button { flex-wrap: wrap; column-gap: var(--space-2); row-gap: 2px; height: auto; min-height: 32px; padding-block: 4px; text-align: left; }
+:root[data-design] .editor-empty button > span { min-width: 0; overflow-wrap: anywhere; }
+:root[data-design] .editor-empty button > kbd { white-space: nowrap; margin-inline-start: auto; }

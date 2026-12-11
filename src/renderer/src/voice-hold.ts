@@ -49,11 +49,42 @@ export interface KeyEventLike {
   shiftKey: boolean;
   metaKey: boolean;
   repeat?: boolean;
+  /** Present on real KeyboardEvents; 'AltGraph' is true while AltGr is held. */
+  getModifierState?(key: string): boolean;
 }
 
-/** The exact chord: every modifier in the spec held, no other modifier, and the key itself. */
-export const isVoiceDown = (e: KeyEventLike, k: KeySpec): boolean =>
-  keyName(e.code) === k.key && e.ctrlKey === k.ctrl && e.altKey === k.alt && e.shiftKey === k.shift && e.metaKey === k.meta;
+/**
+ * AltGr (the right Alt on many non-US layouts) reaches the page as Ctrl+Alt: on Windows the OS sends a synthetic left
+ * Ctrl plus right Alt, so AltGr+Space would look exactly like the default Ctrl+Alt+Space and start listening while
+ * someone is typing. Two independent signals, either one is enough:
+ *  1. the event itself says AltGraph is held (getModifierState('AltGraph'), set by Chromium for AltGr layouts);
+ *  2. the Alt that is down was pressed as AltGr (its own keydown had key 'AltGraph'), tracked by createAltGrGuard, which
+ *     covers events whose modifier state is not reported.
+ * A layout without AltGr (US) reports right Alt as plain 'Alt', so real Ctrl+Alt+Space works with either Alt key there.
+ */
+export const altGraphHeld = (e: KeyEventLike): boolean => e.getModifierState?.('AltGraph') === true;
+
+export function createAltGrGuard() {
+  let altGr = false;
+  return {
+    /** Feed every keydown/keyup (and call reset() on window blur). */
+    note(e: KeyEventLike, down: boolean): void {
+      if (e.key === 'AltGraph') altGr = down;
+      else if (!down && (e.code === 'AltRight' || e.key === 'Alt')) altGr = false;
+    },
+    reset(): void {
+      altGr = false;
+    },
+    /** True when this Ctrl+Alt chord really comes from AltGr. */
+    isAltGr(e: KeyEventLike): boolean {
+      return altGraphHeld(e) || (altGr && e.altKey);
+    },
+  };
+}
+
+/** The exact chord: every modifier in the spec held, no other modifier, and the key itself. AltGr never counts as Ctrl+Alt. */
+export const isVoiceDown = (e: KeyEventLike, k: KeySpec, altGr = altGraphHeld(e)): boolean =>
+  !altGr && keyName(e.code) === k.key && e.ctrlKey === k.ctrl && e.altKey === k.alt && e.shiftKey === k.shift && e.metaKey === k.meta;
 
 /** Letting go of the key or of any of its modifiers ends the hold. */
 export function isVoiceUp(e: KeyEventLike, k: KeySpec): boolean {
@@ -65,7 +96,7 @@ export function isVoiceUp(e: KeyEventLike, k: KeySpec): boolean {
 /** A shortcut from a key press in the Settings recorder; null until a key with at least one modifier is pressed. */
 export function specFromEvent(e: KeyEventLike): string | null {
   const key = keyName(e.code);
-  if (!key) return null;
+  if (!key || altGraphHeld(e)) return null; // AltGr+key types a character; it is not a Ctrl+Alt shortcut
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta'].filter(Boolean) as string[];
   return mods.length ? [...mods, key].join('+') : null;
 }
