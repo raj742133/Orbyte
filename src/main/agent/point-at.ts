@@ -28,9 +28,9 @@ export function extractPointMarkers(message: string): { message: string; points:
   return { message: kept.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd(), points };
 }
 
-/** Questions about where something is in Orbyte itself ("where is the board", "which button opens settings"). */
+/** Questions about where something is in Orbyte itself ("where is the board", "which button opens settings", "point at the Board button"). */
 export const UI_LOCATE_REQUEST =
-  /\b(?:where(?:'s| is| are| do i find| can i find)\s+(?:the\s+|my\s+)?(?:board|browser|notes|to-?dos?|terminal|settings|skills|missions|help|sidebar|status ?line|changes tab|source control|git tab|layout switch|composer|menu)s?\b|which (?:button|tab|panel|pane)\b|how do i (?:open|find|get to) (?:the\s+|my\s+)?(?:board|browser|notes|to-?dos?|terminal|settings|skills|missions|help|sidebar|status ?line|source control)\b|in orbyte\b.{0,40}\bwhere\b)/i;
+  /\b(?:where(?:'s| is| are| do i find| can i find)\s+(?:the\s+|my\s+)?(?:board|browser|notes|to-?dos?|terminal|settings|skills|missions|help|sidebar|status ?line|changes tab|source control|git tab|layout switch|composer|menu)s?\b|point (?:at|to)\s+(?:the\s+|my\s+)?(?:board|browser|notes|to-?dos?|terminal|settings|skills|missions|help|sidebar|status ?line|changes tab|source control|git tab|layout switch|composer|menu)s?\b|which (?:button|tab|panel|pane)\b|how do i (?:open|find|get to) (?:the\s+|my\s+)?(?:board|browser|notes|to-?dos?|terminal|settings|skills|missions|help|sidebar|status ?line|source control)\b|in orbyte\b.{0,40}\bwhere\b)/i;
 
 /** The Antigravity instruction for the marker (Claude Code gets the point_at tool instead). */
 export const POINT_MARKER_HINT = `When your answer tells the user where something is in Orbyte's own window, add one line: [[point:<id>]] or [[point:<id>|short label]], with <id> one of: ${POINT_TARGET_IDS.join(', ')}. Orbyte removes the line and draws a ring around that part of its window for a few seconds.`;

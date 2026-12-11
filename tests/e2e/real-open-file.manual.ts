@@ -2,8 +2,11 @@
 // and once on Antigravity, and record whether main emitted editor:highlight with a real path and lines (Claude Code via
 // the open_file / highlight_code MCP tool, Antigravity via the `[[open:path#Lx-y]]` marker), plus the chat reply.
 // Run after `npm run build`: npx tsx tests/e2e/real-open-file.manual.ts [claude,agy] (default: both)
+// Larger repo: ORBYTE_REAL_SRC_DIR=<folder> copies that folder (e.g. this repo's src/) into the throwaway project as src/
+// instead of the tiny fixture, and ORBYTE_REAL_EXPECT=<path> names the file the highlight must point at. The original
+// folder is only read. ORBYTE_REAL_MODEL picks the Claude model (default haiku).
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type Page } from '@playwright/test';
@@ -45,10 +48,17 @@ export function ProjectTabs() {
 
 (async () => {
   mkdirSync(join(ws, 'src'), { recursive: true });
-  writeFileSync(join(ws, 'README.md'), '# Fixture app\nA tiny React shell.\n');
-  writeFileSync(join(ws, 'src', 'ProjectTabs.tsx'), TABS);
-  writeFileSync(join(ws, 'src', 'store.ts'), "export function useProjects() {\n  return { projects: [] as Array<{ id: string; name: string }>, activeId: '', select: (_id: string) => {} };\n}\n");
-  writeFileSync(join(ws, 'src', 'App.tsx'), "import { ProjectTabs } from './ProjectTabs';\n\nexport function App() {\n  return (\n    <main>\n      <ProjectTabs />\n    </main>\n  );\n}\n");
+  const srcDir = process.env['ORBYTE_REAL_SRC_DIR'];
+  if (srcDir) {
+    cpSync(srcDir, join(ws, 'src'), { recursive: true });
+    writeFileSync(join(ws, 'README.md'), '# Copy of an Electron + React app\n');
+  } else {
+    writeFileSync(join(ws, 'README.md'), '# Fixture app\nA tiny React shell.\n');
+    writeFileSync(join(ws, 'src', 'ProjectTabs.tsx'), TABS);
+    writeFileSync(join(ws, 'src', 'store.ts'), "export function useProjects() {\n  return { projects: [] as Array<{ id: string; name: string }>, activeId: '', select: (_id: string) => {} };\n}\n");
+    writeFileSync(join(ws, 'src', 'App.tsx'), "import { ProjectTabs } from './ProjectTabs';\n\nexport function App() {\n  return (\n    <main>\n      <ProjectTabs />\n    </main>\n  );\n}\n");
+  }
+  const expectPath = process.env['ORBYTE_REAL_EXPECT'] ?? 'src/ProjectTabs.tsx';
   const g = (...a: string[]) => execFileSync('git', a, { cwd: ws, encoding: 'utf8' });
   g('init', '-q', '-b', 'main');
   g('config', 'user.email', 't@t');
@@ -110,7 +120,11 @@ export function ProjectTabs() {
     log(kind, 'reply still holds an [[open:]] marker:', reply.includes('[[open:'));
     for (const e of evs.data ?? []) log('  event', e.type, String(e.summary ?? '').replace(/\s+/g, ' ').slice(0, 400));
     log(kind, 'tool steps:', JSON.stringify(await page.evaluate(() => (window as any).__steps)));
-    log(kind, 'editor:highlight events:', JSON.stringify(await page.evaluate(() => (window as any).__hl)));
+    const hl = (await page.evaluate(() => (window as any).__hl)) as Array<{ path?: string }>;
+    log(kind, 'editor:highlight events:', JSON.stringify(hl));
+    const hit = hl.some((h) => String(h.path ?? '').replace(/\\/g, '/').endsWith(expectPath));
+    log(kind, hit ? 'PASS' : 'FAIL', `a highlight points at ${expectPath}`);
+    if (!hit) process.exitCode = 1;
   }
   await app.close();
   cleanupTempDirs();

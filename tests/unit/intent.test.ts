@@ -19,6 +19,19 @@ describe('parseIntent', () => {
     expect(describeIntent({ kind: 'layout', layout: 'chat' })).toBe('Switch to the Agent layout');
     expect(parseIntent('design bento', P, null, D)).toEqual({ kind: 'design', design: 'bento' });
   });
+  it('understands to-dos the way the on-device speech model writes them', () => {
+    const cur = P[0]!;
+    const todo = (text: string) => ({ kind: 'todo', projectId: 'a', label: 'acme-api', text });
+    expect(parseIntent('add to-do buy milk', P, cur, D)).toEqual(todo('buy milk'));
+    expect(parseIntent('Add to do buy milk.', P, cur, D)).toEqual(todo('buy milk')); // real Parakeet output: "to do", final period
+    expect(parseIntent('Add todo buy milk', P, cur, D)).toEqual(todo('buy milk'));
+    expect(parseIntent('Add buy milk to my to-do.', P, cur, D)).toEqual(todo('buy milk')); // real Parakeet output
+    expect(parseIntent("add buy milk to my to-do's", P, cur, D)).toEqual(todo('buy milk'));
+    expect(parseIntent('put buy milk on the to do list', P, cur, D)).toEqual(todo('buy milk'));
+    expect(parseIntent('add buy milk to my tasks', P, cur, D)).toEqual(todo('buy milk'));
+    expect(parseIntent('add buy milk to my to-dos', P, null, D)).toBeNull(); // no project open
+    expect(parseIntent('add buy milk to my notion to-dos', P, cur, D)).toMatchObject({ kind: 'notion', text: 'buy milk' }); // Notion still wins
+  });
   it('refuses unclear input instead of guessing', () => {
     expect(parseIntent('open s', P, null, D)).toBeNull(); // 'billing-service' and 'docs-site' both contain s
     expect(parseIntent('design neon', P, null, D)).toBeNull();
