@@ -8,6 +8,8 @@ export const PRODUCTION_CSP = [
   // Monaco 0.57 injects <style> elements at runtime with no nonce support (CHANGELOG-DECISIONS). Scripts stay 'self'.
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
+  // Video attachments are decoded in the composer from a blob: URL of the file the user picked (frames only leave the page).
+  "media-src blob:",
   "font-src 'self'",
   "connect-src 'self'",
   // The Monaco worker is a bundled same-origin module (Vite ?worker); e2e asserts it starts without blob:.

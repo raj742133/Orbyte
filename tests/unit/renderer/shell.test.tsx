@@ -33,6 +33,8 @@ function fakeApi(initial: Settings = DEFAULT_SETTINGS, failUpdate = false): Orby
 let prefersDark = true;
 beforeEach(() => {
   prefersDark = true;
+  const gh = () => Promise.resolve({ ok: true as const, data: { configured: false, phase: 'signedOut', login: null, userCode: null, error: null } });
+  (window as unknown as { orbyte: unknown }).orbyte = { github: { status: gh, signIn: gh, cancelSignIn: gh, signOut: gh } };
   window.matchMedia = vi.fn().mockImplementation(() => ({
     get matches() {
       return prefersDark;
@@ -59,7 +61,7 @@ describe('resolveTheme / applyAppearance', () => {
 
   it('writes data-theme and data-accent on the root', () => {
     const root = document.createElement('html');
-    applyAppearance({ theme: 'light', accent: 'teal' }, root);
+    applyAppearance({ theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' }, root);
     expect(root.dataset['theme']).toBe('light');
     expect(root.dataset['accent']).toBe('teal');
   });
@@ -80,9 +82,10 @@ describe('workbench shell', () => {
     expect(store.getState().error).toBe('Settings could not be loaded.');
   });
 
-  it('renders the five labelled regions and status bar', async () => {
+  it('renders the labelled regions and status bar', async () => {
     await renderApp();
-    for (const name of ['Explorer', 'Assistant', 'Terminal', 'Preview']) expect(screen.getByRole('region', { name })).toBeTruthy();
+    for (const name of ['Explorer', 'Assistant', 'Terminal']) expect(screen.getByRole('region', { name })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull();
     expect(screen.getByRole('main', { name: 'Editor' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Orbyte' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('v0.1.0');

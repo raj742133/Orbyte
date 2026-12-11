@@ -1,0 +1,44 @@
+// Manual: real CLI in Autonomous mode (arg: claude|agy). Throwaway fixture only. Run: npx playwright test --config=... is not used; run with tsx-like via node after build.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron } from '@playwright/test';
+import { makeTempDir } from '../fixtures/temp-dirs';
+
+const which = process.argv[2] === 'agy' ? 'agy' : 'claude';
+(async () => {
+  const base = makeTempDir(join(tmpdir(), 'orbyte-real-'));
+  const ws = join(base, 'fixture');
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(ws, 'README.md'), '# Fixture\nThe secret word is PINEAPPLE.\n');
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: ws });
+  const env = { ...process.env, ORBYTE_USER_DATA_DIR: join(base, 'userdata'), ORBYTE_E2E_WORKSPACE: ws } as Record<string, string>;
+  delete env['ELECTRON_RENDERER_URL'];
+  delete env['ELECTRON_RUN_AS_NODE'];
+  const app = await electron.launch({ args: ['.'], env });
+  const page = await app.firstWindow();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.waitForSelector('.explorer-root');
+  const added = await page.evaluate((which) => (window as any).orbyte.providers.add(which === 'agy' ? { label: 'Antigravity CLI', kind: 'agent-cli', target: JSON.stringify({ command: 'agy', mode: 'login', loginTermsAcknowledged: true }) } : { label: 'Claude Code', kind: 'claude-code', target: JSON.stringify({ command: 'claude', loginTermsAcknowledged: true }) }), which);
+  console.log('add provider:', JSON.stringify(added).slice(0, 200));
+  await page.reload();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.waitForSelector('.explorer-root');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  await page.getByRole('button', { name: /Options/ }).click().catch(() => {});
+  await page.getByLabel('Mode', { exact: true }).selectOption('auto');
+  await page.locator('#asst-prompt').fill('Create a file named auto.txt in the project root containing exactly the word hello. Do nothing else.');
+  await page.locator('#asst-prompt').press('Enter');
+  await page.waitForSelector('.task-status[data-status="completed"], .task-status[data-status="failed"], .task-status[data-status="awaiting-approval"]', { timeout: 240000 }).catch((e) => console.log('wait:', String(e).slice(0, 120)));
+  console.log('select value:', await page.getByLabel('Mode', { exact: true }).inputValue());
+  const st = await page.locator('.task-status').first().getAttribute('data-status');
+  const exists = existsSync(join(ws, 'auto.txt'));
+  const tasks = await page.evaluate(() => (window as any).orbyte.tasks.list());
+  console.log(JSON.stringify({ which, status: st, autoTxt: exists, content: exists ? readFileSync(join(ws, 'auto.txt'), 'utf8').trim() : null, mode: tasks.data[0]?.mode }));
+  console.log('auto-approved events:', await page.evaluate(async (id) => { const r = await (window as any).orbyte.tasks.events({ taskId: id }); return JSON.stringify((r.data || []).map((e: any) => [e.type, e.summary])); }, tasks.data[0]?.id));
+  console.log((await page.locator('.asst-chat').innerText()).slice(0, 1200));
+  await app.close();
+})().catch((e) => { console.error('FAIL', e); process.exit(1); });

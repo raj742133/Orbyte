@@ -38,6 +38,8 @@ export function createSecretsService(
   redactor: Redactor,
   confirm: ConfirmSecretAction,
   now: () => number = Date.now,
+  /** Removes the deleted secret from backup copies of the database (db.ts scrubBackups). */
+  scrubBackups: (id: string) => void = () => undefined,
 ): SecretsService {
   const declined = () => new AppError('PERMISSION_DENIED', 'The secret change was not approved');
   async function available(): Promise<boolean> {
@@ -87,6 +89,11 @@ export function createSecretsService(
       const res = db.prepare('DELETE FROM secret_refs WHERE id = ?').run(id);
       // secure_delete (db.ts) zeroes the freed page; the checkpoint moves that into the main file and empties the WAL.
       db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      try {
+        scrubBackups(id);
+      } catch {
+        /* the live row is already gone; a backup that cannot be scrubbed is disclosed, not fatal */
+      }
       return { deleted: Number(res.changes) > 0 };
     },
     async registerAll() {

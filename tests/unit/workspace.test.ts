@@ -1,16 +1,18 @@
 // Workspace read/list/write: encodings, EOL, stale-hash conflicts (R13), atomic rename, lock retry (R17), TOCTOU (R2).
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkspacePolicy } from '../../src/main/fs-policy';
 import { RETRY_DELAYS_MS, withLockRetry } from '../../src/main/fs-retry';
 import { createWorkspace, decodeText, encodeText, MAX_READ_BYTES, sha256 } from '../../src/main/workspace';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 let base: string;
 let root: string;
 beforeEach(() => {
-  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'orbyte-ws-')));
+  base = realpathSync.native(makeTempDir(join(tmpdir(), 'orbyte-ws-')));
   root = join(base, 'ws');
   mkdirSync(join(root, 'src'), { recursive: true });
 });
@@ -164,4 +166,30 @@ describe('withLockRetry (R17)', () => {
       await fh.close();
     }
   });
+});
+
+// Windows: a rename resets a file to the folder's inherited ACL; an explicit grant must survive a save.
+describe.runIf(process.platform === 'win32')('write preserves a custom ACL', () => {
+  const icacls = join(process.env['SystemRoot'] ?? 'C:\Windows', 'System32', 'icacls.exe');
+  const acl = (f: string) => execFileSync(icacls, [f], { encoding: 'utf8' });
+  const GUESTS = 'S-1-5-32-546'; // BUILTIN\Guests, a SID that is not in a temp dir's inherited ACL
+  it('keeps an explicit ACE across a save', async () => {
+    put('src/acl.txt', 'one');
+    execFileSync(icacls, [join(root, 'src/acl.txt'), '/grant', `*${GUESTS}:(R)`]);
+    expect(acl(join(root, 'src/acl.txt'))).toMatch(/Guests:\(R\)/i);
+    const w = ws();
+    const r = await w.read('src/acl.txt');
+    await w.write('src/acl.txt', 'two', r.hash);
+    expect(readFileSync(join(root, 'src/acl.txt'), 'utf8')).toBe('two');
+    expect(acl(join(root, 'src/acl.txt'))).toMatch(/Guests:\(R\)/i);
+    expect(tmpLeft()).toEqual([]);
+  }, 30_000);
+  it('leaves the effective permissions of an ordinary file unchanged', async () => {
+    put('src/plain.txt', 'one');
+    const before = acl(join(root, 'src/plain.txt')).replace(/^.*?\s{2,}/, '').replace(/\(I\)/g, '');
+    const w = ws();
+    const r = await w.read('src/plain.txt');
+    await w.write('src/plain.txt', 'two', r.hash);
+    expect(acl(join(root, 'src/plain.txt')).replace(/^.*?\s{2,}/, '').replace(/\(I\)/g, '')).toBe(before);
+  }, 30_000);
 });

@@ -1,11 +1,12 @@
 // TESTING.md #7: migrations against real node:sqlite in temp dirs.
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import { MAX_BACKUPS, openDatabase, type OpenResult } from '../../src/main/persistence/db';
 import { MIGRATIONS, type Migration } from '../../src/main/persistence/migrations';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const opened: Array<DatabaseSync | null> = [];
 function open(dir: string, migrations?: readonly Migration[], backupsDir = join(dir, 'backups'), now?: () => number): OpenResult {
@@ -25,12 +26,13 @@ afterEach(() => {
     }
   }
 });
-const tmp = () => mkdtempSync(join(tmpdir(), 'orbyte-db-'));
+const tmp = () => makeTempDir(join(tmpdir(), 'orbyte-db-'));
 const tables = (db: DatabaseSync) =>
   (db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name);
 
-const V2_OK: Migration = { version: 2, name: 'add_notes', sql: 'CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;' };
-const V2_BAD: Migration = { version: 2, name: 'broken', sql: 'CREATE TABLE half_done (id INTEGER) STRICT; THIS IS NOT SQL;' };
+const LATEST = MIGRATIONS.at(-1)!.version;
+const V2_OK: Migration = { version: LATEST + 1, name: 'add_notes', sql: 'CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;' };
+const V2_BAD: Migration = { version: LATEST + 1, name: 'broken', sql: 'CREATE TABLE half_done (id INTEGER) STRICT; THIS IS NOT SQL;' };
 
 describe('openDatabase', () => {
   it('fresh DB applies all migrations without a backup', () => {
@@ -43,8 +45,8 @@ describe('openDatabase', () => {
     const dir = tmp();
     close(open(dir));
     const r = open(dir);
-    expect(r).toMatchObject({ safeMode: false, version: 1, backupPath: null });
-    expect((r.db!.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }).n).toBe(1);
+    expect(r).toMatchObject({ safeMode: false, version: LATEST, backupPath: null });
+    expect((r.db!.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }).n).toBe(MIGRATIONS.length);
   });
 
   it('backs up before a pending migration on an existing DB', () => {
@@ -52,10 +54,10 @@ describe('openDatabase', () => {
     close(open(dir));
     const r = open(dir, [...MIGRATIONS, V2_OK]);
     expect(r.safeMode).toBe(false);
-    expect(r.version).toBe(2);
+    expect(r.version).toBe(LATEST + 1);
     expect(r.backupPath).not.toBeNull();
     expect(existsSync(r.backupPath!)).toBe(true);
-    expect(r.backupPath).toMatch(/\.v1\.bak$/);
+    expect(r.backupPath).toMatch(new RegExp(`\\.v${LATEST}\\.bak$`));
   });
 
   it('a failing migration rolls back, keeps the backup, and enters read-only safe mode', () => {
@@ -66,8 +68,8 @@ describe('openDatabase', () => {
 
     const r = open(dir, [...MIGRATIONS, V2_BAD]);
     expect(r.safeMode).toBe(true);
-    expect(r.version).toBe(1);
-    expect(r.safeModeReason).toMatch(/Migration 2 \(broken\) failed/);
+    expect(r.version).toBe(LATEST);
+    expect(r.safeModeReason).toMatch(new RegExp(`Migration ${LATEST + 1} \\(broken\\) failed`));
     expect(r.backupPath && existsSync(r.backupPath)).toBe(true);
     expect(tables(r.db!)).not.toContain('half_done');
     // Existing data survives and the handle refuses writes.
@@ -90,7 +92,7 @@ describe('openDatabase', () => {
     close(open(dir, [...MIGRATIONS, V2_OK]));
     const r = open(dir); // this build only knows v1
     expect(r.safeMode).toBe(true);
-    expect(r.version).toBe(2);
+    expect(r.version).toBe(LATEST + 1);
     expect(r.safeModeReason).toMatch(/newer than this app supports/);
     expect(r.backupPath).toBeNull();
   });
@@ -102,7 +104,7 @@ describe('openDatabase', () => {
     writeFileSync(notADir, 'x');
     const r = open(dir, [...MIGRATIONS, V2_OK], notADir);
     expect(r.safeMode).toBe(true);
-    expect(r.version).toBe(1);
+    expect(r.version).toBe(LATEST);
     expect(r.safeModeReason).toMatch(/Backup before migration failed/);
     expect(tables(r.db!)).not.toContain('notes');
   });
@@ -111,7 +113,7 @@ describe('openDatabase', () => {
     const dir = tmp();
     close(open(dir));
     for (let v = 2; v <= MAX_BACKUPS + 3; v++) {
-      const ms = Array.from({ length: v - 1 }, (_, i) => ({ version: i + 2, name: `m${i + 2}`, sql: `CREATE TABLE t${i + 2} (id INTEGER) STRICT;` }));
+      const ms = Array.from({ length: v - 1 }, (_, i) => ({ version: LATEST + i + 1, name: `m${i + 1}`, sql: `CREATE TABLE t${i + 1} (id INTEGER) STRICT;` }));
       close(open(dir, [...MIGRATIONS, ...ms], undefined, () => 1_000 + v));
     }
     expect(readdirSync(join(dir, 'backups')).filter((f) => f.endsWith('.bak'))).toHaveLength(MAX_BACKUPS);

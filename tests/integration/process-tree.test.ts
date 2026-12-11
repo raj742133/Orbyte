@@ -24,11 +24,21 @@ function spawnTree(detached = false): Promise<{ child: number; grandchild: numbe
   });
 }
 
+/** The process table can lag the PID the child just printed, most of all while the full suite loads the machine. Poll instead of reading it once. */
+async function descendantsOf(pid: number, want: number): Promise<number[]> {
+  const until = Date.now() + 10_000;
+  for (;;) {
+    const d = descendants(pid, await processTable());
+    if (d.includes(want) || Date.now() > until) return d;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+}
+
 describe.runIf(process.platform === 'win32')('killTree', () => {
   it('finds descendants in the process table', async () => {
     const { child, grandchild } = await spawnTree();
     try {
-      expect(descendants(child, await processTable())).toContain(grandchild);
+      expect(await descendantsOf(child, grandchild)).toContain(grandchild);
     } finally {
       await killTree(child);
     }
@@ -49,7 +59,7 @@ describe.runIf(process.platform === 'win32')('killTree', () => {
 
   it('kills an orphaned grandchild from the snapshot after its parent died', async () => {
     const { child, grandchild } = await spawnTree(true);
-    const snapshot = descendants(child, await processTable());
+    const snapshot = await descendantsOf(child, grandchild);
     process.kill(child, 'SIGKILL'); // the grandchild is now re-parented; taskkill /T cannot reach it
     await new Promise((r) => setTimeout(r, 200));
     expect(isAlive(grandchild)).toBe(true);
@@ -67,6 +77,41 @@ describe.runIf(process.platform === 'win32')('killTree', () => {
     expect(await killTree(child)).toEqual([]);
     expect(isAlive(grandchild)).toBe(false);
   }, 20_000);
+});
+
+// The race the sweep exists for: a process that keeps starting detached children while it is being killed.
+// Children are spawned every few ms (capped, so a failure cannot run away) and each pid is printed as it starts;
+// every pid the test saw must be gone once killTree returns, however many were started inside the kill window.
+describe.runIf(process.platform === 'win32')('killTree against a process that keeps spawning', () => {
+  const SPAWNER = `
+const { spawn } = require('node:child_process');
+let n = 0;
+const t = setInterval(() => {
+  if (++n > 300) return clearInterval(t);
+  const g = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', detached: true });
+  console.log(g.pid);
+}, 5);
+`;
+  it.each([1, 2, 3])('leaves none of the children it started behind (run %i)', async () => {
+    const seen = new Set<number>();
+    const c = spawn(NODE, ['-e', SPAWNER], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    let buf = '';
+    c.stdout.on('data', (d: Buffer) => {
+      buf += d.toString();
+      const lines = buf.split(String.fromCharCode(10));
+      buf = lines.pop() ?? '';
+      for (const l of lines) if (/^\d+$/.test(l)) seen.add(Number(l));
+    });
+    const end = Date.now() + 10_000;
+    while (seen.size < 8 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    expect(seen.size).toBeGreaterThanOrEqual(8);
+    const survivors = await killTree(c.pid!); // no snapshot of the children is passed: it must find them itself
+    await new Promise((r) => setTimeout(r, 300)); // output still in the pipe when the spawner died
+    const leftover = [...seen].filter(isAlive);
+    for (const p of leftover) process.kill(p, 'SIGKILL'); // never leak from a failing test
+    expect(survivors).toEqual([]);
+    expect(leftover).toEqual([]);
+  }, 30_000);
 });
 
 describe('run', () => {

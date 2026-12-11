@@ -1,9 +1,10 @@
 // app:// protocol: path containment and production CSP.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createAppProtocolHandler, PRODUCTION_CSP, resolveAppPath } from '../../src/main/protocol';
+import { makeTempDir } from '../fixtures/temp-dirs';
 
 const ROOT = resolve('/srv/renderer');
 
@@ -30,7 +31,7 @@ describe('resolveAppPath', () => {
 
 describe('protocol handler', () => {
   it('serves files with CSP + nosniff and 404s escapes', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'orbyte-proto-'));
+    const dir = makeTempDir(join(tmpdir(), 'orbyte-proto-'));
     writeFileSync(join(dir, 'index.html'), '<!doctype html>');
     const handle = createAppProtocolHandler(dir);
 
@@ -51,7 +52,10 @@ describe('protocol handler', () => {
     expect(PRODUCTION_CSP).not.toContain('unsafe-eval');
     expect(PRODUCTION_CSP).toContain("object-src 'none'");
     expect(PRODUCTION_CSP).not.toMatch(/https?:/);
-    expect(PRODUCTION_CSP).not.toMatch(/blob:|\*/); // workers are same-origin bundles only
+    expect(PRODUCTION_CSP).not.toMatch(/\*/);
+    // blob: is allowed for video decoding only (attaching a video samples frames from a blob URL); never for scripts, workers or frames.
+    expect(PRODUCTION_CSP.match(/[^;]*blob:[^;]*/g)?.map((d) => d.trim())).toEqual(['media-src blob:']);
+    expect(PRODUCTION_CSP.replace('media-src blob:', '')).not.toContain('blob:');
     expect(PRODUCTION_CSP).toContain("worker-src 'self';");
   });
 });

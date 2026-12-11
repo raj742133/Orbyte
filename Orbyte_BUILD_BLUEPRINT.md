@@ -145,9 +145,9 @@ Dark/Light/System; accents Blue, Red, Green, Purple, Orange/Amber, Pink, Teal/Cy
 ```text
 orbyte-ide/
 ├── package.json
-├── electron-builder.yml
+├── electron-builder.yml        (not present: builder config lives in package.json)
 ├── tsconfig*.json
-├── vite.config.ts
+├── vite.config.ts              (actual file: electron.vite.config.ts)
 ├── README.md
 ├── CLAUDE.md
 ├── Orbyte_BUILD_BLUEPRINT.md
@@ -155,7 +155,7 @@ orbyte-ide/
 │        provider-integrations.md,huggingface-zerogpu.md,skills-and-extensions.md}
 ├── src/{main,preload,shared,renderer}/
 ├── tests/{unit,integration,security,e2e,fixtures}/
-└── scripts/benchmarks/
+└── scripts/benchmarks/         (not present: only scripts/soak.cjs exists)
 ```
 Create files incrementally; do not generate empty placeholders for future phases.
 
@@ -204,3 +204,6 @@ Do not write application code yet. Complete Phase 0 and Gates A–D:
 
 After Gate D, implement Phase 1 only. Run tests applicable to Phase 1. Stop and report changed files, exact commands, actual results, unverified items, residual risks, and Phase 2 readiness. Never claim success without evidence.
 ```
+
+## 20. Amendment: Universal Context (OUC), accepted 2026-11-17
+Project memory shared across providers. Detailed rationale, contracts, tests and phases (OUC-0..OUC-5) are in `docs/universal-context/`; this section only records that it is part of the blueprint and which rules bind it: canonical store `.orbyte/context/` is data, never authority (rule 9); approval state lives in Orbyte's database by content hash, never in the repository; model or repository text becomes durable memory only through user diff approval; the main process owns every read and write (rules 5, 6). Current phase: OUC-1. Later phases need their own gate.

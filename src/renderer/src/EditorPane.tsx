@@ -1,6 +1,25 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { gutterMarks, parseHunks } from './hunks';
+import { Button } from '@astryxdesign/core/Button';
 import * as monaco from './monaco';
+import { Icon } from './icons';
+import { confirmDialog } from './ConfirmDialog';
+import { toast } from './Toast';
 import type { WorkspaceStore } from './workspace-store';
+import { isExcalidrawPath, parseScene } from './excalidraw-scene';
+import { insertIntoPrompt } from './projects-context';
+import { lineRef } from './intent';
+import { useApi, useProjectId } from './project-api';
+import { ProposedDiff } from './ProposedDiff';
+import { REVIEW_DIFF_EVENT, type ReviewDiffDetail } from './review-diff';
+import { selectionLines, setActiveEditor } from './active-editor';
+import type { HighlightRange } from '../../shared/schemas/editor';
+import { isHighlightEvent } from './highlights';
+import { showEditorAuto } from './show-editor';
+
+// The drawing board is a large bundle: it is only fetched the first time a .excalidraw file is opened.
+const ExcalidrawEditor = lazy(() => import('./ExcalidrawEditor'));
 
 const LANG_BY_EXT: Record<string, string> = {
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
@@ -9,39 +28,177 @@ const LANG_BY_EXT: Record<string, string> = {
   py: 'python', rs: 'rust', go: 'go', java: 'java', c: 'c', h: 'c', cpp: 'cpp', cs: 'csharp',
   sh: 'shell', ps1: 'powershell', yml: 'yaml', yaml: 'yaml', xml: 'xml', sql: 'sql', toml: 'ini', ini: 'ini',
 };
+/** How long a live-edit highlight stays on screen. */
+const LIVE_MS = 12_000;
 const langFor = (path: string) => LANG_BY_EXT[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext';
 
+// Monaco keeps its syntax colours; the background is the opaque --surface-0 token (resolved, since Monaco needs hex).
+function defineThemes() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(name).trim();
+  const bg = v('--code-bg') || v('--surface-0');
+  const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+  const colors: Record<string, string> = bg
+    ? {
+        'editor.background': bg,
+        'editorGutter.background': bg,
+        'minimap.background': bg,
+        'editorWidget.background': v('--surface-2') || bg,
+        'editorLineNumber.foreground': v('--text-faint') || '#566178',
+        'editorLineNumber.activeForeground': v('--text-secondary') || '#aab4c8',
+        'editor.lineHighlightBackground': dark ? '#ffffff08' : '#0f172a08',
+        'editor.lineHighlightBorder': '#00000000',
+        'editorIndentGuide.background1': dark ? '#ffffff0f' : '#0f172a14',
+        'editor.selectionBackground': dark ? '#3b7bff40' : '#3b7bff30',
+        'scrollbarSlider.background': dark ? '#ffffff14' : '#0f172a1a',
+      }
+    : {};
+  // Syntax colours tuned to the navy palette (vs-dark / vs supply the rest).
+  const rules = dark
+    ? [
+        { token: 'comment', foreground: '5b6a85', fontStyle: 'italic' },
+        { token: 'keyword', foreground: 'c4a1ff' },
+        { token: 'string', foreground: '8fe0b0' },
+        { token: 'number', foreground: 'ffc27a' },
+        { token: 'type', foreground: '7fd1ff' },
+      ]
+    : [
+        { token: 'comment', foreground: '7a879c', fontStyle: 'italic' },
+        { token: 'keyword', foreground: '6d3fd1' },
+        { token: 'string', foreground: '17743c' },
+        { token: 'number', foreground: 'b45309' },
+        { token: 'type', foreground: '0b6aa8' },
+      ];
+  monaco.editor.defineTheme('orbyte-dark', { base: 'vs-dark', inherit: true, rules, colors });
+  monaco.editor.defineTheme('orbyte-light', { base: 'vs', inherit: true, rules, colors });
+}
+defineThemes();
+
+// Same mechanism the menu bar uses: the existing global shortcut handlers do the work.
+const pressKey = (key: string, shift: boolean) =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: shift ? key.toUpperCase() : key, ctrlKey: true, shiftKey: shift, bubbles: true }));
+
+const modelUri = (p: string) => `/${p}`;
+
 function themeName() {
-  return document.documentElement.dataset.theme === 'light' ? 'vs' : 'vs-dark';
+  return document.documentElement.dataset.theme === 'light' ? 'orbyte-light' : 'orbyte-dark';
 }
 
 export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const host = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<(p: string) => void | Promise<void>>(() => {});
+  // highlight_code: agent highlights per file (validated in main and again here). Labels are plain text.
+  const [highlights, setHighlights] = useState<Record<string, HighlightRange[]>>({});
+  const clearHighlightsRef = useRef<(p?: string) => void>(() => {});
+  clearHighlightsRef.current = (p) =>
+    setHighlights((cur) => {
+      if (p === undefined) return Object.keys(cur).length ? {} : cur;
+      if (!(p in cur)) return cur;
+      const next = { ...cur };
+      delete next[p];
+      return next;
+    });
+  const projectIdRef = useRef(useProjectId());
+  const mentionRef = useRef<(path: string, lines: { startLine: number; endLine: number } | null) => void>(() => {});
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const path = useWs((s) => s.file?.path);
+  const tabs = useWs((s) => s.tabs);
+  const fileHash = useWs((s) => s.file?.hash);
+  const draft = useWs((s) => s.file?.draft);
+  const [asText, setAsText] = useState(false);
+  useEffect(() => setAsText(false), [path]);
+  // A .excalidraw file opens on the drawing board; one that is not a valid scene (or the user's choice) falls back to the text editor.
+  const isBoardFile = isExcalidrawPath(path);
+  const sceneOk = useMemo(() => (isBoardFile && draft !== undefined ? parseScene(draft).ok : false), [isBoardFile, draft === undefined, path, asText]); // eslint-disable-line react-hooks/exhaustive-deps
+  const board = isBoardFile && sceneOk && !asText;
   const dirty = useWs((s) => !!s.file && s.file.draft !== s.file.content);
   const busy = useWs((s) => s.busy);
   const error = useWs((s) => s.error);
   const diff = useWs((s) => s.diff);
-  const { save, edit, showDiff, closeDiff } = useWs.getState();
+  const reveal = useWs((s) => s.reveal);
+  const live = useWs((s) => s.live);
+  const { save, edit, showDiff, closeDiff, activate, closeTab, setCursor } = useWs.getState();
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; path: string } | null>(null);
+  useEffect(() => {
+    if (!tabMenu) return;
+    const off = () => setTabMenu(null);
+    window.addEventListener('click', off);
+    window.addEventListener('blur', off);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && off();
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('keydown', esc);
+      window.removeEventListener('click', off);
+      window.removeEventListener('blur', off);
+    };
+  }, [tabMenu]);
+  const copyText = (t: string) => void navigator.clipboard?.writeText(t).then(() => toast('Copied.')).catch(() => undefined);
+  const absPath = (rel: string) => {
+    const root = useWs.getState().info?.root ?? '';
+    const sep = root.includes(String.fromCharCode(92)) ? String.fromCharCode(92) : '/';
+    return `${root}${sep}${rel.split('/').join(sep)}`;
+  };
+  /** Closes the given tabs; ones with unsaved edits are kept (nothing is discarded from a bulk close). */
+  const closeMany = (paths: string[]) => paths.forEach((p) => closeTab(p));
+  const close = async (p: string) => {
+    const t = useWs.getState().tabs.find((x) => x.path === p);
+    if (t && t.draft !== t.content && !(await confirmDialog(`${p.split('/').pop()} has unsaved changes. Close it and discard them?`, 'Discard and close'))) return;
+    closeTab(p, true);
+  };
 
   // One editor instance for the pane's lifetime.
   useEffect(() => {
     const ed = monaco.editor.create(host.current!, {
       automaticLayout: true,
       minimap: { enabled: false },
+      overviewRulerBorder: false,
+      overviewRulerLanes: 0,
+      hideCursorInOverviewRuler: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || undefined,
       theme: themeName(),
       readOnly: true,
       // No network-backed or code-executing features: links are not opened from the editor.
       links: false,
     });
-    ed.onDidChangeModelContent(() => edit(ed.getValue()));
+    ed.onDidChangeModelContent((ev) => {
+      edit(ed.getValue());
+      // A user edit (not a reload: setValue is a flush) clears the agent's changed-lines marks.
+      if (!ev.isFlush && useWs.getState().live?.path === useWs.getState().file?.path) useWs.getState().dismissLive();
+      // An edit (by the user, or the file changing on disk) makes the agent's line highlights stale: drop them for this file.
+      const p = useWs.getState().file?.path;
+      if (p) clearHighlightsRef.current(p);
+    });
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void useWs.getState().save());
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyW, () => {
+      const p = useWs.getState().file?.path;
+      if (p) closeRef.current(p);
+    });
+    // Ctrl+L: type @path#Lstart-end for the selection (or the cursor line) into this project's chat prompt.
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, () => {
+      const p = useWs.getState().file?.path;
+      const sel = ed.getSelection();
+      if (!p || !sel) return;
+      const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber;
+      insertIntoPrompt(projectIdRef.current, lineRef(p, sel.startLineNumber, end));
+    });
+    // Ctrl+Alt+K: @-mention the file (and selected lines) in the connected Claude Code terminal session (IDE bridge).
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyK, () => {
+      const p = useWs.getState().file?.path;
+      if (p) mentionRef.current(p, selectionLines(ed.getSelection()));
+    });
+    ed.onDidChangeCursorPosition((e) => setCursor(e.position.lineNumber, e.position.column));
+    // "Include open file": publish the open file and its selected lines for this project's composer.
+    const publish = () => {
+      const p = useWs.getState().file?.path;
+      setActiveEditor(projectIdRef.current, p ? { path: p, ...(selectionLines(ed.getSelection()) ?? {}) } : null);
+    };
+    ed.onDidChangeCursorSelection(publish);
+    ed.onDidChangeModel(publish);
     editor.current = ed;
-    const themeObserver = new MutationObserver(() => monaco.editor.setTheme(themeName()));
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    const themeObserver = new MutationObserver(() => { defineThemes(); monaco.editor.setTheme(themeName()); });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-design'] });
     return () => {
+      setActiveEditor(projectIdRef.current, null);
       themeObserver.disconnect();
       ed.getModel()?.dispose();
       ed.dispose();
@@ -49,14 +206,86 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     };
   }, [edit, useWs]);
 
+  closeRef.current = close;
+
+  // editor:highlight from the agent's highlight_code / clear_highlights tools (this project only).
+  const hlApi = useApi();
+  useEffect(() => {
+    const off = hlApi.events?.on('editor:highlight', (raw) => {
+      // Main validated it with EditorHighlightEvent; re-check the shape here without pulling zod into the renderer.
+      const e = isHighlightEvent(raw) ? raw : null;
+      if (!e || e.projectId !== projectIdRef.current) return;
+      if (e.clear) return clearHighlightsRef.current(e.path);
+      if (!e.path) return;
+      const p = e.path;
+      // open_file without lines: just open it. Either way the Agent layout brings its Code tab forward (focus stays in the chat).
+      if (!e.ranges.length) {
+        if (e.open) void useWs.getState().openFile(p).then(() => showEditorAuto(projectIdRef.current));
+        return;
+      }
+      setHighlights((cur) => ({ ...cur, [p]: e.ranges }));
+      void useWs.getState().openAt(p, e.ranges[0]!.startLine).then(() => showEditorAuto(projectIdRef.current));
+    });
+    return () => off?.();
+  }, [hlApi, useWs]);
+
+  mentionRef.current = (p, lines) =>
+    void Promise.resolve(hlApi.ide?.atMention({ projectId: projectIdRef.current, path: p, ...(lines ?? {}) }))
+      .then((r) => toast(r?.ok && r.data.sent > 0 ? 'Sent to Claude Code.' : 'No Claude Code session is connected. Run claude in an Orbyte terminal.'))
+      .catch(() => undefined);
+
+  // "Review in editor" from a pending patch card of this project: show the proposed change as a read-only diff.
+  const [review, setReview] = useState<ReviewDiffDetail | null>(null);
+  useEffect(() => {
+    const h = (e: Event) => {
+      const d = (e as CustomEvent<ReviewDiffDetail>).detail;
+      if (d && d.projectId === projectIdRef.current) setReview(d);
+    };
+    window.addEventListener(REVIEW_DIFF_EVENT, h);
+    return () => window.removeEventListener(REVIEW_DIFF_EVENT, h);
+  }, []);
+
+  // Claude Code in Orbyte's terminal proposed an edit (IDE bridge openDiff): show it in the same review, this project only.
+  // When it goes away (decided, answered in the terminal, CLI gone) the next waiting one for this project is shown.
+  useEffect(() => {
+    const show = (d: { id: string; projectId: string; path: string }) =>
+      setReview({ projectId: d.projectId, taskId: '', patchId: d.id, path: d.path, source: 'ide' });
+    const showNext = () =>
+      void Promise.resolve(hlApi.ide?.pending())
+        .then((r) => {
+          const next = r?.ok ? r.data.find((d) => d.projectId === projectIdRef.current) : undefined;
+          if (next) setReview((cur) => cur ?? { projectId: next.projectId, taskId: '', patchId: next.id, path: next.path, source: 'ide' });
+        })
+        .catch(() => undefined);
+    const off = hlApi.events?.on('ide:diff', (e) => {
+      if (e.kind === 'open') {
+        if (e.diff.projectId === projectIdRef.current) {
+          show(e.diff);
+          showEditorAuto(projectIdRef.current); // the review lives in the editor: bring the Code tab forward in the Agent layout
+        }
+        return;
+      }
+      if (e.projectId !== projectIdRef.current) return;
+      setReview((cur) => (cur?.source === 'ide' && cur.patchId === e.id ? null : cur));
+      showNext();
+    });
+    showNext(); // ones that arrived before this pane mounted
+    return () => off?.();
+  }, [hlApi]);
+
   // Swap the model when a different file is opened.
   useEffect(() => {
     const ed = editor.current;
     const f = useWs.getState().file;
     if (!ed) return;
     const old = ed.getModel();
+    if (f && old && path === f.path && old.uri.path === modelUri(f.path)) {
+      // Same file: only replace the text when it was changed from outside (agent patch, reload), never on a save.
+      if (old.getValue() !== f.draft) old.setValue(f.draft);
+      return;
+    }
     if (f) {
-      const model = monaco.editor.createModel(f.draft, langFor(f.path));
+      const model = monaco.editor.createModel(f.draft, langFor(f.path), monaco.Uri.from({ scheme: 'orbyte', path: modelUri(f.path) }));
       model.setEOL(f.eol === 'crlf' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
       ed.setModel(model);
       ed.updateOptions({ readOnly: false });
@@ -65,47 +294,283 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
       ed.updateOptions({ readOnly: true });
     }
     old?.dispose();
-  }, [path, useWs]);
+  }, [path, fileHash, useWs]);
+
+  // Search results: move the caret to the requested line once the right model is showing.
+  useEffect(() => {
+    const ed = editor.current;
+    if (!ed || !reveal || reveal.path !== path) return;
+    const line = Math.min(reveal.line, ed.getModel()?.getLineCount() ?? 1);
+    ed.setPosition({ lineNumber: line, column: 1 });
+    ed.revealLineInCenter(line);
+    ed.focus();
+  }, [reveal, path]);
+
+  // Git change markers, always on: lines added, changed or deleted since the index, refreshed on save and on window focus.
+  const gitApi = useApi();
+  useEffect(() => {
+    const ed = editor.current;
+    if (!ed || !path) return;
+    let col: monaco.editor.IEditorDecorationsCollection | null = null;
+    let stale = false;
+    const load = async () => {
+      const r = await Promise.resolve(gitApi.git?.diff({ path })).catch(() => null);
+      if (stale || !r?.ok || ed.getModel() == null) return;
+      const max = ed.getModel()!.getLineCount();
+      const g = gutterMarks(r.data.diff);
+      const mk = (lines: number[], cls: string) => lines.filter((l) => l <= max).map((l) => ({ range: new monaco.Range(l, 1, l, 1), options: { linesDecorationsClassName: cls } }));
+      const marks = [...mk(g.added, 'git-added-gutter'), ...mk(g.modified, 'git-modified-gutter'), ...mk(g.deleted, 'git-deleted-gutter')];
+      if (col) col.set(marks);
+      else col = ed.createDecorationsCollection(marks);
+    };
+    void load();
+    window.addEventListener('focus', load);
+    return () => {
+      stale = true;
+      window.removeEventListener('focus', load);
+      col?.clear();
+    };
+  }, [path, fileHash, gitApi]);
+
+  // Live edit: mark the lines the assistant just changed in this file, scroll to the first one, and fade the marks after a while.
+  const [liveNote, setLiveNote] = useState<{ added: number; removed: number } | null>(null);
+  useEffect(() => {
+    const ed = editor.current;
+    const model = ed?.getModel();
+    if (!ed || !model || !live || live.path !== path || (!live.sticky && Date.now() - live.n > LIVE_MS)) return setLiveNote(null);
+    const max = model.getLineCount();
+    const marks: monaco.editor.IModelDeltaDecoration[] = [
+      ...live.changes.added.filter((l) => l <= max).map((l) => ({ range: new monaco.Range(l, 1, l, 1), options: { isWholeLine: true, className: 'live-added-line', linesDecorationsClassName: 'live-added-gutter' } })),
+      ...live.changes.removed.filter((l) => l <= max).map((l) => ({ range: new monaco.Range(l, 1, l, 1), options: { linesDecorationsClassName: 'live-removed-gutter' } })),
+    ];
+    const col = ed.createDecorationsCollection(marks);
+    setLiveNote({ added: live.changes.added.length, removed: live.changes.removed.length });
+    const first = live.changes.added[0] ?? live.changes.removed[0];
+    if (first && first <= max) ed.revealLineInCenterIfOutsideViewport(first);
+    // An agent's edit stays marked until the user edits the file or dismisses it; other outside changes fade.
+    const t = live.sticky ? null : setTimeout(() => { col.clear(); setLiveNote(null); }, Math.max(500, LIVE_MS - (Date.now() - live.n)));
+    return () => { if (t) clearTimeout(t); col.clear(); };
+  }, [live, path, fileHash]);
+
+  // Agent highlights for the file on screen: whole-line tint, a gutter bar, and the label after the first line of each range.
+  const shown = path ? highlights[path] : undefined;
+  useEffect(() => {
+    const ed = editor.current;
+    const model = ed?.getModel();
+    if (!ed || !model || !shown?.length) return;
+    const max = model.getLineCount();
+    const marks: monaco.editor.IModelDeltaDecoration[] = [];
+    for (const r of shown) {
+      if (r.startLine > max) continue;
+      const end = Math.min(r.endLine, max);
+      marks.push({ range: new monaco.Range(r.startLine, 1, end, 1), options: { isWholeLine: true, className: 'agent-highlight-line', linesDecorationsClassName: 'agent-highlight-gutter' } });
+    }
+    const first = shown[0];
+    if (first && first.startLine <= max) ed.revealLineInCenterIfOutsideViewport(first.startLine);
+    const col = ed.createDecorationsCollection(marks);
+    return () => col.clear();
+  }, [shown, path, fileHash]);
 
   return (
     <div className="editor-pane">
       <div className="editor-toolbar">
-        <span className="editor-file" title={path}>
-          {path ?? 'Open a file to start editing.'}
-          {dirty && (
-            <span className="dirty" aria-label="Unsaved changes">
-              {' '}●
-            </span>
-          )}
-        </span>
+        {tabs.length ? (
+          <div className="editor-tabs" role="tablist" aria-label="Open files">
+            {tabs.map((t) => {
+              const name = t.path.slice(t.path.lastIndexOf('/') + 1);
+              const isDirty = t.draft !== t.content;
+              const active = t.path === path;
+              return (
+                <span
+                  key={t.path}
+                  role="tab"
+                  aria-selected={active}
+                  className={`editor-tab${active ? ' active' : ''}`}
+                  title={t.path}
+                  onClick={() => activate(t.path)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setTabMenu({ x: e.clientX, y: e.clientY, path: t.path });
+                  }}
+                  onAuxClick={(e) => e.button === 1 && close(t.path)}
+                >
+                  <Icon name="fileCode" />
+                  <span className="editor-file">{name}</span>
+                  {isDirty && (
+                    <span className="dirty" aria-label="Unsaved changes">
+                      <Icon name="dot" />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="tab-close"
+                    aria-label={`Close ${name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      close(t.path);
+                    }}
+                  >
+                    <Icon name="x" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
         {path && (
-          <>
-            <button type="button" className="button" disabled={!dirty || busy} onClick={() => void save()}>
-              Save
-            </button>
-            <button
-              type="button"
-              className="button"
+          <span className="toolbar-actions">
+            {isBoardFile && sceneOk ? <Button variant="ghost" label={asText ? 'Show board' : 'Show source'} aria-pressed={asText} onClick={() => setAsText((v) => !v)} /> : null}
+            <Button variant="ghost" label="Save" isDisabled={!dirty || busy} onClick={() => void save()} />
+            <Button
+              variant="ghost"
+              label={diff ? 'Hide diff' : 'Show diff'}
               aria-pressed={!!diff}
               onClick={() => (diff ? closeDiff() : void showDiff(path))}
-            >
-              {diff ? 'Hide diff' : 'Show diff'}
-            </button>
-          </>
+            />
+          </span>
         )}
       </div>
+      {path && (
+        <div className="editor-crumbs" aria-hidden="true">
+          {path.split('/').map((seg, i, all) => (
+            <span key={i} className={i === all.length - 1 ? 'crumb-last' : undefined}>
+              {i > 0 && <Icon name="chevronRight" />}
+              {seg}
+            </span>
+          ))}
+        </div>
+      )}
       {error && (
         <p role="alert" className="error editor-error">
           {error}
         </p>
       )}
-      <div ref={host} className="editor-host" data-testid="editor-host" />
+      {board && path && draft !== undefined ? (
+        <Suspense fallback={<p className="muted editor-loading">Loading the board…</p>}>
+          <ExcalidrawEditor key={path} text={draft} onChange={edit} onSave={() => void save()} />
+        </Suspense>
+      ) : null}
+      {liveNote && !board ? (
+        <div className="live-edit-pill" role="status" data-testid="live-edit-pill">
+          <span className="live-edit-dot" aria-hidden="true" /> Assistant edited this file
+          <span className="live-plus">+{liveNote.added}</span>
+          {liveNote.removed ? <span className="live-minus">−{liveNote.removed}</span> : null}
+          <button type="button" className="link-btn" onClick={() => void showDiff(path ?? '')}>Show diff</button>
+          <button type="button" className="link-btn" data-testid="live-edit-dismiss" onClick={() => useWs.getState().dismissLive()}>Dismiss</button>
+        </div>
+      ) : null}
+      {shown?.length && !board && path ? (
+        <div className="agent-highlight-pill" role="status" data-testid="agent-highlight-pill">
+          <span>
+            Agent highlighted {shown.length} range{shown.length === 1 ? '' : 's'}
+          </span>
+          {/* Labels are untrusted model text: plain text only. Clicking one moves the caret to its lines. */}
+          <ul className="agent-highlight-labels" aria-label="Highlighted ranges">
+            {shown.map((r, i) => (
+              <li key={i}>
+                <button
+                  type="button"
+                  className="link-btn agent-highlight-label"
+                  onClick={() => {
+                    const ed = editor.current;
+                    if (!ed) return;
+                    ed.revealLineInCenter(r.startLine);
+                    ed.setPosition({ lineNumber: r.startLine, column: 1 });
+                    ed.focus();
+                  }}
+                >
+                  L{r.startLine}
+                  {r.endLine !== r.startLine ? `–${r.endLine}` : ''}
+                  {r.label ? ` ${r.label}` : ''}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="link-btn" onClick={() => clearHighlightsRef.current(path)}>
+            Clear
+          </button>
+        </div>
+      ) : null}
+      <div ref={host} className="editor-host" data-testid="editor-host" hidden={board} />
+      {!path && (
+        <div className="editor-empty">
+          <Icon name="logo" />
+          <p>Open a file to start editing.</p>
+          <ul>
+            <li>
+              <button type="button" onClick={() => pressKey('p', false)}>
+                <span>Quick open</span>
+                <kbd>Ctrl+P</kbd>
+              </button>
+            </li>
+            <li>
+              <button type="button" onClick={() => pressKey('p', true)}>
+                <span>Command palette</span>
+                <kbd>Ctrl+Shift+P</kbd>
+              </button>
+            </li>
+          </ul>
+        </div>
+      )}
+      {/* Portal: the panel's paint containment would make this fixed menu relative to (and clipped by) the panel. */}
+      {tabMenu && createPortal(
+        <ul className="ctx-menu" role="menu" aria-label="Tab actions" style={{ left: Math.min(tabMenu.x, window.innerWidth - 200), top: Math.min(tabMenu.y, window.innerHeight - 200) }}>
+          <li role="none"><button type="button" role="menuitem" onClick={() => close(tabMenu.path)}>Close</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => closeMany(tabs.filter((t) => t.path !== tabMenu.path).map((t) => t.path))}>Close others</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => closeMany(tabs.map((t) => t.path))}>Close all</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => copyText(absPath(tabMenu.path))}>Copy path</button></li>
+          <li role="none"><button type="button" role="menuitem" onClick={() => copyText(tabMenu.path)}>Copy relative path</button></li>
+        </ul>,
+        document.body,
+      )}
+      {review ? <ProposedDiff key={review.patchId} review={review} language={langFor(review.path)} theme={themeName()} onClose={() => setReview(null)} onDecided={(d) => {
+        // Claude Code writes an accepted edit itself: when it lands, open the file and mark the changed lines.
+        if (d === 'approve' && review.source === 'ide') void useWs.getState().expectChange(review.path);
+      }} /> : null}
       {diff && (
         <section className="diff" aria-label={`Git diff for ${diff.path}`}>
-          <pre data-testid="git-diff">{diff.diff || 'No changes against HEAD.'}</pre>
+          <DiffHunks useWs={useWs} />
           {diff.truncated && <p className="muted">Diff truncated.</p>}
         </section>
       )}
+    </div>
+  );
+}
+
+/** The diff, split into changes; each unstaged change can be undone on its own. Diff text is shown as plain text only. */
+function DiffHunks({ useWs }: { useWs: WorkspaceStore }) {
+  const diff = useWs((s) => s.diff);
+  const staged = useWs((s) => s.diffStaged);
+  const [note, setNote] = useState<string | null>(null);
+  if (!diff) return null;
+  if (!diff.diff) return <pre data-testid="git-diff">No changes against HEAD.</pre>;
+  const { head, hunks } = parseHunks(diff.diff);
+  return (
+    <div data-testid="git-diff" className="diff-hunks">
+      {head ? <pre className="diff-head">{head}</pre> : null}
+      {hunks.map((h, i) => {
+        const [at = '', ...body] = h.text.split('\n');
+        return (
+          <div key={`${i}:${h.newStart}`} className="diff-hunk">
+            <div className="diff-hunk-head">
+              <code>{at}</code>
+              {!staged && !diff.truncated ? (
+                <button type="button" className="btn small ghost diff-revert" title="Put this change back to how it was in the last commit" onClick={async () => setNote(await useWs.getState().revertHunk(i))}>
+                  Revert this change
+                </button>
+              ) : null}
+            </div>
+            <pre>
+              {body.map((l, j) => (
+                <span key={j} className={l.startsWith('+') ? 'dl-add' : l.startsWith('-') ? 'dl-del' : l.startsWith('\\') ? 'dl-meta' : undefined}>
+                  {l || ' '}
+                </span>
+              ))}
+            </pre>
+          </div>
+        );
+      })}
+      {note ? <p className="small proof-error" role="alert">{note}</p> : null}
     </div>
   );
 }

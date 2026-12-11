@@ -1,0 +1,246 @@
+/* Orbyte layout rules (round 8, 2026-12-09). Loaded after design.css, so equal-specificity rules here win.
+   Scope: the window never scrolls, every pane that can overflow scrolls with a visible thin scrollbar, the title bar is
+   one row that shrinks (tabs scroll, the search pill collapses to an icon), and panes adapt to their own width with
+   container queries. Only the Orbyte design exists; `:root[data-design]` keeps these rules above the older ones. */
+
+/* ── Window: one screen. `clip` (not `hidden`) also stops focus/scrollIntoView from scrolling the shell itself ── */
+:root[data-design] :is(.projects-root, .project-views, .project-view) { overflow: clip; }
+:root[data-design] .workbench { overflow: clip; min-width: 0; }
+
+/* ── Scrollbars: thin and themed, a little stronger than before so they read on every surface ── */
+:root[data-design] * { scrollbar-color: color-mix(in srgb, var(--text-primary) 28%, transparent) transparent; }
+:root[data-design] *:hover { scrollbar-color: color-mix(in srgb, var(--text-primary) 42%, transparent) transparent; }
+
+/* ── Status bar: always one line; the session chips clip before anything wraps ── */
+:root[data-design] .workbench > .statusbar { flex-wrap: nowrap; overflow: hidden; height: var(--bento-status-h, 24px); min-height: 0; container-type: inline-size; }
+:root[data-design] .workbench > .statusbar > * { flex-shrink: 0; }
+:root[data-design] .workbench > .statusbar > [role='status'] { flex: 0 1 auto; min-width: 16ch; overflow: hidden; flex-wrap: nowrap; }
+:root[data-design] .workbench > .statusbar > [role='status'] > .danger { min-width: 14ch; }
+:root[data-design] .workbench > .statusbar > [role='status'] > .status-version { flex-shrink: 1; min-width: 13ch; overflow: hidden; text-overflow: ellipsis; }
+/* The session chips scroll sideways (no bar) instead of being cut; a narrow bar drops them for the status text. */
+:root[data-design] .workbench > .statusbar > .status-line { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+@container (max-width: 620px) {
+  :root[data-design] .workbench > .statusbar > .status-line { display: none; }
+  :root[data-design] .workbench > .statusbar > [role='status'] { flex: 1 1 auto; }
+}
+:root[data-design] .workbench > .statusbar > .status-end { flex: 0 0 auto; margin-left: auto; }
+
+/* ══ Title bar ═══════════════════════════════════════════════════════════════════════════════════
+   brand + menus + project tabs | search pill (centred in the free space) | side tabs, layout switch, settings.
+   Flex, not grid: every group can shrink to its minimum, nothing overlaps. */
+:root[data-design] .projects-root .workbench > .topbar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: visible; }
+/* The tab strip absorbs the shrink of this row (brand and menus keep their size); the search pill shrinks faster. */
+:root[data-design] .topbar > .brand-row { flex: 0 1 auto; min-width: 0; gap: var(--space-2); }
+:root[data-design] .topbar > .brand-row > :is(.brand, .menubar) { flex: none; }
+:root[data-design] .topbar > .topbar-title {
+  flex: 0 4 240px; min-width: var(--control-h-md); margin-inline: auto; padding: 0;
+  border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; container-type: inline-size;
+}
+:root[data-design] .topbar > .topbar-right { flex: 0 0 auto; min-width: 0; }
+:root[data-design] .workbench[data-view='chat'] > .topbar > .topbar-right { margin-left: auto; flex-shrink: 1; }
+@media (max-width: 900px) { :root[data-design] .topbar .brand { font-size: 0; gap: 0; } }
+/* Below 600px the tabs and menus hide; the row is just the logo and must keep its size. */
+@media (max-width: 600px) { :root[data-design] .topbar > .brand-row { min-width: min-content; flex-shrink: 0; } }
+
+/* Search: one compact pill (opens Go to File). The hint hides first, then the text; the icon always stays. */
+:root[data-design] .topbar .title-pill {
+  width: 100%; min-width: 0; height: var(--control-h-md); padding: 0 4px 0 10px; gap: 6px; justify-content: flex-start;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--surface-2); box-shadow: none; color: var(--text-muted);
+}
+:root[data-design] .topbar .title-pill:hover { border-color: var(--border-strong); background: var(--surface-3); color: var(--text-primary); }
+:root[data-design] .topbar .title-pill > span { display: block; flex: 1 1 auto; min-width: 0; font-size: var(--text-sm); }
+:root[data-design] .topbar .title-pill > kbd { display: inline-block; flex: none; padding: 0 6px; border: 0; background: var(--surface-3); color: var(--text-muted); font-size: var(--text-2xs); line-height: 18px; }
+:root[data-design] .topbar .title-pill > .icon { width: var(--icon-sm); height: var(--icon-sm); }
+@container (max-width: 170px) { :root[data-design] .topbar .title-pill > kbd { display: none; } }
+@container (max-width: 130px) {
+  :root[data-design] .topbar .title-pill > span { display: none; }
+  :root[data-design] .topbar .title-pill { justify-content: center; padding: 0; }
+}
+
+/* Project tabs: dot + name; they shrink to a stub, then the strip scrolls and a ▾ menu lists every project. */
+:root[data-design] .topbar .project-tabs { flex: 0 1 auto; min-width: 0; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-2); }
+:root[data-design] .topbar .project-tablist { flex: 0 1 auto; min-width: 0; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+:root[data-design] .topbar .project-tab {
+  /* 112px keeps at least ~80px of name readable before the strip scrolls instead. */
+  position: relative; flex: 0 1 auto; min-width: 112px; max-width: 200px; height: 26px; margin: 0; padding: 0;
+  display: inline-flex; align-items: center; border: 1px solid transparent; border-radius: var(--radius-pill);
+  background: transparent; box-shadow: none; color: var(--text-secondary); font-weight: var(--weight-medium);
+}
+:root[data-design] .topbar .project-tab:hover { background: var(--hover-bg); color: var(--text-primary); }
+:root[data-design] .topbar .project-tab[data-active] { height: 26px; background: var(--surface-3); border-color: var(--border-subtle); color: var(--text-primary); box-shadow: none; }
+:root[data-design] .topbar .project-tab[data-colored][data-active] { box-shadow: inset 0 -2px 0 var(--proj-color); }
+:root[data-design] .topbar .project-tab-main {
+  flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px;
+  border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; font-size: var(--text-sm); cursor: pointer;
+}
+:root[data-design] .topbar .project-tab[data-active] .project-tab-main { padding-right: 4px; }
+:root[data-design] .topbar .project-tab-main:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+:root[data-design] .topbar .project-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design] .topbar .project-tab-count {
+  flex: none; min-width: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-solid);
+  font: var(--weight-semibold) var(--text-2xs) / 16px var(--font-ui); text-align: center; letter-spacing: 0; text-transform: none;
+}
+/* Close: part of the active tab; on other tabs it floats over the end of the name while hovered (no width jump). */
+:root[data-design] .topbar .project-tab-close {
+  flex: none; width: 20px; height: 20px; min-width: 20px; min-height: 20px; margin-right: 3px; padding: 0 !important;
+  display: inline-grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); opacity: 0;
+}
+:root[data-design] .topbar .project-tab:not([data-active]) .project-tab-close { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); margin: 0; background: var(--surface-3); }
+:root[data-design] .topbar .project-tab:is(:hover, :focus-within, [data-active]) .project-tab-close { opacity: 1; }
+:root[data-design] .topbar .project-tab-close:hover { background: var(--hover-bg); color: var(--text-primary); }
+:root[data-design] .topbar :is(.project-all-btn, .project-tab-add) {
+  flex: none; width: 26px; height: 26px; min-width: 26px; min-height: 26px; padding: 0; display: inline-grid; place-items: center;
+  border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-muted); cursor: pointer;
+}
+:root[data-design] .topbar :is(.project-all-btn, .project-tab-add):hover,
+:root[data-design] .topbar .project-all-btn[aria-expanded='true'] { background: var(--hover-bg); color: var(--text-primary); }
+:root[data-design] .topbar :is(.project-all-btn, .project-tab-add) .icon { width: var(--icon-sm); height: var(--icon-sm); }
+:root[data-design] .topbar .project-all { position: relative; flex: none; display: inline-flex; }
+:root[data-design] .project-all-menu {
+  position: absolute; top: calc(100% + 6px); right: auto; left: 0; z-index: 60; min-width: 220px; max-width: 320px;
+  max-height: min(60vh, 420px); overflow-y: auto; padding: 4px; background: var(--surface-raised, var(--surface-2)); box-shadow: var(--shadow-menu);
+}
+:root[data-design] .project-all-menu button { display: flex; align-items: center; gap: 8px; min-height: var(--control-h-md); padding: 0 8px; border-radius: var(--radius-sm); }
+:root[data-design] .project-all-menu button[aria-checked='true'] { background: var(--accent-soft); }
+:root[data-design] .project-all-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+:root[data-design] .project-all-menu kbd { flex: none; margin-left: auto; padding: 0 6px; border: 0; background: var(--surface-3); color: var(--text-muted); font-size: var(--text-2xs); line-height: 18px; }
+:root[data-design] .project-all-menu .project-dot[style]:not([data-running]) { background: var(--proj-color); }
+
+/* Side-pane tabs (Agent layout, right of the title bar): labels at wide widths, icons below 1240px. */
+:root[data-design] .topbar .side-tablist { flex: 0 1 auto; min-width: 0; }
+:root[data-design] .topbar .side-tab { flex: none; white-space: nowrap; }
+
+/* ══ Agent layout ════════════════════════════════════════════════════════════════════════════════
+   The docked side pane never takes the room the conversation needs: with the chat sidebar showing (>1000px) the
+   Assistant keeps ~780px, without it ~520px; the side pane keeps at least 300px. The splitter still resizes within that. */
+@media (min-width: 601px) {
+  :root[data-design] .workbench[data-view='chat']:not([data-sidefull]):not([data-sideclosed]) {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, min(var(--side-width), 100vw - 780px), 70vw);
+  }
+}
+@media (min-width: 601px) and (max-width: 1000px) {
+  :root[data-design] .workbench[data-view='chat']:not([data-sidefull]):not([data-sideclosed]) {
+    grid-template-columns: minmax(0, 1fr) clamp(280px, min(var(--side-width), 100vw - 520px), 60vw);
+  }
+}
+/* Code holds a file tree and an editor side by side, so it gets a wider minimum. */
+@media (min-width: 601px) and (max-width: 1000px) {
+  :root[data-design] .workbench[data-view='chat'][data-side='code']:not([data-sidefull]):not([data-sideclosed]) {
+    grid-template-columns: minmax(0, 1fr) clamp(400px, min(var(--side-width), 100vw - 440px), 60vw);
+  }
+}
+@media (min-width: 1001px) {
+  :root[data-design] .workbench[data-view='chat'][data-side='code']:not([data-sidefull]):not([data-sideclosed]) {
+    grid-template-columns: minmax(0, 1fr) clamp(440px, min(var(--side-width), 100vw - 700px), 70vw);
+  }
+}
+
+/* Pane header over the side pane: one line. The title truncates; the buttons drop their labels as the pane narrows. */
+:root[data-design] .workbench > .side-tabs { container-type: inline-size; flex-wrap: nowrap; min-width: 0; }
+:root[data-design] .side-tabs > .side-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+:root[data-design] .side-tabs .side-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design] .side-tabs > .side-actions { flex: 0 0 auto; min-width: 0; flex-wrap: nowrap; gap: 4px; }
+:root[data-design] .side-tabs .side-full { gap: 6px; white-space: nowrap; }
+:root[data-design] .side-tabs .side-full .icon { width: var(--icon-sm); height: var(--icon-sm); }
+@container (max-width: 560px) {
+  :root[data-design] .side-tabs .side-full .side-btn-text { display: none; }
+  :root[data-design] .side-tabs .side-full { width: var(--control-h-md); padding: 0; justify-content: center; }
+}
+@container (max-width: 420px) {
+  :root[data-design] .side-tabs .side-subtab .side-btn-text { display: none; }
+  :root[data-design] .side-tabs .side-subtab { padding: 3px 8px; }
+}
+@container (max-width: 250px) { :root[data-design] .side-tabs .side-title-text { display: none; } }
+
+/* ══ Changes (session) pane: scrolls; sections fold ══════════════════════════════════════════════ */
+:root[data-design] .panel-body-fill > .session-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; max-width: none; gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-6); }
+:root[data-design] .session-panel > .sp-section { flex: none; width: 100%; max-width: 760px; min-width: 0; }
+:root[data-design] .session-panel .sp-h-row { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); min-height: 28px; margin: 0 0 var(--space-1); }
+:root[data-design] .session-panel .sp-h,
+:root[data-design] .session-panel .sp-h:first-child { margin: 0; }
+:root[data-design] .sp-fold {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: -4px; padding: 2px 6px 2px 2px; border: 0; border-radius: var(--radius-sm);
+  background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer;
+}
+:root[data-design] .sp-fold:hover { background: var(--hover-bg); color: var(--text-primary); }
+:root[data-design] .sp-fold:focus-visible { outline: var(--focus-ring); outline-offset: 0; }
+:root[data-design] .sp-fold .icon { width: 12px; height: 12px; transition: transform var(--duration-fast, 120ms) var(--ease-out, ease-out); }
+:root[data-design] .sp-section[data-folded] .sp-fold .icon { transform: rotate(-90deg); }
+:root[data-design] .sp-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+:root[data-design] .sp-body > p.small { margin: 0; padding: 0 var(--space-2); }
+@media (prefers-reduced-motion: reduce) { :root[data-design] .sp-fold .icon { transition: none; } }
+
+/* ══ Assistant ══════════════════════════════════════════════════════════════════════════════════ */
+/* Composer toolbar: every control centred on one line, same height, same gaps. */
+:root[data-design] .asst .composer-box .composer-bar { align-items: center; gap: 6px; }
+:root[data-design] .asst .composer-box .composer-bar > * { align-self: center; }
+:root[data-design] .asst .composer-bar > .composer-info {
+  display: inline-grid; place-items: center; flex: none; width: var(--control-h-md); height: var(--control-h-md);
+  margin: 0; line-height: 0; vertical-align: middle; border-radius: 50%;
+}
+:root[data-design] .asst .composer-bar > .composer-info:hover { color: var(--text-primary); background: var(--hover-bg); }
+:root[data-design] .asst .composer-bar .icon-btn { width: var(--control-h-md); height: var(--control-h-md); min-width: var(--control-h-md); min-height: var(--control-h-md); }
+:root[data-design] .asst .composer-bar .icon-btn.send { width: 32px; height: 32px; min-width: 32px; min-height: 32px; }
+/* Include-open-file chip: normal text; the accent only on hover. */
+:root[data-design] .asst .composer-box .composer-bar > .file-chip.mode-pill,
+:root[data-design] .asst .composer-box .composer-bar > .file-chip.mode-pill[aria-pressed='true'] { color: var(--text-secondary); background: transparent; }
+:root[data-design] .asst .composer-box .composer-bar > .file-chip > span { font-family: var(--font-ui); font-size: var(--text-sm); color: inherit; }
+:root[data-design] .asst .composer-box .composer-bar > .file-chip.mode-pill:hover { color: var(--accent-solid); background: var(--hover-bg); }
+
+/* History popover: one accent ring on the search field; the list scrolls with a visible bar. */
+:root[data-design] .hist-menu { max-height: min(70vh, 560px); }
+:root[data-design] .hist-menu .hist-search,
+:root[data-design] .hist-menu .hist-search:focus { outline: none; box-shadow: none; }
+:root[data-design] .hist-menu .hist-search:focus-visible { outline: none; border-color: var(--accent-solid); box-shadow: none; }
+:root[data-design] .hist-menu .hist-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+/* Full Assistant view (IDE): the context column scrolls as a whole; the Chats card takes the rest and scrolls itself. */
+:root[data-design] .workbench:not([data-view='chat']):not([data-view='workspace']) .asst-side { min-height: 0; overflow-y: auto; }
+:root[data-design] .workbench:not([data-view='chat']):not([data-view='workspace']) .asst-side > * { flex-shrink: 0; }
+:root[data-design] .workbench:not([data-view='chat']):not([data-view='workspace']) .asst-side > .side-card.grow { flex: 1 1 auto; min-height: 180px; overflow-y: auto; }
+/* Assistant docked beside a live Board (IDE): a dock like in the workspace view, not the full view with its context column. */
+:root[data-design] .workbench[data-view='draw'][data-boardlive] .asst { grid-template-columns: minmax(0, 1fr); }
+:root[data-design] .workbench[data-view='draw'][data-boardlive] .asst-side { display: none; }
+:root[data-design] .workbench[data-view='draw'][data-boardlive] .asst-new { display: inline-grid; }
+@media (min-width: 601px) {
+  :root[data-design] .workbench[data-view='draw'][data-boardlive] { grid-template-columns: clamp(340px, var(--dock-width), 40vw) minmax(0, 1fr); }
+}
+/* One New Chat: the column's button. The search field's "+" is the Agent layout's (it has no button there). */
+:root[data-design] .workbench:not([data-view='chat']) .side-search > .icon-btn { display: none; }
+:root[data-design] .workbench:not([data-view='chat']) .side-search { padding-right: 12px; }
+
+/* Nested forks in the flat chat list and the history popover. */
+:root[data-design] :is(.hist-flat, .hist-list) [data-fork] { padding-left: calc(var(--fork-depth, 1) * 14px); }
+:root[data-design] :is(.hist-flat, .hist-list) .fork-mark { display: inline-flex; flex: none; color: var(--text-muted); }
+:root[data-design] :is(.hist-flat, .hist-list) .fork-mark .icon { width: 12px; height: 12px; }
+:root[data-design] .hist-list .hist-title { display: block; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design] .hist-list .hist-title > .fork-mark { margin-right: 6px; vertical-align: -1px; }
+:root[data-design] .hist-list .hist-open { min-width: 0; }
+
+/* Usage footer (Agent sidebar): label, state and link on one line. The label is the display face in caps and the other
+   two are the UI face, so centring their boxes still left "Off" sitting low: the off row aligns on the text baseline,
+   with one line-height and no padding-block, so every glyph shares the same baseline. */
+:root[data-design] .workbench[data-view='chat'] .asst-side > .usage-card.usage-foot { align-items: center; }
+:root[data-design] .workbench[data-view='chat'] .asst-side > .usage-card.usage-foot.usage-off { align-items: baseline; }
+:root[data-design] .usage-foot.usage-off :is(.side-h, .usage-off-note, .link-btn) { line-height: 20px; align-self: baseline; padding-block: 0; vertical-align: baseline; }
+
+/* Narrow side panes: section heads wrap their actions under the title; card grids never ask for more than the pane. */
+:root[data-design] form.browser-bar { flex-wrap: wrap; row-gap: 6px; border-radius: 18px; }
+:root[data-design] .browser-bar .browser-address { flex: 1 1 180px; min-width: 0; }
+:root[data-design] .browser-links { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+:root[data-design] .cc-group { min-width: 0; max-width: 100%; }
+:root[data-design] .skills-section-head { flex-wrap: wrap; }
+:root[data-design] .skills-section-title { flex: 1 1 260px; }
+:root[data-design] .help-keys { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+:root[data-design] .skills-orbyte .skill-cards { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+
+/* Editor empty state in a narrow pane: the shortcut cards shrink with it. */
+:root[data-design] .editor-empty { min-width: 0; max-width: 100%; padding-inline: var(--space-3); box-sizing: border-box; }
+:root[data-design] .editor-empty > * { max-width: 100%; min-width: 0; }
+/* At a 720px window the Code side pane's editor half is ~200px: the shortcut rows wrap the key under the label instead
+   of pushing past the pane (it used to overflow by ~8px), and the list takes the full inner width. */
+:root[data-design] .editor-empty { text-align: center; }
+:root[data-design] .editor-empty ul { width: min(280px, 100%); }
+:root[data-design] .editor-empty button { flex-wrap: wrap; column-gap: var(--space-2); row-gap: 2px; height: auto; min-height: 32px; padding-block: 4px; text-align: left; }
+:root[data-design] .editor-empty button > span { min-width: 0; overflow-wrap: anywhere; }
+:root[data-design] .editor-empty button > kbd { white-space: nowrap; margin-inline-start: auto; }

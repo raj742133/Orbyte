@@ -47,6 +47,41 @@ export function backupDatabase(db: DatabaseSync, file: string, backupsDir: strin
   return target;
 }
 
+/**
+ * Remove one secret row from every backup copy, zero the freed pages and compact the file, so a deleted secret's
+ * ciphertext does not survive in `backups/`. A backup that predates the table, or cannot be opened, is skipped
+ * (it holds no row to scrub). Returns how many backups were rewritten.
+ */
+export function scrubBackups(backupsDir: string, secretId: string): number {
+  if (!existsSync(backupsDir)) return 0;
+  let n = 0;
+  for (const f of readdirSync(backupsDir).filter((x) => x.endsWith('.bak'))) {
+    const path = join(backupsDir, f);
+    let db: DatabaseSync | null = null;
+    try {
+      db = new DatabaseSync(path);
+      db.exec('PRAGMA secure_delete = ON');
+      const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'secret_refs'").get();
+      if (!has) continue;
+      db.prepare('DELETE FROM secret_refs WHERE id = ?').run(secretId);
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      db.exec('VACUUM');
+      n++;
+    } catch {
+      /* unreadable backup: leave it alone */
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        /* ignore */
+      }
+      // A backup opened read-write may leave empty -wal/-shm files behind.
+      for (const s of ['-wal', '-shm']) rmSync(path + s, { force: true });
+    }
+  }
+  return n;
+}
+
 function openReadOnly(file: string): DatabaseSync | null {
   try {
     return new DatabaseSync(file, { readOnly: true });

@@ -1,9 +1,9 @@
 // break-ui: worst-case data swapped in at the IPC boundary (main-side handlers), never by editing markup.
 // Each state is screenshotted at the minimum window size and at 200% zoom, and must not overflow horizontally.
-import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
 
 // Realistic, not random: the longest reasons db.ts actually produces, with a real Windows backup path.
 const WORST_INFO = {
@@ -29,7 +29,7 @@ let page: Page;
 test.afterEach(async () => app?.close());
 
 async function boot(state: keyof typeof STATES) {
-  const env = { ...process.env, ORBYTE_USER_DATA_DIR: mkdtempSync(join(tmpdir(), 'orbyte-worst-')) } as Record<string, string>;
+  const env = { ...process.env, ORBYTE_USER_DATA_DIR: makeTempDir(join(tmpdir(), 'orbyte-worst-')) } as Record<string, string>;
   delete env['ELECTRON_RENDERER_URL'];
   app = await electron.launch({ args: ['.'], env });
   page = await app.firstWindow();
@@ -44,6 +44,8 @@ async function boot(state: keyof typeof STATES) {
         ipcMain.handle('settings:update', () => ({ ok: false, code: 'SAFE_MODE', message: s.updateError }));
       }
     }, s);
+    // The stubbed app info has no testRun flag, so mark the first-run tour as done to keep it from opening.
+    await page.evaluate(() => localStorage.setItem('orbyte:onboarded', '1'));
     await page.reload();
     await page.waitForSelector('.workbench');
   }
@@ -53,6 +55,7 @@ async function noHorizontalOverflow() {
   const over = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('.statusbar, .statusbar *, .settings, .settings *, .topbar, .topbar *')]
       .filter((el) => {
+        if (el.closest('.visually-hidden')) return false; // screen-reader text is clipped on purpose
         const cs = getComputedStyle(el);
         // Deliberate ellipsis is fine as long as a readable stub remains and the full text is on hover.
         if (el.scrollWidth <= el.clientWidth + 1 || cs.overflowX === 'auto') return false;
@@ -82,3 +85,6 @@ for (const state of Object.keys(STATES) as Array<keyof typeof STATES>) {
     });
   }
 }
+
+// Remove this file's temp dirs (workspace, user data) after the app has closed.
+test.afterAll(() => cleanupTempDirs());
