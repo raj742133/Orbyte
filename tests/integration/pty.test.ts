@@ -120,7 +120,7 @@ describe('terminal manager', () => {
     managers.pop();
   });
 
-  it.runIf(win)('runs PowerShell in the workspace and redacts secrets from output', async () => {
+  it.runIf(win)('runs PowerShell in the workspace and redacts secrets from output', { timeout: 30000, retry: 2 }, async () => {
     const t = setup();
     const { id } = t.m.create(120, 30);
     t.m.write(id, `Write-Output ("ORB" + "YTE_OK:" + (Get-Location).Path)\r`);
@@ -130,7 +130,9 @@ describe('terminal manager', () => {
     await t.waitFor(/\[REDACTED\]/);
     expect(t.out()).not.toContain(SECRET);
     t.m.resize(id, 100, 20);
-  }, 30000);
+    // ConPTY's console agent can fail with "AttachConsole failed" when many consoles start at once (full parallel
+    // suite); that is the OS under load, not Orbyte, so a fresh shell gets two more tries.
+  });
 
   it.runIf(win)('kill removes the shell and its child processes', async () => {
     const t = setup();

@@ -21,7 +21,7 @@ export interface ClientDeps {
   passEnv?: AgentCliDeps['passEnv'];
   /** Loopback MCP config exposing this project's preview tools to the Claude CLI. */
   mcpConfig?: () => Promise<string | null>;
-  testTools?: () => Record<string, unknown> | null;
+  testTools?: (taskId: string | undefined) => Record<string, unknown> | null;
   /** One-shot text job: the Claude CLI runs with no tools and no saved session. */
   isolated?: boolean;
   /** Per-run overrides from the Assistant composer. */

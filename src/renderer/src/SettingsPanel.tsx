@@ -7,6 +7,8 @@ import { specFromEvent } from './voice-hold';
 import type { GithubState } from '../../shared/schemas/github';
 import type { AppStore } from './store';
 import { AgentSetup } from './AgentSetup';
+import { TestingTools } from './TestingTools';
+import { StorageSettings } from './StorageSettings';
 import { OPEN_ONBOARDING_EVENT } from './Onboarding';
 
 export const SETTINGS_PANEL_ID = 'settings-panel';
@@ -223,6 +225,7 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           </h3>
           <p className="settings-hint">Orbyte runs the Claude Code and Antigravity CLIs installed on this computer, with their own sign-in. It never installs them and never reads that sign-in.</p>
           <AgentSetup />
+          <TestingTools />
           <button type="button" className="btn small settings-tour" onClick={() => { onClose(); window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT)); }}>
             <Icon name="sparkles" /> Open the welcome tour
           </button>
@@ -327,6 +330,12 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
             <Icon name="user" /> Accounts
           </h3>
           <GithubAccount clientId={settings.githubClientId} onClientId={(v) => update({ githubClientId: v })} />
+          </section>
+          <section className="settings-card" id="settings-storage">
+          <h3 className="settings-section">
+            <Icon name="trash" /> Storage
+          </h3>
+          <StorageSettings />
           </section>
           {error && (
             <p className="error" role="alert">
