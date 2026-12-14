@@ -471,14 +471,14 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
 .settings { background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 12px; box-shadow: var(--shadow-overlay); }
 
 /* Light theme: candy accents are too pale as text/lines on white — use deeper hues there. */
-/* light accents */
-[data-theme='light'][data-accent='blue'] { --accent-solid: #1f6feb; --accent-on: #ffffff; }
-[data-theme='light'][data-accent='red'] { --accent-solid: #c8381c; --accent-on: #ffffff; }
-[data-theme='light'][data-accent='green'] { --accent-solid: #1a7f37; --accent-on: #ffffff; }
+/* light accents: each ≥4.5:1 as text on the warm field and every surface (links, tabs, counts), and with white on top. */
+[data-theme='light'][data-accent='blue'] { --accent-solid: #185bc5; --accent-on: #ffffff; }
+[data-theme='light'][data-accent='red'] { --accent-solid: #b3311a; --accent-on: #ffffff; }
+[data-theme='light'][data-accent='green'] { --accent-solid: #17703a; --accent-on: #ffffff; }
 [data-theme='light'][data-accent='purple'] { --accent-solid: #6f42c1; --accent-on: #ffffff; }
-[data-theme='light'][data-accent='amber'] { --accent-solid: #9a6700; --accent-on: #ffffff; }
-[data-theme='light'][data-accent='pink'] { --accent-solid: #bf3989; --accent-on: #ffffff; }
-[data-theme='light'][data-accent='teal'] { --accent-solid: #0b7a70; --accent-on: #ffffff; }
+[data-theme='light'][data-accent='amber'] { --accent-solid: #835800; --accent-on: #ffffff; }
+[data-theme='light'][data-accent='pink'] { --accent-solid: #a8307a; --accent-on: #ffffff; }
+[data-theme='light'][data-accent='teal'] { --accent-solid: #0a6b62; --accent-on: #ffffff; }
 [data-theme='light'][data-accent='mono'] { --accent-solid: #2a2a30; --accent-on: #ffffff; }
 
 /* ══ Orbyte (data-design="bento", the only design) ═════════════════════════════════════════════════
@@ -528,7 +528,7 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
   --panel-bg: #fbf9f5;
   --text-primary: #1e1b16;
   --text-secondary: #4a453c;
-  --text-muted: #757064;
+  --text-muted: #625d55; /* the Orbyte palette step below sets the same value */
   --border-subtle: #ddd6c8;
   --border-strong: #c3baa8;
   --bento-tile-shadow: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 10px 24px -16px rgb(70 55 30 / 0.45);
@@ -794,7 +794,15 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
 [data-design='bento'] .asst-empty-title { font-size: 30px; font-weight: var(--weight-bold); letter-spacing: -0.03em; }
 [data-design='bento'] .code { border-radius: 12px; }
 [data-design='bento'] :is(.meter-bar, .meter-bar > *) { border-radius: 3px; }
-[data-design='bento'] .workbench[data-view='chat'] .asst-side { background: var(--surface-1); border-right: 0; border-radius: var(--radius-panel); margin: 8px; }
+[data-design='bento'] .workbench[data-view='chat'] .asst-side { background: var(--surface-1); border-right: 0; border-radius: var(--radius-panel); margin: 0; }
+/* The Assistant region is a bare container in every view: the conversation card (and in the Agent layout the sidebar)
+   are the tiles. It used to be a tile around a card, so the Assistant sat 10px inside its own frame, out of line with
+   the Explorer and Editor tiles beside it, and the Agent sidebar sat 10px below the side pane. */
+[data-design='bento'] .workbench > .panel.area-assistant { border: 0; background: transparent; box-shadow: none; overflow: visible; }
+[data-design='bento'] .workbench > .panel.area-assistant > .panel-body { padding: 0; }
+[data-design='bento'] .workbench > .area-assistant .asst-main {
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--panel-bg); box-shadow: var(--bento-tile-shadow);
+}
 
 /* ── Settings: big rounded sheet, left-bar nav ── */
 [data-design='bento'] :is(.settings, .finder) {
@@ -837,7 +845,8 @@ button.astryx-button[aria-disabled='true'] {
 
 /* Orbyte palettes get their own muted/faint steps (their surfaces differ from the base ones). */
 [data-design='bento'][data-theme='dark'] { --text-faint: #968f83; }
-[data-design='bento'][data-theme='light'] { --text-muted: #67625a; --text-faint: #6e695f; }
+/* Light muted: ≥4.5:1 on the field, the darker status strip (#dfdacf) and every surface; #67625a was 4.34 on the strip. */
+[data-design='bento'][data-theme='light'] { --text-muted: #625d55; --text-faint: #6e695f; }
 
 /* Usage meters: the track must show on light surfaces. */
 .meter-bar { background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
@@ -946,7 +955,7 @@ button.astryx-button[aria-disabled='true'] {
 [data-design='bento'] .editor-empty { margin: 8px; border: 1px dashed var(--border-strong); border-radius: 16px; background: var(--surface-1); }
 
 /* Explorer + source control: rows as rounded chips, groups as cards. */
-[data-design='bento'] .tree-row { margin: 1px 4px; border-radius: 8px; }
+[data-design='bento'] .tree-row { width: calc(100% - 8px); margin: 1px 4px; border-radius: 8px; } /* width minus the side margins: no sideways overflow */
 [data-design='bento'] .tree-row:hover { background: var(--hover-bg); }
 [data-design='bento'] .scm-group { margin: 8px; padding: 4px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-subtle); }
 [data-design='bento'] .scm-row { border-radius: 8px; }
@@ -973,7 +982,9 @@ button.astryx-button[aria-disabled='true'] {
 [data-design='bento'] .scm-publish .scm-commit, [data-design='bento'] .scm > .scm-commit {
   background: var(--accent-solid); border-color: transparent; color: var(--accent-on);
 }
-[data-design='bento'] .scm-more { gap: 8px; padding: 0 8px; }
+/* Flush with the message box and Commit above: one left edge for the whole commit stack. */
+[data-design='bento'] .scm-more { gap: 8px; padding: 0; }
+[data-design='bento'] .scm-more > p { margin: 0; color: var(--text-muted); line-height: 1.45; }
 [data-design='bento'] .scm-more .linklike {
   text-decoration: none; padding: 4px 12px; border-radius: 999px; background: var(--surface-3); color: var(--text-secondary);
 }
@@ -988,11 +999,15 @@ button.astryx-button[aria-disabled='true'] {
 [data-design='bento'] .workbench[data-view='chat'] .asst-main {
   border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-1); overflow: hidden;
 }
+[data-design='bento'] .workbench[data-view='chat'] :is(.asst-side, .asst-main) { box-shadow: var(--bento-tile-shadow); }
 [data-design='bento'] .workbench[data-view='chat'] .asst-head { padding-inline: var(--space-3) var(--space-2); border-bottom: 1px solid var(--border-subtle); }
 [data-design='bento'] .workbench[data-view='chat'] .asst-chat { width: min(100%, 860px); margin-inline: auto; padding: 8px 12px; }
 [data-design='bento'] .workbench[data-view='chat'] .history-row { border-radius: 10px; margin: 1px 0; }
 [data-design='bento'] .workbench[data-view='chat'] .history-row:hover { background: var(--hover-bg); }
 [data-design='bento'] .workbench[data-view='chat'] .composer { width: min(calc(100% - 24px), 860px); margin: 8px auto 12px; border-radius: 18px; box-shadow: var(--bento-tile-shadow); }
+/* Notices above the composer take the composer's width and edges. */
+[data-design='bento'] .composer-notice { margin: 8px 8px 0; }
+[data-design='bento'] .workbench[data-view='chat'] .composer-notice { width: min(calc(100% - 24px), 860px); margin: 8px auto 0; box-sizing: border-box; }
 [data-design='bento'] .workbench[data-view='chat'] .usage-card { border-radius: 14px; background: var(--surface-2); }
 
 /* Settings, finder, palette as bento cards. */
@@ -1753,6 +1768,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 /* Today */
 .today-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; }
 .today-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.today-title > .muted { margin: 0; }
 .today-title h3 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
 .today-sec { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
 .today-sec > p { margin: 0; }
@@ -1786,6 +1802,8 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
   border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-0); color: var(--text-primary); font: inherit; font-size: var(--text-sm);
 }
 .notion-row .todo-input:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+/* The action keeps its own width next to the field (it was stretched to half the row). */
+.notion-row > .btn { flex: none; width: auto; min-height: var(--control-h-md); }
 .notion-inline-msg { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Missions view ── */
@@ -1802,7 +1820,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
   max-height: none; overflow: visible; display: flex; flex-direction: column; gap: var(--space-3);
   padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: none;
 }
-:root .missions-grid .proof-head { gap: var(--space-2); background: transparent; padding: 0; }
+:root .missions-grid .proof-head { gap: var(--space-2); background: transparent; padding: 0; min-height: var(--control-h-md); } /* heads line up whether or not they hold a button */
 .proof-title { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); }
 .proof-title .icon { width: var(--icon-sm); height: var(--icon-sm); color: var(--text-muted); }
 .missions-grid .proof-panel > p { margin: 0; }
@@ -1863,6 +1881,10 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .cc-group-head:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .cc-group-head .icon { width: var(--icon-sm); height: var(--icon-sm); flex: none; color: var(--text-muted); }
 .cc-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a narrow pane the hint gives way first, so the icons and the count stay inside the row. */
+.cc-group-head > .cc-group-name { flex: 0 1 auto; }
+.cc-group-head > .cc-group-hint { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-group-head > .cc-count { flex: none; }
 .cc-group-hint { font-weight: var(--weight-regular); white-space: nowrap; }
 .cc-group-head .cc-count { margin-left: auto; }
 .cc-group-items { list-style: none; margin: 2px 0 var(--space-2); padding: 0 0 0 var(--space-5); display: flex; flex-direction: column; gap: 2px; }
@@ -2158,8 +2180,9 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .setup-card { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-1); }
 .setup-card[data-state='missing'] { border-color: color-mix(in srgb, var(--status-warn) 45%, var(--border-subtle)); }
 .setup-card[data-state='signed-out'] { border-color: color-mix(in srgb, var(--accent-solid) 45%, var(--border-subtle)); }
-.setup-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.setup-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+/* Wraps in a narrow pane: the status pill drops under the name instead of squeezing it to one word per line. */
+.setup-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+.setup-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 18ch; }
 .setup-name strong { color: var(--text-primary); font-size: var(--text-md); }
 /* app.css gives .muted a margin; these newer blocks lay out their own spacing. */
 :is(.setup-card, .onboarding, .no-agent-card, .missions-setup, .cc-head, .agent-card) .muted { margin: 0; }
@@ -2245,8 +2268,10 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .cc-lean-note .icon { flex: none; width: var(--icon-sm); height: var(--icon-sm); margin-top: 2px; }
 .cc-pending { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-1)); border: 1px solid color-mix(in srgb, var(--accent-solid) 35%, var(--border-subtle)); }
 .cc-pending > .small { flex: 1 1 auto; color: var(--text-primary); }
-.cc-group-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.cc-group-row > .cc-group-head { flex: 1 1 auto; min-width: 0; }
+.cc-group-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
+/* The group name keeps room for itself; in a narrow pane Enable all / Disable all wrap under it instead of crushing it. */
+.cc-group-row > .cc-group-head { flex: 1 1 22ch; min-width: min(100%, 22ch); }
+.cc-group-row > :not(.cc-group-head) { margin-inline-start: auto; }
 .cc-group-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; padding-right: 8px; }
 .cc-group-actions .btn.small { padding-inline: 8px; }
 .cc-group[data-off] .cc-group-name { color: var(--text-muted); }
@@ -2583,7 +2608,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .msg:hover > .msg-actions, .msg:hover .msg-body > .msg-actions, .msg-actions:focus-within { opacity: 1; pointer-events: auto; }
 .msg-action {
   display: inline-flex; align-items: center; gap: 4px;
-  height: 22px; padding: 0 8px; border-radius: 999px;
+  height: var(--target-min, 24px); padding: 0 8px; border-radius: 999px; /* 24px: the minimum pointer target */
   border: 1px solid var(--border-subtle); background: var(--surface-1); color: var(--text-secondary);
   font-size: var(--text-xs); cursor: pointer;
 }
@@ -2653,7 +2678,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .cmdbar-listen-hint { grid-column: 2; font-size: var(--text-sm); color: var(--text-secondary); }
 .cmdbar-note { font-size: var(--text-sm); color: var(--text-secondary); }
 .cmdbar-plan[data-tone='error'] .cmdbar-notice { color: var(--text-primary); }
-.cmdbar-plan[data-tone='error'] { border-left: 3px solid var(--accent-solid); }
+.cmdbar-plan[data-tone='error'] { background: color-mix(in srgb, var(--status-danger) 8%, transparent); } /* a tint, not a side stripe */
 .cmdbar-notice { flex: 1; min-width: 0; line-height: 1.45; }
 .cmdbar-answer, .cmdbar-confirm { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
 .cmdbar-answer-text, .cmdbar-confirm-plan { margin: 0; font-size: var(--text-md); line-height: 1.5; color: var(--text-primary); overflow-wrap: anywhere; }
@@ -2682,3 +2707,23 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 @media (prefers-reduced-motion: reduce) {
   .pointer-ring, .pointer-arrow svg, .cmdbar-mic::after { animation: none; }
 }
+
+/* ── Contrast floor (layout audit 2026-12-11): secondary text stays ≥4.5:1 on tinted rows and hints ── */
+:is(.history-row[aria-current='true'] .side-item, .hist-item[aria-current='true'] .hist-open, .hist-open:hover, .side-item:hover) .muted {
+  color: color-mix(in srgb, var(--text-muted) 55%, var(--text-primary));
+}
+.menubar-hint { opacity: 1; color: var(--text-muted); }
+/* The finder field gets the same accent edge as every other focused field (it had outline: 0 and nothing else). */
+.finder-input:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-solid); }
+.cmdbar-input:focus-visible { border-bottom-color: var(--accent-solid); }
+/* Help sections: one text column. The lead sat 14px right of its title and the step list kept a marker gutter
+   with no markers, so a section showed three different left edges. Title, lead and body now share the column
+   right of the icon; steps and bullets show their markers in the gutter. */
+.help-h > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.help-lead { margin: 2px 0 0; padding: 0; text-indent: 0; }
+.help-section > :not(.help-h) { margin-inline-start: calc(32px + var(--space-3)); }
+.help-steps { list-style: decimal; }
+.help-list { list-style: disc; }
+@container help-pane (max-width: 520px) { .help-section > :not(.help-h) { margin-inline-start: 0; } }
+.cmdbar-confirm-actions kbd { opacity: 1; }
+[data-design='bento'] .statusbar .branch-chip { color: color-mix(in srgb, var(--accent-solid) 70%, var(--text-primary)); }

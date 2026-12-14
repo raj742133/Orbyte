@@ -19,6 +19,8 @@
 :root[data-design] .workbench > .statusbar > [role='status'] > .status-version { flex-shrink: 1; min-width: 13ch; overflow: hidden; text-overflow: ellipsis; }
 /* The session chips scroll sideways (no bar) instead of being cut; a narrow bar drops them for the status text. */
 :root[data-design] .workbench > .statusbar > .status-line { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* A chip cut at the edge fades out instead of leaving a lone dot. */
+:root[data-design] .workbench > .statusbar .status-line-list { mask-image: linear-gradient(to right, #000 calc(100% - var(--space-6)), transparent); }
 @container (max-width: 620px) {
   :root[data-design] .workbench > .statusbar > .status-line { display: none; }
   :root[data-design] .workbench > .statusbar > [role='status'] { flex: 1 1 auto; }
@@ -60,6 +62,15 @@
 /* Project tabs: dot + name; they shrink to a stub, then the strip scrolls and a ▾ menu lists every project. */
 :root[data-design] .topbar .project-tabs { flex: 0 1 auto; min-width: 0; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-2); }
 :root[data-design] .topbar .project-tablist { flex: 0 1 auto; min-width: 0; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* A scrolled strip fades at both ends instead of showing a tab cut to one letter. Sticky gradient caps, not mask-image:
+   a mask would also hide and block the tab's colour menu, which renders inside the strip. */
+:root[data-design] .topbar .project-tablist { scroll-padding-inline: var(--space-3); }
+:root[data-design] .topbar .project-tablist::before,
+:root[data-design] .topbar .project-tablist::after {
+  content: ''; position: sticky; z-index: 1; flex: none; align-self: stretch; width: var(--space-3); pointer-events: none;
+}
+:root[data-design] .topbar .project-tablist::before { left: 0; margin-right: calc(-1 * var(--space-3)); background: linear-gradient(to right, var(--chrome-bg), transparent); }
+:root[data-design] .topbar .project-tablist::after { right: 0; margin-left: calc(-1 * var(--space-3)); background: linear-gradient(to left, var(--chrome-bg), transparent); }
 :root[data-design] .topbar .project-tab {
   /* 112px keeps at least ~80px of name readable before the strip scrolls instead. */
   position: relative; flex: 0 1 auto; min-width: 112px; max-width: 200px; height: 26px; margin: 0; padding: 0;
@@ -82,7 +93,7 @@
 }
 /* Close: part of the active tab; on other tabs it floats over the end of the name while hovered (no width jump). */
 :root[data-design] .topbar .project-tab-close {
-  flex: none; width: 20px; height: 20px; min-width: 20px; min-height: 20px; margin-right: 3px; padding: 0 !important;
+  flex: none; width: var(--target-min, 24px); height: var(--target-min, 24px); min-width: var(--target-min, 24px); min-height: var(--target-min, 24px); margin-right: 1px; padding: 0 !important;
   display: inline-grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); opacity: 0;
 }
 :root[data-design] .topbar .project-tab:not([data-active]) .project-tab-close { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); margin: 0; background: var(--surface-3); }
@@ -155,6 +166,8 @@
 /* ══ Changes (session) pane: scrolls; sections fold ══════════════════════════════════════════════ */
 :root[data-design] .panel-body-fill > .session-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; max-width: none; gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-6); }
 :root[data-design] .session-panel > .sp-section { flex: none; width: 100%; max-width: 760px; min-width: 0; }
+/* Full-page Changes: the same centred 760px column as Notes and Help (it sat flush left with an empty right half). */
+:root[data-design] .workbench[data-view='session'] .session-panel > .sp-section { margin-inline: auto; }
 :root[data-design] .session-panel .sp-h-row { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); min-height: 28px; margin: 0 0 var(--space-1); }
 :root[data-design] .session-panel .sp-h,
 :root[data-design] .session-panel .sp-h:first-child { margin: 0; }

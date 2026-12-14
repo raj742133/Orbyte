@@ -62,6 +62,9 @@ const ago = (t: number, now = Date.now()) => {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
 };
 const ACTIVE = new Set(['queued', 'running', 'awaiting-approval']);
+// Same words as the Assistant's chat list, not the raw status ids.
+const STATUS_TEXT: Record<string, string> = { queued: 'Queued', running: 'Working', 'awaiting-approval': 'Waiting for approval', completed: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
+const statusText = (s: string) => STATUS_TEXT[s] ?? s;
 
 function Modal({ title, onClose, back, children }: { title: string; onClose: () => void; back?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -346,7 +349,7 @@ export function SessionPanel({ useWs }: { useWs: WorkspaceStore }) {
             <li key={t.id} className="sp-item">
               <span className="sp-dot" data-status={t.status} aria-hidden="true" />
               <span className="sp-path" title={t.title}>{t.title || 'Untitled chat'}</span>
-              <span className="small muted">{ACTIVE.has(t.status) ? t.status : `${t.status} · ${ago(t.updatedAt, now)}`}</span>
+              <span className="small muted sp-when">{ACTIVE.has(t.status) ? statusText(t.status) : `${statusText(t.status)} · ${ago(t.updatedAt, now)}`}</span>
             </li>
           ))}
         </ul>
