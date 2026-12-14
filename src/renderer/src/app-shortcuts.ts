@@ -93,6 +93,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+Shift+P', does: 'Command palette', group: 'Editor and files' },
   { keys: 'Ctrl+G', does: 'Go to line', group: 'Editor and files' },
   { keys: 'Ctrl+S / Ctrl+Shift+S', does: 'Save / save all', group: 'Editor and files' },
+  { keys: 'Alt+Z (editor)', does: 'Turn word wrap on or off', group: 'Editor and files' },
+  { keys: 'Ctrl+Shift+T (editor)', does: 'Reopen the last closed tab', group: 'Editor and files' },
   { keys: 'Ctrl+L (editor)', does: 'Put the selected lines into the chat prompt as @file#L1-5', group: 'Editor and files' },
   { keys: 'Ctrl+Alt+K (editor)', does: 'Mention the file in the connected Claude Code terminal session', group: 'Editor and files' },
   { keys: 'F1 (editor)', does: 'The editor’s own command list', group: 'Editor and files' },

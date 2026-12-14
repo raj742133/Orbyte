@@ -1,6 +1,7 @@
 // File viewers (Excel, PowerPoint, Word, Images, Jupyter extensions): read-only views of files the text editor cannot
 // show well. Bytes come from workspace:readBinary (same path policy as read). Everything is rendered as React text
 // nodes and data: images; no HTML, script or macro from a file is ever run.
+import { MarkdownPreview } from './MarkdownPreview';
 import { useEffect, useState } from 'react';
 import { useApi } from './project-api';
 import {
@@ -207,7 +208,7 @@ function NotebookView({ cells, language }: { cells: NbCell[]; language: string }
         <section key={i} className={`nb-cell nb-${c.type}`}>
           {c.type === 'code' ? <span className="nb-count">[{c.count ?? ' '}]</span> : null}
           <div className="nb-body">
-            {c.type === 'markdown' ? <div className="nb-md">{c.source}</div> : <pre className="nb-src">{c.source}</pre>}
+            {c.type === 'markdown' ? <div className="nb-md"><MarkdownPreview source={c.source} path="" /></div> : <pre className="nb-src">{c.source}</pre>}
             {c.outputs.map((o, j) =>
               o.kind === 'image' ? (
                 <img key={j} className="nb-img" alt="Cell output" src={`data:${o.mime};base64,${o.base64}`} />

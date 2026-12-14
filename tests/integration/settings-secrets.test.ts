@@ -158,12 +158,12 @@ describe('settings persistence', () => {
   it('defaults, round-trips, and survives a restart', async () => {
     const a = boot();
     expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
-    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} } });
+    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {}, editor: { wordWrap: false, minimap: false, fontSize: 13, tabSize: 2, autoSave: 'off', stickyScroll: true } } });
     a.store.db!.close();
     stores.length = 0;
 
     const b = boot(a.dir);
-    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} } });
+    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {}, editor: { wordWrap: false, minimap: false, fontSize: 13, tabSize: 2, autoSave: 'off', stickyScroll: true } } });
   });
 
   it('rejects invalid values and leaves stored settings unchanged', async () => {
@@ -172,7 +172,7 @@ describe('settings persistence', () => {
     for (const bad of [{ theme: 'neon' }, { accent: 'chartreuse' }, { theme: 'dark', fontSize: 99 }, 'dark', null, []]) {
       expect(await a.call('settings:update', bad)).toMatchObject({ ok: false, code: 'VALIDATION' });
     }
-    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} } });
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {}, editor: { wordWrap: false, minimap: false, fontSize: 13, tabSize: 2, autoSave: 'off', stickyScroll: true } } });
   });
 
   it('falls back to defaults when a stored row is tampered with', async () => {

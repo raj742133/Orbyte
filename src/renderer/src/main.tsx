@@ -8,7 +8,7 @@ import { Explorer } from './Explorer';
 import { Finder } from './Finder';
 import { CommandPalette } from './CommandPalette';
 import { MenuBar } from './MenuBar';
-import { ConfirmHost, confirmDialog } from './ConfirmDialog';
+import { ConfirmHost, choiceDialog, confirmDialog } from './ConfirmDialog';
 import { ToastHost, toast } from './Toast';
 import { SkillsPanel } from './SkillsPanel';
 import { SessionPanel } from './SessionPanel';
@@ -102,6 +102,25 @@ const storeFor = (id: string) => {
   }
   return s;
 };
+
+// Closing the window with unsaved edits in any project: stop the close once and ask (Save all / Discard / Cancel).
+let closeApproved = false;
+window.addEventListener('beforeunload', (e) => {
+  if (closeApproved) return;
+  const dirty = [...wsStores.values()].filter((st) => st.getState().tabs.some((t) => t.draft !== t.content && !t.binary));
+  if (!dirty.length) return;
+  e.preventDefault();
+  e.returnValue = '';
+  void (async () => {
+    const n = dirty.reduce((a, st) => a + st.getState().tabs.filter((t) => t.draft !== t.content && !t.binary).length, 0);
+    const label = n === 1 ? 'One file has' : `${n} files have`;
+    const choice = await choiceDialog(`${label} unsaved changes. Save before closing Orbyte?`, 'Save all and close', "Don't save");
+    if (choice === false) return;
+    if (choice === true) for (const st of dirty) if (!(await st.getState().saveAll())) return; // a failed save keeps the window open
+    closeApproved = true;
+    window.close();
+  })();
+});
 
 /** The IDE layout's project tabs, shown in the on-screen project's title bar (one header row, not two). */
 const ProjectTabsSlot = createContext<ReactNode>(null);

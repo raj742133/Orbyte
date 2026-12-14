@@ -1246,7 +1246,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
           )}
         </header>
 
-        <div className="asst-chat" ref={chatRef} aria-live="polite">
+        <div className="asst-chat" ref={chatRef}>
           {error && (
             <p className="error" role="alert">
               {error}

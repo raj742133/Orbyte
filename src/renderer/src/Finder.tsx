@@ -11,6 +11,8 @@ import { scopedApi } from './project-api';
 type Mode = 'files' | 'search';
 interface Hit {
   path: string;
+  /** Shown first when nothing is typed: an open or recently closed tab. */
+  recent?: boolean;
   line?: number;
   text?: string;
   /** Set for a chat match (Ctrl+P also finds chats in every open project by title). */
@@ -54,6 +56,10 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
   const seq = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   const projects = useProjects();
+  const openKey = useWs((s) => s.tabs.map((t) => t.path).join('\n'));
+  const openTabs = useMemo(() => openKey.split('\n').filter(Boolean), [openKey]);
+  const closedTabs = useWs((s) => s.closed);
+  const activePath = useWs((s) => s.file?.path ?? null);
   // Message text matches across every open folder's chats (Ctrl+P), fetched after a short pause in typing.
   const [said, setSaid] = useState<Hit[]>([]);
   useEffect(() => {
@@ -150,13 +156,19 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
           .slice(0, 6)
           .map((x) => ({ path: x.title, chat: { projectId: x.pid, taskId: x.t.id, project: projects.labelOf(x.pid) } }));
     const titled = new Set(chats.map((c) => c.chat!.taskId));
+    if (!query.trim()) {
+      // Nothing typed yet: recently used files first (open tabs, the active one last, then recently closed), then the rest.
+      const recent = [...new Set([...closedTabs].reverse().concat(openTabs))].filter((p) => p !== activePath && all.includes(p));
+      const rest = all.filter((p) => !recent.includes(p) && p !== activePath).sort((a, b) => a.localeCompare(b));
+      return recent.concat(rest).slice(0, 50).map((path, i) => ({ path, ...(i < recent.length ? { recent: true } : {}) }));
+    }
     return chats.concat(said.filter((h) => !titled.has(h.chat!.taskId)), all
       .map((path) => ({ path, s: fuzzyScore(path, query) }))
       .filter((x) => x.s >= 0)
       .sort((a, b) => b.s - a.s || a.path.localeCompare(b.path))
       .slice(0, 50)
       .map((x) => ({ path: x.path })));
-  }, [mode, all, found, query, projects, said]);
+  }, [mode, all, found, query, projects, said, openTabs, closedTabs, activePath]);
 
   const close = () => {
     seq.current++;
@@ -231,7 +243,7 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
               onMouseMove={() => setSel(i)}
               onClick={() => choose(h)}
             >
-              <span className="finder-name">{h.chat ? <><span className="finder-kind">{h.ext ? 'Claude Code' : h.said ? 'Message' : 'Chat'}</span> {h.path}</> : h.line ? `${h.path}:${h.line}` : h.path.slice(h.path.lastIndexOf('/') + 1)}</span>
+              <span className="finder-name">{h.chat ? <><span className="finder-kind">{h.ext ? 'Claude Code' : h.said ? 'Message' : 'Chat'}</span> {h.path}</> : h.recent ? <><span className="finder-kind">Recent</span> {h.path.slice(h.path.lastIndexOf('/') + 1)}</> : h.line ? `${h.path}:${h.line}` : h.path.slice(h.path.lastIndexOf('/') + 1)}</span>
               <span className="finder-sub">{h.chat ? h.chat.project : h.line ? h.text : h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''}</span>
             </li>
           ))}

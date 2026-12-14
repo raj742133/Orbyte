@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { isExtensionOn, type ExtensionId, type ExtensionState } from '../../shared/extensions';
 import type { AppStore } from './store';
+import { DEFAULT_EDITOR, type EditorSettings } from '../../shared/schemas/app';
 
 let store: AppStore | null = null;
 export function bindExtensionStore(s: AppStore): void {
@@ -34,4 +35,23 @@ export function onExtensionsChanged(cb: () => void): () => void {
       cb();
     }
   });
+}
+
+// Settings > Editor, for the Monaco editors (outside React).
+export function editorSettings(): EditorSettings {
+  return { ...DEFAULT_EDITOR, ...(store?.getState().settings.editor ?? {}) };
+}
+export function onEditorSettingsChanged(cb: (s: EditorSettings) => void): () => void {
+  let last = store?.getState().settings.editor;
+  return subscribe(() => {
+    const now = store?.getState().settings.editor;
+    if (now !== last) {
+      last = now;
+      cb(editorSettings());
+    }
+  });
+}
+export async function setEditorSetting(patch: Partial<EditorSettings>): Promise<void> {
+  if (!store) return;
+  await store.getState().update({ editor: { ...editorSettings(), ...patch } });
 }
