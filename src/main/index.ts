@@ -47,6 +47,7 @@ import { readClaudeQuota } from './providers/claude-usage';
 import { createSkills, skillsHandlers } from './skills/installer';
 import { createTaskRunner, taskRunHandlers, type TaskRunnerDeps } from './agent/tasks';
 import { purgeAttachments } from './agent/attachments';
+import { cleanTestArtifacts, findBrowser, testMcpServers } from './agent/test-tools';
 import { createMissionService, type MissionService } from './mission/service';
 import { createWorkspace } from './workspace';
 import { createWorkspacePolicy, openWorkspaceRoot } from './fs-policy';
@@ -266,6 +267,7 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
           ...c,
           lean: settings.get().leanChat,
           mcpConfig: async () => previewMcp.config(),
+          testTools,
           // Antigravity's [[open:path#Lx-y]] markers: same validation and event as the open_file MCP tool. Only for runs
           // in the project's own folder (a mission worktree's files are not what the editor shows).
           onOpenFile: (ref) => {
@@ -413,6 +415,17 @@ The preview will load this local server in an isolated window. Its pages are unt
   return ctx;
   };
   const project = makeProject(DEFAULT_PROJECT_ID);
+  // Playwright + Chrome DevTools MCP for testing turns (agent/test-tools.ts). Output of this app session goes to its own
+  // folder under userData/test-artifacts; older sessions are cleaned up (age and size cap) at startup.
+  const testRoot = join(app.getPath('userData'), 'test-artifacts');
+  const testOut = join(testRoot, new Date().toISOString().replace(/[:.]/g, '-'));
+  const testModules = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules') : join(app.getAppPath(), 'node_modules');
+  const testBrowser = findBrowser();
+  function testTools() {
+    return testMcpServers({ node: process.execPath, modules: testModules, outDir: testOut, browser: testBrowser });
+  }
+  void cleanTestArtifacts(testRoot, testOut);
+
   void purgeAttachments(join(app.getPath('userData'), 'attachments'));
   const hookManager = createHookManager({ settingsPath: join(homedir(), '.claude', 'settings.json'), dataDir: join(app.getPath('userData'), 'hooks') });
   const { workspace } = project;
