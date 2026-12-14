@@ -63,6 +63,15 @@ const ICONS = {
   ),
   chevronRight: <path d="m9 18 6-6-6-6" />,
   chevronLeft: <path d="m15 18-6-6 6-6" />,
+  // Orbyte's own: three tiles and a fourth snapping in (Extensions).
+  extensions: (
+    <>
+      <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
+      <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
+      <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
+      <path d="M17.25 3v7.5M13.5 6.75H21" />
+    </>
+  ),
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></>,
   chevronDown: <path d="m6 9 6 6 6-6" />,
   file: (

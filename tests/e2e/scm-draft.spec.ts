@@ -50,7 +50,8 @@ async function open() {
   await page.waitForSelector('.workbench');
   await page.getByRole('button', { name: 'Open folder' }).click();
   await expect(page.locator('.explorer-root')).toContainText('fixture');
-  await page.getByRole('button', { name: 'Go to Source Control' }).click(); // Explorer and Source Control share one side panel
+  await page.getByRole('button', { name: 'More views' }).click(); // Source Control is under More
+  await page.getByRole('menuitem', { name: 'Go to Source Control' }).click();
   await expect(scm.getByRole('list', { name: 'Changes' })).toContainText('hello.ts');
 }
 
