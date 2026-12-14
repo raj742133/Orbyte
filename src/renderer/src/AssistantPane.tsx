@@ -749,6 +749,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
 
   const active = tasks?.find((t) => OPEN.includes(t.status)) ?? null;
   const openTask = tasks?.find((t) => t.id === open) ?? null;
+  // The stop button belongs to the chat that is running. Another chat waiting or running shows the normal send button
+  // (a new message there is queued behind it), with a note in its tooltip.
+  const activeHere = active !== null && active.id === open ? active : null;
   const selected = providers.find((p) => p.id === providerId) ?? null;
   const actMode = (() => {
     if (selected?.kind !== 'claude-code') return false;
@@ -1799,12 +1802,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <Icon name="mic" />
               </button>
             )}
-            {active ? (
-              <button type="button" className="icon-btn primary send stop" aria-label={`Cancel task ${short(active.id)}`} title="Stop this run" onClick={() => void cancelTask(active.id)}>
+            {activeHere ? (
+              <button type="button" className="icon-btn primary send stop" aria-label={`Cancel task ${short(activeHere.id)}`} title="Stop this run" onClick={() => void cancelTask(activeHere.id)}>
                 <Icon name="square" />
               </button>
             ) : (
-              <button type="submit" className="icon-btn primary send" aria-label="Run" title="Run" disabled={busy || (!prompt.trim() && !attached.length) || attaching > 0 || (attached.length > 0 && !!selected && !canSee(selected))}>
+              <button type="submit" className="icon-btn primary send" aria-label="Run" title={active ? 'Run (another chat is still working, so this one waits its turn)' : 'Run'} disabled={busy || (!prompt.trim() && !attached.length) || attaching > 0 || (attached.length > 0 && !!selected && !canSee(selected))}>
                 <Icon name="send" />
               </button>
             )}

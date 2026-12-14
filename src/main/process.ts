@@ -198,16 +198,47 @@ export function isAlive(pid: number): boolean {
 
 /** pid → parent pid for every process, from one CIM query. */
 export async function processTable(): Promise<Map<number, number>> {
+  return tableFromRows(await processRows());
+}
+
+/** pid -> { parent pid, creation time (Windows file time, 0 when unknown) } from one CIM query. */
+export async function processRows(): Promise<Map<number, ProcessRow>> {
   const res = await run(POWERSHELL, [
     '-NoProfile',
     '-NonInteractive',
     '-Command',
-    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 })" }',
   ]);
+  return parseProcessRows(res.stdout);
+}
+
+/**
+ * "pid ppid created" lines to pid -> parent. Windows keeps a process's ParentProcessId after the parent exits, and that
+ * id can be reused by an unrelated, newer process: a link whose "parent" started after the child is stale and dropped
+ * (the child then maps to itself, i.e. no parent). Without this, killTree treated long-running system processes as
+ * children of a test's short-lived process that happened to reuse their parent's old id.
+ */
+export interface ProcessRow {
+  ppid: number;
+  created: number;
+}
+export function parseProcessRows(stdout: string): Map<number, ProcessRow> {
+  const rows = new Map<number, ProcessRow>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = /^(\d+) (\d+)(?: (\d+))?$/.exec(line.trim());
+    if (m) rows.set(Number(m[1]), { ppid: Number(m[2]), created: Number(m[3] ?? 0) });
+  }
+  return rows;
+}
+export function parseProcessTable(stdout: string): Map<number, number> {
+  return tableFromRows(parseProcessRows(stdout));
+}
+function tableFromRows(rows: Map<number, ProcessRow>): Map<number, number> {
   const table = new Map<number, number>();
-  for (const line of res.stdout.split(/\r?\n/)) {
-    const m = /^(\d+) (\d+)$/.exec(line.trim());
-    if (m) table.set(Number(m[1]), Number(m[2]));
+  for (const [pid, r] of rows) {
+    const parent = rows.get(r.ppid);
+    const stale = !!parent && parent.created > 0 && r.created > 0 && parent.created > r.created;
+    table.set(pid, stale ? pid : r.ppid);
   }
   return table;
 }
@@ -233,9 +264,17 @@ export function descendants(pid: number, table: Map<number, number>): number[] {
 const SWEEP_ROUNDS = 8;
 const SWEEP_QUIET_READS = 2;
 export async function killTree(pid: number, extraSnapshot: readonly number[] = []): Promise<number[]> {
-  const read = () => processTable().catch(() => new Map<number, number>());
-  const first = await read();
-  const targets = new Set([pid, ...descendants(pid, first), ...extraSnapshot]);
+  // A read that failed or came back empty (PowerShell/CIM timing out on a loaded machine) is "unknown", never "no
+  // children": counting it as a quiet read let the sweep stop early and leave orphans running.
+  const read = () => processRows().then((r) => (r.size ? r : null)).catch(() => null);
+  const firstRows = await read();
+  const first = firstRows ? tableFromRows(firstRows) : null;
+  const targets = new Set([pid, ...(first ? descendants(pid, first) : []), ...extraSnapshot]);
+  // When each target started. Once a target is dead it is gone from the table, but older processes can still name its
+  // (reused) pid as their parent; only processes that started after the target are its children.
+  const born = new Map<number, number>();
+  const note = (p: number, rows: Map<number, ProcessRow>) => born.has(p) || born.set(p, rows.get(p)?.created ?? 0);
+  if (firstRows) targets.forEach((p) => note(p, firstRows));
   const hardKill = (p: number) => {
     if (!isAlive(p)) return;
     try {
@@ -248,8 +287,13 @@ export async function killTree(pid: number, extraSnapshot: readonly number[] = [
   targets.forEach(hardKill);
   let quiet = 0;
   for (let round = 0; round < SWEEP_ROUNDS; round++) {
-    const now = await read();
-    const orphans = [...now].filter(([c, p]) => c !== p && targets.has(p) && !targets.has(c)).map(([c]) => c);
+    const rows = await read();
+    if (!rows) {
+      await new Promise((r) => setTimeout(r, 200));
+      continue;
+    }
+    const now = tableFromRows(rows);
+    const orphans = [...now].filter(([c, p]) => c !== p && targets.has(p) && !targets.has(c) && (rows.get(c)?.created ?? 0) >= (born.get(p) ?? 0)).map(([c]) => c);
     if (!orphans.length) {
       // A child created just before its parent died can be missing from a table read on a loaded machine: confirm with more reads.
       if (++quiet > SWEEP_QUIET_READS) break;
@@ -257,7 +301,7 @@ export async function killTree(pid: number, extraSnapshot: readonly number[] = [
       continue;
     }
     quiet = 0;
-    for (const c of orphans) for (const p of [c, ...descendants(c, now)]) targets.add(p), hardKill(p);
+    for (const c of orphans) for (const p of [c, ...descendants(c, now)]) targets.add(p), note(p, rows), hardKill(p);
   }
   const deadline = Date.now() + 2000;
   let alive = [...targets].filter(isAlive);
@@ -265,7 +309,11 @@ export async function killTree(pid: number, extraSnapshot: readonly number[] = [
     await new Promise((r) => setTimeout(r, 50));
     alive = alive.filter(isAlive);
   }
-  return alive;
+  if (!alive.length) return alive;
+  // A pid that is "alive" may already belong to a new process (Windows reuses pids quickly on a busy machine): only a
+  // process with the start time the target had is a real survivor. Unknown start times count as survivors.
+  const last = await read();
+  return last ? alive.filter((p) => !last.has(p) || !born.get(p) || last.get(p)!.created === born.get(p)) : alive;
 }
 
 /**

@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { useApi } from './project-api';
 import { useCallback, useEffect, useState } from 'react';
 import { Icon } from './icons';
-import type { ProofResult } from '../../shared/schemas/proof';
+import type { ProofResult, ProofShot } from '../../shared/schemas/proof';
 
 const CHECKS = ['lint', 'typecheck', 'test', 'build'] as const;
 const LABEL = { passed: 'Passed', failed: 'Failed', skipped: 'Skipped', unverified: 'Unverified' } as const;
@@ -26,6 +26,17 @@ export function ProofPanel() {
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
+  // Screenshots the agent's browser testing tools saved (Playwright MCP), newest first. Images only; never run.
+  const [shots, setShots] = useState<ProofShot[]>([]);
+  const [big, setBig] = useState<number | null>(null);
+  const loadShots = useCallback(async () => {
+    if (typeof api.proof.shots !== 'function') return; // older preload or a test stub without the channel
+    const r = await api.proof.shots({ limit: 12 });
+    if (r.ok) setShots(r.data);
+  }, [api]);
+  useEffect(() => {
+    void loadShots();
+  }, [loadShots]);
 
   const run = async () => {
     setBusy(true);
@@ -84,6 +95,28 @@ export function ProofPanel() {
       ) : (
         <p className="small muted">Not run yet. Nothing is verified until you run the checks.</p>
       )}
+      <div className="proof-shots" data-testid="proof-shots">
+        <div className="proof-shots-head">
+          <span className="small muted">Test screenshots</span>
+          <button type="button" className="icon-btn" aria-label="Refresh test screenshots" title="Refresh" onClick={() => void loadShots()}>
+            <Icon name="refresh" />
+          </button>
+        </div>
+        {shots.length ? (
+          <>
+            <div className="proof-shot-grid">
+              {shots.map((s, i) => (
+                <button key={`${s.name}-${s.at}`} type="button" className="proof-shot" aria-pressed={big === i} title={`${s.name} · ${new Date(s.at).toLocaleString()}`} onClick={() => setBig(big === i ? null : i)}>
+                  <img src={s.dataUrl} alt={s.name} />
+                </button>
+              ))}
+            </div>
+            {big !== null && shots[big] ? <img className="proof-shot-big" src={shots[big]!.dataUrl} alt={shots[big]!.name} /> : null}
+          </>
+        ) : (
+          <p className="small muted">None yet. Ask the agent to test something (for example "test the login page") and its screenshots show here.</p>
+        )}
+      </div>
       {history.length > 1 ? (
         <div className="proof-history" role="group" aria-label="Earlier runs">
           <span className="small muted">Earlier runs</span>

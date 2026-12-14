@@ -74,6 +74,8 @@
       "**/node_modules/sherpa-onnx-*/**",
       "**/node_modules/node-pty/**",
       "**/node_modules/@playwright/mcp/**",
+      "**/node_modules/playwright/**",
+      "**/node_modules/playwright-core/**",
       "**/node_modules/chrome-devtools-mcp/**"
     ],
     "win": {
