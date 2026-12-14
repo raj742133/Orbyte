@@ -7,6 +7,7 @@
 //  - The CLI still runs the user's own Claude settings and hooks (disclosed in the provider notice).
 //  - All CLI output is untrusted; the runtime validates it with ModelTurn before anything acts on it.
 // Verified against Claude Code 2.1.251: event types, session_id in system/init, --resume, prompt on stdin.
+import { mergeMcpConfig, TEST_TOOL_RULES, wantsTestTools } from '../agent/test-tools';
 import { readdirSync } from 'node:fs';
 import { AppError } from '../errors';
 import { allowListEnv, spawnStream, which } from '../process';
@@ -26,6 +27,8 @@ export interface ClaudeCodeDeps {
   passEnv?: readonly RegExp[];
   /** Returns the --mcp-config JSON that exposes the preview tools (loopback MCP server), or null when unavailable. */
   mcpConfig?: () => Promise<string | null>;
+  /** Playwright + Chrome DevTools MCP servers (agent/test-tools.ts), attached only to turns that ask for testing. */
+  testTools?: () => Record<string, unknown> | null;
   /** One-shot text job (commit message drafting): no tools at all, no saved session, no preview MCP. */
   isolated?: boolean;
   /** Extra directories the agent may read (saved attachments). Passed as --add-dir; read tools only. */
@@ -129,6 +132,8 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
       const lean = !!deps.lean && !act && !deps.isolated;
       const session = taskId ? sessions.get(taskId) : undefined;
       const mcp = deps.mcpConfig && !deps.isolated ? await deps.mcpConfig().catch(() => null) : null;
+      const testServers = deps.testTools && !deps.isolated && wantsTestTools(prompt) ? deps.testTools() : null;
+      const mcpArg = testServers ? mergeMcpConfig(mcp, testServers) : mcp;
       // With Orbyte's MCP server attached, code-location answers open the file in the Code tab (open_file / highlight_code).
       const envelope = (act ? ACT_ENVELOPE : ENVELOPE) + (mcp ? `\n${SHOW_CODE}` : '');
       const replyLine = act ? 'End with your reply to the user, as before.' : 'Reply with the same JSON format.';
@@ -151,12 +156,12 @@ export function createClaudeCodeClient(deps: ClaudeCodeDeps): ModelClient {
         act ? 'default' : 'plan',
         // Isolated one-shot jobs get no tools at all (the diff is the only input, and a model must not be able to read
         // .env through Read/Glob/Grep) and leave no saved session behind. Both flags were checked on claude 2.1.325.
-        ...(deps.isolated ? ['--tools', '', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome'] : ['--allowedTools', mcp ? `Read,Glob,Grep,${PREVIEW_MCP_TOOL_NAMES.join(',')}` : 'Read,Glob,Grep']),
+        ...(deps.isolated ? ['--tools', '', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome'] : ['--allowedTools', [mcp ? `Read,Glob,Grep,${PREVIEW_MCP_TOOL_NAMES.join(',')}` : 'Read,Glob,Grep', ...(testServers ? TEST_TOOL_RULES : [])].join(',')]),
         // Lean chat turns (propose mode only): the built-in tool set is cut to the three read tools this mode allows anyway
         // (the other ~12 tool schemas, ~45k characters, are sent with every request otherwise), and installed skills,
         // plugin commands and the user's own MCP servers are left out. MCP tools from --mcp-config stay. Flags checked on 2.1.325.
         ...(lean ? ['--tools', 'Read,Glob,Grep', '--disable-slash-commands', '--strict-mcp-config'] : []),
-        ...(mcp ? ['--mcp-config', mcp] : []),
+        ...(mcpArg ? ['--mcp-config', mcpArg] : []),
         ...(act ? ['--permission-prompt-tool', APPROVE_TOOL, '--setting-sources', 'project'] : []),
         ...(target.model ? ['--model', target.model] : []),
         ...(deps.effort ? ['--effort', deps.effort] : []),

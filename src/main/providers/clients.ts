@@ -21,6 +21,7 @@ export interface ClientDeps {
   passEnv?: AgentCliDeps['passEnv'];
   /** Loopback MCP config exposing this project's preview tools to the Claude CLI. */
   mcpConfig?: () => Promise<string | null>;
+  testTools?: () => Record<string, unknown> | null;
   /** One-shot text job: the Claude CLI runs with no tools and no saved session. */
   isolated?: boolean;
   /** Per-run overrides from the Assistant composer. */
@@ -38,7 +39,7 @@ export async function modelClientFor(p: Provider, deps: ClientDeps): Promise<Mod
   if (p.kind === 'claude-code') {
     const c = parseClaudeCodeTarget(p.target);
     if (!c.ok) throw new AppError('PROVIDER_FAILED', 'The stored provider target is invalid');
-    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, addDirs: deps.addDirs, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv, mcpConfig: deps.mcpConfig, isolated: deps.isolated, lean: deps.lean, ...(deps.resume ? { resume: deps.resume } : {}) });
+    return createClaudeCodeClient({ target: deps.model ? { ...c.value, model: deps.model } : c.value, effort: deps.effort, addDirs: deps.addDirs, cwd: deps.cwd, onRun: deps.onRun, onStep: deps.onStep, resolve: deps.resolve, passEnv: deps.passEnv, mcpConfig: deps.mcpConfig, testTools: deps.testTools, isolated: deps.isolated, lean: deps.lean, ...(deps.resume ? { resume: deps.resume } : {}) });
   }
   if (p.kind !== 'agent-cli') throw new AppError('PROVIDER_FAILED', `Tasks cannot run with a ${p.kind} provider yet`);
   const t = parseAgentCliTarget(p.target);
