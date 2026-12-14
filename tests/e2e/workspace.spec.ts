@@ -391,7 +391,8 @@ test('Source control stages a saved change, shows the staged diff, and commits i
   await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
 
   // Explorer and Source Control share one side panel; the rail switches to it.
-  await page.getByRole('button', { name: 'Go to Source Control' }).click();
+  await page.getByRole('button', { name: 'More views' }).click(); // Source Control is under More
+  await page.getByRole('menuitem', { name: 'Go to Source Control' }).click();
   const scm = page.getByRole('region', { name: 'Source control' });
   const commit = scm.getByRole('button', { name: /^Commit/ });
   await expect(scm.getByRole('list', { name: 'Changes' })).toContainText('hello.ts');

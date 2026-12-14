@@ -5,6 +5,7 @@ import { EXTENSION_BY_ID, EXTENSIONS, isExtensionOn, type ExtensionCategory, typ
 import { TOOL_PANELS, ToolPanel } from './ToolPanels';
 import { setExt, useExtensionState } from './extensions-state';
 import { Icon, type IconName } from './icons';
+import { ExtIcon } from './ext-icons';
 
 const CATEGORY_ICON: Record<ExtensionCategory, IconName> = {
   Formatting: 'sparkles',
@@ -26,6 +27,7 @@ export function ExtensionsPanel() {
   const [show, setShow] = useState<Show>('all');
   const [busy, setBusy] = useState<string | null>(null);
   const [openTool, setOpenTool] = useState<ExtensionId | null>(null);
+  const [expanded, setExpanded] = useState<ExtensionId | null>(null);
   const q = query.trim().toLowerCase();
   const list = useMemo(
     () =>
@@ -37,6 +39,7 @@ export function ExtensionsPanel() {
       }),
     [state, show, q],
   );
+  const tools = EXTENSIONS.filter((e) => TOOL_PANELS.includes(e.id) && isExtensionOn(state, e.id));
   const onCount = EXTENSIONS.filter((e) => isExtensionOn(state, e.id)).length;
   const toggle = async (id: (typeof EXTENSIONS)[number]['id'], on: boolean) => {
     setBusy(id);
@@ -47,11 +50,15 @@ export function ExtensionsPanel() {
   if (openDef && isExtensionOn(state, openDef.id))
     return (
       <div className="ext-view" data-testid="extensions-view">
-        <header className="ext-title">
+        <header className="ext-tool-head">
           <button type="button" className="btn small ghost" onClick={() => setOpenTool(null)}>
-            ← Extensions
+            <Icon name="chevronLeft" /> Extensions
           </button>
-          <h2>{openDef.name}</h2>
+          <ExtIcon id={openDef.id} size={28} />
+          <div>
+            <h2>{openDef.name}</h2>
+            <p className="muted small">{openDef.summary}</p>
+          </div>
         </header>
         <ToolPanel id={openDef.id} />
       </div>
@@ -59,17 +66,14 @@ export function ExtensionsPanel() {
   return (
     <div className="ext-view" data-testid="extensions-view">
       <header className="ext-head">
-        <div className="ext-title">
-          <Icon name="plug" />
-          <h2>Extensions</h2>
+        <div className="ext-intro">
+          <p className="settings-hint">
+            Orbyte’s own versions of popular VS Code extensions (VS Code extensions themselves can’t run here). Turn on what you use.
+          </p>
           <span className="ext-count">
             {onCount} of {EXTENSIONS.length} on
           </span>
         </div>
-        <p className="settings-hint">
-          Built-in Orbyte versions of popular VS Code extensions. Orbyte can’t run VS Code extensions themselves, so each one here is
-          Orbyte’s own feature that does the same job.
-        </p>
         <div className="ext-tools">
           <label className="ext-search">
             <Icon name="search" />
@@ -84,6 +88,16 @@ export function ExtensionsPanel() {
           </div>
         </div>
       </header>
+      {tools.length && show !== 'off' && !q ? (
+        <nav className="ext-quick" aria-label="Open a tool">
+          {tools.map((e) => (
+            <button key={e.id} type="button" className="ext-quick-btn" onClick={() => setOpenTool(e.id)}>
+              <ExtIcon id={e.id} size={22} />
+              <span>{e.name}</span>
+            </button>
+          ))}
+        </nav>
+      ) : null}
       {list.length === 0 ? <p className="muted small ext-empty">No extensions match.</p> : null}
       {ORDER.map((cat) => {
         const items = list.filter((e) => e.category === cat);
@@ -98,12 +112,20 @@ export function ExtensionsPanel() {
                 const on = isExtensionOn(state, e.id);
                 return (
                   <li key={e.id} className="ext-card" data-on={on} data-ext={e.id}>
+                    <ExtIcon id={e.id} />
                     <div className="ext-card-text">
                       <div className="ext-card-name">
                         <strong>{e.name}</strong>
                         <span className="ext-summary">{e.summary}</span>
                       </div>
-                      <p className="ext-does">{e.does}</p>
+                      <p className="ext-does" data-open={expanded === e.id ? '' : undefined}>
+                        {e.does}
+                      </p>
+                      {e.does.length > 140 ? (
+                        <button type="button" className="linklike ext-more" aria-expanded={expanded === e.id} onClick={() => setExpanded(expanded === e.id ? null : e.id)}>
+                          {expanded === e.id ? 'Less' : 'More'}
+                        </button>
+                      ) : null}
                       {e.needs || e.runsProjectCode ? (
                         <p className="ext-needs">
                           {e.needs ? <span>Needs: {e.needs}</span> : null}
@@ -111,8 +133,9 @@ export function ExtensionsPanel() {
                         </p>
                       ) : null}
                     </div>
+                    <div className="ext-card-actions">
                     {on && TOOL_PANELS.includes(e.id) ? (
-                      <button type="button" className="btn small" onClick={() => setOpenTool(e.id)}>
+                      <button type="button" className="btn small" aria-label={`Open ${e.name}`} onClick={() => setOpenTool(e.id)}>
                         Open
                       </button>
                     ) : null}
@@ -120,11 +143,12 @@ export function ExtensionsPanel() {
                       type="checkbox"
                       role="switch"
                       className="switch"
-                      aria-label={`${e.name} ${on ? 'on' : 'off'}`}
+                      aria-label={e.name}
                       checked={on}
                       disabled={busy === e.id}
                       onChange={(ev) => void toggle(e.id, ev.target.checked)}
                     />
+                    </div>
                   </li>
                 );
               })}

@@ -54,12 +54,11 @@ test('viewers open xlsx and images; the Excel switch turns the spreadsheet view 
   await expect(page.getByTestId('file-viewer')).toHaveAttribute('data-kind', 'image');
   await expect(page.getByText('1 × 1')).toBeVisible();
 
-  await page.getByRole('button', { name: 'More views' }).click();
-  await page.getByRole('menuitem', { name: 'Go to Extensions' }).click();
+  await page.getByRole('button', { name: 'Go to Extensions' }).click(); // its own dock button
   const view = page.getByTestId('extensions-view');
   await expect(view).toBeVisible();
   await expect(view.locator('[data-ext]')).toHaveCount(27);
-  await view.getByRole('switch', { name: /^Excel on$/ }).click();
+  await view.getByRole('switch', { name: 'Excel', exact: true }).click();
   await expect(view.locator('[data-ext="excel"]')).toHaveAttribute('data-on', 'false');
 
   await app.close();
