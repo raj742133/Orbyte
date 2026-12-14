@@ -19,7 +19,7 @@ const PANELS = [
   { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'No terminal running.' },
   { name: 'Changes', area: 'session', icon: 'layers', hint: 'Nothing to show yet.' },
   { name: 'Skills', area: 'skills', icon: 'puzzle', hint: 'No skills installed.' },
-  { name: 'Extensions', area: 'extensions', icon: 'plug', hint: 'Loading extensions…' },
+  { name: 'Extensions', area: 'extensions', icon: 'extensions', hint: 'Loading extensions…' },
   { name: 'Notes', area: 'notes', icon: 'fileText', hint: 'Open a folder to keep notes.' },
   { name: 'Board', area: 'draw', icon: 'board', hint: 'Open a folder to keep boards.' },
   { name: 'Browser', area: 'browser', icon: 'globe', hint: 'Browse the web.' },
@@ -36,8 +36,8 @@ const CODE_TREE_KEY = 'orbyte:code-tree';
 
 type Area = (typeof PANELS)[number]['area'];
 // IDE dock (Alt+1..7 follows it): the seven views used every day. Code is the Explorer (the editor is always beside it,
-// so it has no button of its own); Find in files is the search button in the Explorer (and Ctrl+Shift+F). Explorer and
-// Source Control share one side panel; the dock switches between them. Everything else is in the More menu, and every
+// so it has no button of its own); Find in files is the search button in the Explorer (and Ctrl+Shift+F). Extensions has
+// its own button; Source Control and Changes are under More. Everything else is in the More menu, and every
 // view stays reachable from the View menu and the command bar.
 type RailItem = { key: string; name: string; icon: IconName; area: Area };
 const panelItem = (a: Area, name?: string): RailItem => {
@@ -46,21 +46,22 @@ const panelItem = (a: Area, name?: string): RailItem => {
 };
 const RAIL: RailItem[] = [
   { ...panelItem('explorer', 'Code'), icon: 'code' },
-  panelItem('scm'),
   panelItem('assistant'),
   panelItem('terminal'),
   panelItem('draw'),
   panelItem('browser'),
   panelItem('notes'),
+  panelItem('extensions'),
 ];
-const MORE: RailItem[] = [panelItem('extensions'), panelItem('missions'), panelItem('skills'), panelItem('session'), { ...panelItem('editor'), name: 'Editor' }, panelItem('help')];
+// Source Control and Changes live here (also in the View menu and the command bar).
+const MORE: RailItem[] = [panelItem('scm'), panelItem('session'), panelItem('missions'), panelItem('skills'), { ...panelItem('editor'), name: 'Editor' }, panelItem('help')];
 // Agent layout top bar: the everyday side panes as tabs; the rest under More (also in the View menu and command bar).
-const SIDE_MAIN: readonly SideArea[] = ['code', 'draw', 'browser', 'notes', 'session'];
-const SIDE_MORE: readonly SideArea[] = ['extensions', 'skills', 'missions', 'help'];
+const SIDE_MAIN: readonly SideArea[] = ['code', 'draw', 'browser', 'notes', 'extensions'];
+const SIDE_MORE: readonly SideArea[] = ['session', 'skills', 'missions', 'help'];
 // Pointer targets (point-registry.ts): which data-point id each dock button and side tab carries.
 const POINT_OF: Partial<Record<string, string>> = {
   explorer: 'code-tab', code: 'code-tab', scm: 'source-control', assistant: 'assistant', terminal: 'terminal-button', draw: 'board-tab',
-  browser: 'browser-tab', notes: 'notes-tab', session: 'changes-tab', skills: 'skills-tab', missions: 'missions-tab', help: 'help-tab',
+  browser: 'browser-tab', notes: 'notes-tab', session: 'changes-tab', skills: 'skills-tab', extensions: 'extensions-tab', missions: 'missions-tab', help: 'help-tab',
 };
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
 type View = 'workspace' | 'assistant' | 'session' | 'skills' | 'extensions' | 'notes' | 'draw' | 'browser' | 'missions' | 'help';

@@ -17,7 +17,7 @@ export const POINT_SELECTORS: Record<PointTarget, readonly string[]> = {
   'notes-tab': [sel('notes-tab')],
   'code-tab': [sel('code-tab')],
   'changes-tab': [sel('changes-tab'), sel('more-views')],
-  'source-control': [sel('source-control'), sel('changes-tab')],
+  'source-control': [sel('source-control'), sel('changes-tab'), sel('more-views')],
   'terminal-button': [sel('terminal-button'), sel('code-tab')],
   assistant: [sel('assistant'), sel('composer')],
   'skills-tab': [sel('skills-tab'), sel('more-views')],
