@@ -1,5 +1,6 @@
 // File / Edit / View menu bar. Every entry is a fixed built-in action (the same ones the command palette and the
 // keyboard shortcuts run); nothing here executes user or model supplied text.
+import { closeTabs } from './close-tabs';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT } from './layout-mode';
 import type { WorkspaceStore } from './workspace-store';
@@ -35,9 +36,10 @@ export function MenuBar({ useWs, goTo, useStore }: { useWs: WorkspaceStore; goTo
         hint: 'Ctrl+W',
         run: () => {
           const f = ws().file;
-          if (f && f.draft === f.content) ws().closeTab(f.path);
+          if (f) void closeTabs({ getState: ws }, [f.path]);
         },
       },
+      { label: 'Reopen Closed Editor', hint: 'Ctrl+Shift+T', run: () => void ws().reopenClosed() },
     ],
     Edit: [
       { label: 'Go to File…', hint: 'Ctrl+P', run: () => fire('p') },

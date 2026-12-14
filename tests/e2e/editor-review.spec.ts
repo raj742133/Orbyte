@@ -31,6 +31,8 @@ test.beforeEach(async () => {
   await expect(page.locator('.editor-host .view-lines')).toContainText('export const a');
 });
 test.afterEach(async () => {
+  // Destroying the window skips the unsaved-changes prompt, so a test that leaves edits does not hold the close.
+  await app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.destroy())).catch(() => undefined);
   await app?.close();
 });
 

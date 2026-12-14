@@ -953,6 +953,8 @@ button.astryx-button[aria-disabled='true'] {
 [data-design='bento'] .editor-tab.active > .icon { color: var(--text-primary); }
 [data-design='bento'] .editor-crumbs { margin: 0 12px 4px; padding: 2px 12px; border-radius: 8px; background: var(--surface-2); width: fit-content; }
 [data-design='bento'] .editor-host { border-radius: 12px; overflow: hidden; margin: 0 8px 8px; }
+[data-design='bento'] .editor-split > .md-preview { border-radius: 12px; margin: 0 8px 8px 0; border: 1px solid var(--border-subtle); }
+[data-design='bento'] .editor-split[data-md='preview'] > .md-preview { margin-left: 8px; }
 [data-design='bento'] .editor-empty { margin: 8px; border: 1px dashed var(--border-strong); border-radius: 16px; background: var(--surface-1); }
 
 /* Explorer + source control: rows as rounded chips, groups as cards. */

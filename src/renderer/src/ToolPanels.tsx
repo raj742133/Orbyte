@@ -1,5 +1,6 @@
 // Tool extensions' panels, opened from the Extensions view: REST client (Thunder Client), Docker, SQLite (SQLTools)
 // and Playwright tests. Everything runs in the main process on a direct click here; responses are shown as text.
+import { scrubHeaders } from './rest-history';
 import { useEffect, useMemo, useState } from 'react';
 import type { ExtensionId } from '../../shared/extensions';
 import { confirmDialog } from './ConfirmDialog';
@@ -28,10 +29,11 @@ interface Saved {
   body: string;
 }
 const HISTORY_KEY = 'orbyte:rest-history';
+
 const loadHistory = (): Saved[] => {
   try {
     const v = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as unknown;
-    return Array.isArray(v) ? (v as Saved[]).slice(0, 30) : [];
+    return Array.isArray(v) ? (v as Saved[]).slice(0, 30).map((h) => ({ ...h, headers: scrubHeaders(String(h.headers ?? '')) })) : [];
   } catch {
     return [];
   }
@@ -75,7 +77,7 @@ function RestClient() {
       return;
     }
     setRes(r.data);
-    const next = [req, ...history.filter((h) => !(h.method === req.method && h.url === req.url))].slice(0, 30);
+    const next = [{ ...req, headers: scrubHeaders(req.headers) }, ...history.filter((h) => !(h.method === req.method && h.url === req.url))].slice(0, 30);
     setHistory(next);
     localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
   };
@@ -138,6 +140,16 @@ function RestClient() {
               </li>
             ))}
           </ul>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              setHistory([]);
+              localStorage.removeItem(HISTORY_KEY);
+            }}
+          >
+            Clear history
+          </button>
         </details>
       ) : null}
     </div>

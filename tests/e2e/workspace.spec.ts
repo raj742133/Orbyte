@@ -50,6 +50,8 @@ test.beforeEach(async () => {
   await page.waitForSelector('.workbench');
 });
 test.afterEach(async () => {
+  // Destroying the window skips the unsaved-changes prompt, so a test that leaves edits does not hold the close.
+  await app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.destroy())).catch(() => undefined);
   await app?.close();
 });
 
@@ -374,7 +376,7 @@ test('Editor keeps several files open as tabs and never loses unsaved edits when
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(2);
   await page.getByRole('button', { name: 'Close README.md' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard and close' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: "Don't save" }).click();
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(1);
   await expect(page.getByRole('tab', { name: /hello\.ts/ })).toHaveAttribute('aria-selected', 'true');
 });

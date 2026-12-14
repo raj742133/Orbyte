@@ -21,9 +21,35 @@ const LANGUAGES: Record<string, string> = {
   toml: 'TOML',
   sh: 'Shell',
   ps1: 'PowerShell',
+  mts: 'TypeScript',
+  cts: 'TypeScript',
+  scss: 'SCSS',
+  less: 'Less',
+  htm: 'HTML',
+  java: 'Java',
+  kt: 'Kotlin',
+  c: 'C',
+  h: 'C',
+  cpp: 'C++',
+  hpp: 'C++',
+  cs: 'C#',
+  swift: 'Swift',
+  rb: 'Ruby',
+  php: 'PHP',
+  dart: 'Dart',
+  sql: 'SQL',
+  xml: 'XML',
+  svg: 'SVG',
+  ini: 'INI',
+  csv: 'CSV',
+  ipynb: 'Jupyter Notebook',
+  txt: 'Plain Text',
 };
 
+/** Ln/Col in the status bar opens Go to Line in the editor. */
+export const GOTO_LINE_EVENT = 'orbyte:goto-line';
 export function languageOf(path: string): string {
+  if (/(^|\/)(Dockerfile|Containerfile)(\.[\w-]+)?$/.test(path)) return 'Dockerfile';
   const ext = /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase();
   return (ext && LANGUAGES[ext]) || 'Plain Text';
 }
@@ -64,7 +90,11 @@ export function FileStatus({ useWs }: { useWs: WorkspaceStore }) {
   if (!file) return null;
   return (
     <>
-      {cursor && <span>{`Ln ${cursor.line}, Col ${cursor.col}`}</span>}
+      {cursor && !file.binary && (
+        <button type="button" className="status-btn" title="Go to Line (Ctrl+G)" onClick={() => window.dispatchEvent(new Event(GOTO_LINE_EVENT))}>
+          {`Ln ${cursor.line}, Col ${cursor.col}`}
+        </button>
+      )}
       <span className="status-low">{languageOf(file.path)}</span>
       <span className="status-low">{file.eol === 'crlf' ? 'CRLF' : 'LF'}</span>
     </>

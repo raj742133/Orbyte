@@ -1,4 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { MarkdownPreview } from './MarkdownPreview';
+import { GO_PANE_EVENT } from './app-shortcuts';
+import { GOTO_LINE_EVENT } from './WorkspaceStatus';
+import { closeTabs } from './close-tabs';
 import { createPortal } from 'react-dom';
 import { gutterMarks, parseHunks } from './hunks';
 import { Button } from '@astryxdesign/core/Button';
@@ -11,7 +15,8 @@ import { isExcalidrawPath, parseScene } from './excalidraw-scene';
 import { insertIntoPrompt } from './projects-context';
 import { lineRef } from './intent';
 import { parserFor, registerPrettier, setPrettierReader } from './prettier-format';
-import { extOn, useExt } from './extensions-state';
+import { editorSettings, extOn, onEditorSettingsChanged, setEditorSetting, useExt } from './extensions-state';
+import type { EditorSettings } from '../../shared/schemas/app';
 import { FileViewer } from './FileViewer';
 import { EXTENSION_FOR_VIEWER, viewerKind } from './office-parse';
 import { EXTENSION_BY_ID } from '../../shared/extensions';
@@ -90,6 +95,18 @@ function themeName() {
   return document.documentElement.dataset.theme === 'light' ? 'orbyte-light' : 'orbyte-dark';
 }
 
+/** Monaco options from Settings > Editor. */
+const monacoOptions = (st: EditorSettings): monaco.editor.IEditorOptions & monaco.editor.IGlobalEditorOptions => ({
+  wordWrap: st.wordWrap ? 'on' : 'off',
+  minimap: { enabled: st.minimap },
+  fontSize: st.fontSize,
+  tabSize: st.tabSize,
+  stickyScroll: { enabled: st.stickyScroll },
+});
+
+type MdMode = 'source' | 'split' | 'preview';
+const MD_MODE_KEY = 'orbyte:md-mode';
+
 export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const host = useRef<HTMLDivElement>(null);
   const closeRef = useRef<(p: string) => void | Promise<void>>(() => {});
@@ -123,9 +140,26 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const vOn = useExt(vKind ? EXTENSION_FOR_VIEWER[vKind] : 'images');
   const isBinary = useWs((s) => !!s.file?.binary);
   const viewer = !!vKind && (isBinary || (vOn && !asText));
+  // Markdown files: Source, Split (editor and preview side by side) or Preview; the choice is remembered.
+  const isMd = !!path && /\.(md|markdown|mdx)$/i.test(path) && !viewer && !board;
+  const [mdMode, setMdModeState] = useState<MdMode>(() => {
+    const v = localStorage.getItem(MD_MODE_KEY);
+    return v === 'split' || v === 'preview' ? v : 'source';
+  });
+  const setMdMode = (m: MdMode) => {
+    setMdModeState(m);
+    try {
+      localStorage.setItem(MD_MODE_KEY, m);
+    } catch {
+      /* storage can be blocked */
+    }
+  };
+  const mdShown = isMd && mdMode !== 'source';
   const hideEditor = board || viewer;
+  const hideHost = hideEditor || (isMd && mdMode === 'preview');
   const dirty = useWs((s) => !!s.file && s.file.draft !== s.file.content);
   const busy = useWs((s) => s.busy);
+  const diskChanged = useWs((s) => !!s.file && s.diskChanged.includes(s.file.path));
   const error = useWs((s) => s.error);
   const diff = useWs((s) => s.diff);
   const reveal = useWs((s) => s.reveal);
@@ -151,14 +185,11 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     const sep = root.includes(String.fromCharCode(92)) ? String.fromCharCode(92) : '/';
     return `${root}${sep}${rel.split('/').join(sep)}`;
   };
-  /** Closes the given tabs; ones with unsaved edits are kept (nothing is discarded from a bulk close). */
-  const closeMany = (paths: string[]) => paths.forEach((p) => closeTab(p));
-  const close = async (p: string) => {
-    const t = useWs.getState().tabs.find((x) => x.path === p);
-    if (t && t.draft !== t.content && !(await confirmDialog(`${p.split('/').pop()} has unsaved changes. Close it and discard them?`, 'Discard and close'))) return;
-    closeTab(p, true);
-  };
+  /** Closes tabs; any with unsaved edits get one Save / Discard / Cancel prompt (close-tabs.ts). */
+  const closeMany = (paths: string[]) => void closeTabs(useWs, paths);
+  const close = (p: string) => closeTabs(useWs, [p]);
 
+  const mdApi = useApi();
   const extApi = useApi();
   const extApiRef = useRef(extApi);
   extApiRef.current = extApi;
@@ -166,7 +197,8 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   useEffect(() => {
     const ed = monaco.editor.create(host.current!, {
       automaticLayout: true,
-      minimap: { enabled: false },
+      ...monacoOptions(editorSettings()),
+      mouseWheelZoom: true,
       overviewRulerBorder: false,
       overviewRulerLanes: 0,
       hideCursorInOverviewRuler: true,
@@ -217,6 +249,8 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         })),
       );
     };
+    ed.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.KeyZ, () => void setEditorSetting({ wordWrap: !editorSettings().wordWrap }));
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyT, () => void useWs.getState().reopenClosed());
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyW, () => {
       const p = useWs.getState().file?.path;
       if (p) closeRef.current(p);
@@ -245,8 +279,28 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     editor.current = ed;
     // Extensions (editor-extensions.ts): providers are global; Error Lens and linked editing are per editor. The path
     // lister follows the focused editor, so Path IntelliSense lists this project's folders.
+    // Settings > Editor apply live; auto-save writes a second after typing stops, or when the editor loses focus.
+    const offSettings = onEditorSettingsChanged((st) => ed.updateOptions(monacoOptions(st)));
+    let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    const autoSave = () => {
+      const f = useWs.getState().file;
+      if (f && !f.binary && f.draft !== f.content && !useWs.getState().diskChanged.includes(f.path)) void useWs.getState().save();
+    };
+    const typed = ed.onDidChangeModelContent((ev) => {
+      if (ev.isFlush || editorSettings().autoSave !== 'afterDelay') return;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(autoSave, 1000);
+    });
+    const blurred = ed.onDidBlurEditorText(() => {
+      if (editorSettings().autoSave === 'onFocusChange') autoSave();
+    });
     registerEditorExtensions();
     registerPrettier();
+    const gotoLine = () => {
+      ed.focus();
+      void ed.getAction('editor.action.gotoLine')?.run();
+    };
+    window.addEventListener(GOTO_LINE_EVENT, gotoLine);
     ed.updateOptions({ linkedEditing: true });
     const lens = attachErrorLens(ed);
     const ai = attachAiActions(ed, {
@@ -267,11 +321,18 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     return () => {
       setActiveEditor(projectIdRef.current, null);
       lens.dispose();
+      offSettings();
+      window.removeEventListener(GOTO_LINE_EVENT, gotoLine);
+      clearTimeout(saveTimer);
+      typed.dispose();
+      blurred.dispose();
       ai.dispose();
       blame.dispose();
       focus.dispose();
       themeObserver.disconnect();
-      ed.getModel()?.dispose();
+      ed.setModel(null);
+      for (const e of models.current.values()) e.model.dispose();
+      models.current.clear();
       ed.dispose();
       editor.current = null;
     };
@@ -344,7 +405,9 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     return () => off?.();
   }, [hlApi]);
 
-  // Swap the model when a different file is opened.
+  // One model per open tab, kept while the tab is open, so undo history, scroll, selection and folds survive switching
+  // tabs. Each tab's view state is saved when it is left and restored when it is shown again.
+  const models = useRef(new Map<string, { model: monaco.editor.ITextModel; view: monaco.editor.ICodeEditorViewState | null }>());
   useEffect(() => {
     const ed = editor.current;
     const f = useWs.getState().file;
@@ -352,20 +415,46 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     const old = ed.getModel();
     if (f && old && path === f.path && old.uri.path === modelUri(f.path)) {
       // Same file: only replace the text when it was changed from outside (agent patch, reload), never on a save.
-      if (old.getValue() !== f.draft) old.setValue(f.draft);
+      // An edit operation (not setValue) keeps the change undoable.
+      if (old.getValue() !== f.draft) old.pushEditOperations([], [{ range: old.getFullModelRange(), text: f.draft }], () => null);
       return;
     }
+    if (old) {
+      const entry = [...models.current.values()].find((e) => e.model === old);
+      if (entry) entry.view = ed.saveViewState();
+    }
     if (f) {
-      const model = monaco.editor.createModel(f.draft, langFor(f.path), monaco.Uri.from({ scheme: 'orbyte', path: modelUri(f.path) }));
-      model.setEOL(f.eol === 'crlf' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
-      ed.setModel(model);
+      let entry = models.current.get(f.path);
+      if (!entry || entry.model.isDisposed()) {
+        const uri = monaco.Uri.from({ scheme: 'orbyte', path: modelUri(f.path) });
+        monaco.editor.getModel(uri)?.dispose();
+        const model = monaco.editor.createModel(f.draft, langFor(f.path), uri);
+        model.setEOL(f.eol === 'crlf' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+        entry = { model, view: null };
+        models.current.set(f.path, entry);
+      } else if (entry.model.getValue() !== f.draft) {
+        entry.model.pushEditOperations([], [{ range: entry.model.getFullModelRange(), text: f.draft }], () => null);
+      }
+      ed.setModel(entry.model);
+      if (entry.view) ed.restoreViewState(entry.view);
+      const pos = ed.getPosition();
+      if (pos) setCursor(pos.lineNumber, pos.column); // the status bar shows this file's position, not the last one's
       ed.updateOptions({ readOnly: false });
     } else {
       ed.setModel(null);
       ed.updateOptions({ readOnly: true });
     }
-    old?.dispose();
   }, [path, fileHash, useWs]);
+  // A closed tab's model is dropped (and a renamed file gets a fresh one).
+  useEffect(() => {
+    const open = new Set(tabs.map((t) => t.path));
+    for (const [p, e] of models.current) {
+      if (open.has(p)) continue;
+      if (editor.current?.getModel() === e.model) editor.current.setModel(null);
+      e.model.dispose();
+      models.current.delete(p);
+    }
+  }, [tabs]);
 
   // Search results: move the caret to the requested line once the right model is showing.
   useEffect(() => {
@@ -491,6 +580,15 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         {path && (
           <span className="toolbar-actions">
             {vKind && !isBinary && vOn ? <Button variant="ghost" label={asText ? 'Show preview' : 'Show source'} aria-pressed={asText} onClick={() => setAsText((v) => !v)} /> : null}
+            {isMd ? (
+              <span className="seg md-mode" role="radiogroup" aria-label="Markdown view">
+                {(['source', 'split', 'preview'] as const).map((m) => (
+                  <button key={m} type="button" role="radio" aria-checked={mdMode === m} className="seg-btn" onClick={() => setMdMode(m)}>
+                    {m === 'source' ? 'Source' : m === 'split' ? 'Split' : 'Preview'}
+                  </button>
+                ))}
+              </span>
+            ) : null}
             {isBoardFile && sceneOk ? <Button variant="ghost" label={asText ? 'Show board' : 'Show source'} aria-pressed={asText} onClick={() => setAsText((v) => !v)} /> : null}
             <Button variant="ghost" label="Save" isDisabled={!dirty || busy} onClick={() => void save()} />
             <Button
@@ -517,6 +615,19 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
           {error}
         </p>
       )}
+      {path && diskChanged ? (
+        <div role="alert" className="disk-banner" data-testid="disk-changed">
+          <span>
+            <strong>{path.split('/').pop()}</strong> changed on disk while you had unsaved edits.
+          </span>
+          <button type="button" className="btn small" onClick={() => void useWs.getState().reloadFromDisk(path)}>
+            Reload from disk
+          </button>
+          <button type="button" className="btn small primary" onClick={() => void useWs.getState().keepMine(path)}>
+            Keep my edits
+          </button>
+        </div>
+      ) : null}
       {board && path && draft !== undefined ? (
         <Suspense fallback={<p className="muted editor-loading">Loading the board…</p>}>
           <ExcalidrawEditor key={path} text={draft} onChange={edit} onSave={() => void save()} />
@@ -572,7 +683,20 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
           </button>
         </div>
       ) : null}
-      <div ref={host} className="editor-host" data-testid="editor-host" hidden={hideEditor} />
+      <div className="editor-split" data-md={mdShown ? mdMode : undefined} hidden={hideEditor}>
+        <div ref={host} className="editor-host" data-testid="editor-host" hidden={hideHost} />
+        {mdShown && path ? (
+          <MarkdownPreview
+            source={draft ?? ''}
+            path={path}
+            onOpenFile={(p) => void useWs.getState().openFile(p)}
+            onOpenUrl={(url) => {
+              void mdApi.web?.go({ input: url });
+              window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { area: 'browser' } }));
+            }}
+          />
+        ) : null}
+      </div>
       {!path && (
         <div className="editor-empty">
           <Icon name="logo" />

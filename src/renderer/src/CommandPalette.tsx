@@ -1,5 +1,7 @@
 // Command palette (Ctrl+Shift+P) and Go to line (Ctrl+G). Commands are fixed, built-in actions; nothing here runs
 // user or model supplied text. Reuses the Finder overlay styles.
+import { editorSettings, setEditorSetting } from './extensions-state';
+import { closeTabs } from './close-tabs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceStore } from './workspace-store';
 import { fuzzyScore } from './Finder';
@@ -33,9 +35,12 @@ export function CommandPalette({ useWs }: { useWs: WorkspaceStore }) {
         hint: 'Ctrl+W',
         run: () => {
           const f = ws().file;
-          if (f && f.draft === f.content) ws().closeTab(f.path);
+          if (f) void closeTabs({ getState: ws }, [f.path]);
         },
       },
+      { id: 'toggle-wrap', label: 'View: Toggle Word Wrap', hint: 'Alt+Z', run: () => void setEditorSetting({ wordWrap: !editorSettings().wordWrap }) },
+      { id: 'toggle-minimap', label: 'View: Toggle Minimap', run: () => void setEditorSetting({ minimap: !editorSettings().minimap }) },
+      { id: 'reopen-tab', label: 'File: Reopen Closed Editor', hint: 'Ctrl+Shift+T', run: () => void ws().reopenClosed() },
       { id: 'quick-open', label: 'Go to File…', hint: 'Ctrl+P', run: () => fire('p') },
       { id: 'find-in-files', label: 'Search: Find in Files', hint: 'Ctrl+Shift+F', run: () => fire('f', { shiftKey: true }) },
       { id: 'goto-line', label: 'Go to Line…', hint: 'Ctrl+G', run: () => fire('g') },
