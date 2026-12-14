@@ -43,6 +43,15 @@ interface WorkspaceState {
   diffStaged: boolean;
   busy: boolean;
   error: string | null;
+  /** Open tabs with unsaved edits whose file changed on disk meanwhile; the editor offers Reload or Keep mine. */
+  diskChanged: string[];
+  /** Recently closed tabs, newest last (Reopen Closed Editor, Ctrl+Shift+T). */
+  closed: string[];
+  reopenClosed(): Promise<boolean>;
+  /** Drops the unsaved edits of `path` and shows the file as it is on disk. */
+  reloadFromDisk(path: string): Promise<void>;
+  /** Keeps the unsaved edits of `path`; the next save replaces the file on disk. */
+  keepMine(path: string): Promise<void>;
   openFolder(): Promise<void>;
   /** Picks up a folder main already has open for this project (restored at startup) and reopens its saved tabs. */
   adoptCurrent(): Promise<void>;
@@ -181,6 +190,25 @@ export function createWorkspaceStore(api: OrbyteApi) {
       diff: null,
       busy: false,
       error: null,
+      diskChanged: [],
+      closed: [],
+
+      async reloadFromDisk(path) {
+        const r = await api.workspace.read({ path });
+        if (!r.ok) return set({ error: msg(r, 'The file could not be read.') });
+        const next: OpenFile = { ...r.data, draft: r.data.content };
+        set((s) => ({ ...withTabs(s.tabs.map((t) => (t.path === path ? next : t)), s.file?.path ?? null), diskChanged: s.diskChanged.filter((p) => p !== path), error: null }));
+      },
+
+      async keepMine(path) {
+        const r = await api.workspace.read({ path });
+        // The disk version becomes the base, so the unsaved edits stay and the next save is no longer a conflict.
+        const base = r.ok ? { hash: r.data.hash, content: r.data.content } : null;
+        set((s) => {
+          const tabs = s.tabs.map((t) => (t.path === path && base ? { ...t, ...base } : t));
+          return { ...withTabs(tabs, s.file?.path ?? null), diskChanged: s.diskChanged.filter((p) => p !== path), error: null };
+        });
+      },
 
       async openFolder() {
         const r = await api.workspace.open();
@@ -250,8 +278,20 @@ export function createWorkspaceStore(api: OrbyteApi) {
         if (isDirty(tabs[i]!) && !force) return false;
         const rest = tabs.filter((t) => t.path !== path);
         const nextActive = file?.path === path ? (rest[i] ?? rest[i - 1])?.path ?? null : (file?.path ?? null);
-        set({ ...withTabs(rest, nextActive), diff: file?.path === path ? null : get().diff });
+        set({ ...withTabs(rest, nextActive), diff: file?.path === path ? null : get().diff, closed: [...get().closed.filter((p) => p !== path), path].slice(-20), diskChanged: get().diskChanged.filter((p) => p !== path) });
         return true;
+      },
+
+      async reopenClosed() {
+        const closed = [...get().closed];
+        while (closed.length) {
+          const p = closed.pop()!;
+          set({ closed });
+          if (get().tabs.some((t) => t.path === p)) continue;
+          await get().openFile(p);
+          if (get().file?.path === p) return true;
+        }
+        return false;
       },
 
       async createFile(path) {
@@ -334,12 +374,8 @@ export function createWorkspaceStore(api: OrbyteApi) {
         try {
           const r = await api.workspace.write({ path: f.path, content: f.draft, expectedHash: f.hash });
           if (!r.ok) {
-            set({
-              error:
-                r.code === 'CONFLICT'
-                  ? 'The file changed on disk since it was opened. Reopen it before saving.'
-                  : msg(r, 'The file could not be saved.'),
-            });
+            if (r.code === 'CONFLICT') set((s) => ({ diskChanged: s.diskChanged.includes(f.path) ? s.diskChanged : [...s.diskChanged, f.path], error: null }));
+            else set({ error: msg(r, 'The file could not be saved.') });
             return false;
           }
           const saved = { ...f, content: f.draft, hash: r.data.hash, size: r.data.size };
@@ -410,6 +446,13 @@ export function createWorkspaceStore(api: OrbyteApi) {
             ...withTabs(s.tabs.map((x) => (x.path === t.path ? next : x)), follow ? t.path : (s.file?.path ?? null)),
             ...(hasChanges(changes) ? { live: { path: t.path, changes, n: Date.now(), sticky: follow } } : {}),
           }));
+        }
+        // Unsaved tabs whose file changed on disk are flagged, never replaced: the editor asks what to keep.
+        for (const t of get().tabs.filter((x) => isDirty(x) && !x.binary)) {
+          const r = await api.workspace.read({ path: t.path });
+          const cur = get().tabs.find((x) => x.path === t.path);
+          if (!r.ok || !cur || r.data.hash === cur.hash || get().diskChanged.includes(t.path)) continue;
+          set((s) => ({ diskChanged: [...s.diskChanged, t.path] }));
         }
         // Edits approved in the IDE bridge review: Claude Code writes them itself, so they show up here as a disk change.
         for (const [p, e] of [...expected]) {

@@ -523,3 +523,20 @@ An Extensions view (More views → Extensions) lists 27 built-in features named 
 - Docker actions (Docker is not installed on the development machine; only the "not found" path ran).
 - Alt+\ against a real Claude Code session (unit-tested with a fake client).
 - ESLint against a real project (this repo has no ESLint; the output parser is unit-tested).
+
+## Editor and app polish (2026-12-14)
+
+From a read-only audit of the whole app. No new dependencies.
+
+- **Undo survives tab switches.** The editor keeps one Monaco model per open tab (dropped when the tab closes) and saves/restores each tab's view state (scroll, selection, folds). Outside changes (agent edits, reloads) are applied as an edit operation, so they can be undone too.
+- **File changed on disk under unsaved edits.** Background sync flags such tabs and a save conflict does the same; the editor shows a banner with *Reload from disk* or *Keep my edits* (the disk version becomes the base, so the next save goes through). Auto-save never writes over a flagged file.
+- **Closing never drops edits silently.** Tab ×, Ctrl+W, menu, palette, Close others/all all go through `close-tabs.ts`: Save and close, Discard, or Cancel. Closing the window with unsaved files in any project asks the same (Save all / Discard / Cancel) via `beforeunload`. Ctrl+Shift+T reopens the last closed tab (last 20 kept).
+- **Settings > Editor** (stored in settings as `editor`): auto-save (off / after a 1 s pause / on focus change), font size, tab size, word wrap (Alt+Z), minimap, sticky scroll; Ctrl+wheel zoom. Palette: Toggle Word Wrap, Toggle Minimap, Reopen Closed Editor. Settings nav gained Editor and Storage; its focus trap now includes text inputs and selects, and a confirm dialog opened from Settings no longer closes it.
+- **Markdown preview** (`md-parse.ts`, `MarkdownPreview.tsx`): Source / Split / Preview per Markdown tab (remembered). Our own small parser renders to React elements, so HTML in a file is shown as text and never injected; images are not loaded (shown as a label); relative links open the file, `#anchors` scroll, web links open in the Browser panel. Jupyter Markdown cells use it too.
+- **Terminal:** Ctrl+C copies when text is selected (otherwise it stays the interrupt), Ctrl+Shift+C/V copy and paste, right-click copies a selection or pastes.
+- **Status bar:** Ln/Col opens Go to Line and updates on tab switch; about 25 more languages are named.
+- **Quick open (Ctrl+P):** with nothing typed, open and recently closed files come first, labelled Recent.
+- **REST client:** Authorization, Cookie, API-key and token headers are stripped before a request is saved in history (also from entries saved before), and history has a Clear button.
+- **Smaller:** the chat no longer re-announces the whole conversation to screen readers (only the typing status is live); a failed extension toggle shows an error; Esc clears the Extensions search.
+
+Not done from the audit (larger, left for later): drag-and-drop and multi-select in the Explorer, opening files over 5 MB, virtualised spreadsheet rows, keyboard navigation and drag-reorder for editor tabs, terminal tab renaming.

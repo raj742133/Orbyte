@@ -28,6 +28,7 @@ export function ExtensionsPanel() {
   const [busy, setBusy] = useState<string | null>(null);
   const [openTool, setOpenTool] = useState<ExtensionId | null>(null);
   const [expanded, setExpanded] = useState<ExtensionId | null>(null);
+  const [toggleError, setToggleError] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
   const list = useMemo(
     () =>
@@ -43,7 +44,12 @@ export function ExtensionsPanel() {
   const onCount = EXTENSIONS.filter((e) => isExtensionOn(state, e.id)).length;
   const toggle = async (id: (typeof EXTENSIONS)[number]['id'], on: boolean) => {
     setBusy(id);
-    await setExt(id, on);
+    setToggleError(null);
+    try {
+      await setExt(id, on);
+    } catch {
+      setToggleError(`${EXTENSION_BY_ID[id].name} could not be turned ${on ? 'on' : 'off'}. Try again.`);
+    }
     setBusy(null);
   };
   const openDef = openTool ? EXTENSION_BY_ID[openTool] : null;
@@ -74,10 +80,15 @@ export function ExtensionsPanel() {
             {onCount} of {EXTENSIONS.length} on
           </span>
         </div>
+        {toggleError ? (
+          <p role="alert" className="error">
+            {toggleError}
+          </p>
+        ) : null}
         <div className="ext-tools">
           <label className="ext-search">
             <Icon name="search" />
-            <input type="search" placeholder="Search extensions" aria-label="Search extensions" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input type="search" placeholder="Search extensions" aria-label="Search extensions" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }} />
           </label>
           <div className="ext-filter" role="radiogroup" aria-label="Show">
             {(['all', 'on', 'off'] as const).map((s) => (

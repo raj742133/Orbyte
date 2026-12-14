@@ -142,7 +142,14 @@ function TerminalView({
         try { localStorage.setItem(FONT_KEY, String(t.options.fontSize)); } catch { /* ignore */ }
         try { f.fit(); } catch { /* hidden */ }
       };
-      if (k === 'f' && !e.shiftKey) {
+      // Copy: Ctrl+C copies when text is selected (otherwise it is the shell's interrupt); Ctrl+Shift+C always copies.
+      // Paste: Ctrl+Shift+V (and Ctrl+V, which xterm already turns into a paste event).
+      if (k === 'c' && (e.shiftKey || t.hasSelection())) {
+        if (t.hasSelection()) void navigator.clipboard?.writeText(t.getSelection()).catch(() => undefined);
+        t.clearSelection();
+      } else if (k === 'v' && e.shiftKey) {
+        void navigator.clipboard?.readText().then((txt) => txt && t.paste(txt)).catch(() => undefined);
+      } else if (k === 'f' && !e.shiftKey) {
         setFindOpen(true);
         requestAnimationFrame(() => findInput.current?.select());
       } else if (k === 'k' && (mac ? !e.shiftKey : e.shiftKey)) t.clear();
@@ -153,6 +160,16 @@ function TerminalView({
       e.preventDefault();
       return false;
     });
+    // Right-click: copy the selection if there is one, otherwise paste (the Windows Terminal convention).
+    const termEl = t.element;
+    const onContext = (ev: MouseEvent) => {
+      ev.preventDefault();
+      if (t.hasSelection()) {
+        void navigator.clipboard?.writeText(t.getSelection()).catch(() => undefined);
+        t.clearSelection();
+      } else void navigator.clipboard?.readText().then((txt) => txt && t.paste(txt)).catch(() => undefined);
+    };
+    termEl?.addEventListener('contextmenu', onContext);
     // Ctrl/Cmd+click a file path in the output to open it in the editor (at its line when one is given).
     const links = t.registerLinkProvider({
       provideLinks(y, done) {
@@ -202,6 +219,7 @@ function TerminalView({
       ro.disconnect();
       input.dispose();
       links.dispose();
+      termEl?.removeEventListener('contextmenu', onContext);
       offData();
       offExit();
       if (idRef.current != null) void api.terminal.kill({ id: idRef.current });

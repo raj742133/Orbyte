@@ -1,4 +1,5 @@
 import { Icon } from './icons';
+import { DEFAULT_EDITOR, type EditorSettings } from '../../shared/schemas/app';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { BackgroundPicker, TranslucentToggle, UpdateCheck } from './BackgroundPicker';
 import { Button } from '@astryxdesign/core/Button';
@@ -16,10 +17,12 @@ const SECTIONS = [
   ['appearance', 'Appearance'],
   ['agents', 'Agents'],
   ['memory', 'Project memory'],
+  ['editor', 'Editor'],
   ['scm', 'Source control'],
   ['claude', 'Claude Code'],
   ['voice', 'Voice commands'],
   ['accounts', 'Accounts'],
+  ['storage', 'Storage'],
 ] as const;
 
 /** Click, then press a chord: the new hold-to-talk shortcut. Esc or leaving the button keeps the old one. */
@@ -133,6 +136,8 @@ function GithubAccount({ clientId, onClientId }: { clientId: string; onClientId:
 
 export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
   const settings = useStore((s) => s.settings);
+  const ed = { ...DEFAULT_EDITOR, ...settings.editor };
+  const setEd = (patch: Partial<EditorSettings>) => update({ editor: { ...ed, ...patch } });
   const error = useStore((s) => s.error);
   const update = useStore((s) => s.update);
   const panelRef = useRef<HTMLElement>(null);
@@ -149,7 +154,7 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       else if (e.key === 'Tab') {
-        const els = [...(panelRef.current?.querySelectorAll<HTMLElement>('input:checked, button, [href]') ?? [])];
+        const els = [...(panelRef.current?.querySelectorAll<HTMLElement>('input:not([type=radio]), input[type=radio]:checked, select, textarea, button, [href]') ?? [])].filter((el) => !(el as HTMLButtonElement).disabled && el.offsetParent !== null);
         if (!els.length) return;
         const first = els[0]!;
         const last = els[els.length - 1]!;
@@ -159,6 +164,8 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
     };
     const onPointer = (e: PointerEvent) => {
       const t = e.target as Node;
+      // A confirm dialog opened from inside Settings (e.g. Storage) is not an outside click.
+      if ((t as Element).closest?.('[role=dialog], [role=alertdialog]') && !panelRef.current?.contains(t)) return;
       if (!panelRef.current?.contains(t) && !trigger?.contains(t)) onClose();
     };
     document.addEventListener('keydown', onKey);
@@ -241,6 +248,54 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
             </span>
             <input type="checkbox" role="switch" className="switch" checked={settings.autoDraft} onChange={(e) => void update({ autoDraft: e.target.checked })} />
           </label>
+          </section>
+          <section className="settings-card" id="settings-editor">
+          <h3 className="settings-section">
+            <Icon name="fileCode" /> Editor
+          </h3>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Auto-save</strong>
+              <span className="settings-hint">Saves the file you are editing on its own. A file that changed on disk is never auto-saved over.</span>
+            </span>
+            <select aria-label="Auto-save" value={ed.autoSave} onChange={(e) => void setEd({ autoSave: e.target.value as typeof ed.autoSave })}>
+              <option value="off">Off</option>
+              <option value="afterDelay">After a short pause</option>
+              <option value="onFocusChange">When the editor loses focus</option>
+            </select>
+          </label>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Font size</strong>
+              <span className="settings-hint">Ctrl+mouse wheel also zooms the editor for this session.</span>
+            </span>
+            <input type="number" aria-label="Editor font size" min={9} max={32} value={ed.fontSize} onChange={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 9 && n <= 32) void setEd({ fontSize: n }); }} />
+          </label>
+          <label className="settings-row switch-row">
+            <span className="settings-row-text">
+              <strong>Tab size</strong>
+            </span>
+            <select aria-label="Tab size" value={ed.tabSize} onChange={(e) => void setEd({ tabSize: Number(e.target.value) as 2 | 4 | 8 })}>
+              <option value={2}>2 spaces</option>
+              <option value={4}>4 spaces</option>
+              <option value={8}>8 spaces</option>
+            </select>
+          </label>
+          {(
+            [
+              ['wordWrap', 'Word wrap', 'Long lines wrap at the window edge (Alt+Z toggles it).'],
+              ['minimap', 'Minimap', 'A zoomed-out map of the file beside the scrollbar.'],
+              ['stickyScroll', 'Sticky scroll', 'The enclosing function or block stays pinned at the top while you scroll.'],
+            ] as const
+          ).map(([key, title, hint]) => (
+            <label key={key} className="settings-row switch-row">
+              <span className="settings-row-text">
+                <strong>{title}</strong>
+                <span className="settings-hint">{hint}</span>
+              </span>
+              <input type="checkbox" role="switch" className="switch" aria-label={title} checked={ed[key]} onChange={(e) => void setEd({ [key]: e.target.checked })} />
+            </label>
+          ))}
           </section>
           <section className="settings-card" id="settings-scm">
           <h3 className="settings-section">

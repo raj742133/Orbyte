@@ -4,14 +4,22 @@ import { create } from 'zustand';
 interface Request {
   message: string;
   confirmLabel: string;
-  resolve(ok: boolean): void;
+  /** A third choice between Cancel and confirm (e.g. "Don't save"); choosing it resolves 'alt'. */
+  altLabel?: string;
+  resolve(ok: boolean | 'alt'): void;
 }
 const useConfirm = create<{ req: Request | null }>(() => ({ req: null }));
 
 /** In-app replacement for window.confirm. Resolves false on Cancel, Escape or a second request. */
 export function confirmDialog(message: string, confirmLabel = 'Confirm'): Promise<boolean> {
   useConfirm.getState().req?.resolve(false);
-  return new Promise((resolve) => useConfirm.setState({ req: { message, confirmLabel, resolve } }));
+  return new Promise((resolve) => useConfirm.setState({ req: { message, confirmLabel, resolve: (v) => resolve(v === true) } }));
+}
+
+/** Three-way version: resolves true (confirm), 'alt' (the middle choice) or false (Cancel / Escape). */
+export function choiceDialog(message: string, confirmLabel: string, altLabel: string): Promise<boolean | 'alt'> {
+  useConfirm.getState().req?.resolve(false);
+  return new Promise((resolve) => useConfirm.setState({ req: { message, confirmLabel, altLabel, resolve } }));
 }
 
 export function ConfirmHost() {
@@ -23,7 +31,7 @@ export function ConfirmHost() {
     if (!req) return;
     opener.current = document.activeElement as HTMLElement | null;
     box.current?.querySelector<HTMLButtonElement>('button[data-cancel]')?.focus();
-    const done = (ok: boolean) => {
+    const done = (ok: boolean | 'alt') => {
       useConfirm.setState({ req: null });
       req.resolve(ok);
     };
@@ -49,7 +57,7 @@ export function ConfirmHost() {
   }, [req]);
 
   if (!req) return null;
-  const done = (ok: boolean) => {
+  const done = (ok: boolean | 'alt') => {
     useConfirm.setState({ req: null });
     req.resolve(ok);
   };
@@ -61,6 +69,11 @@ export function ConfirmHost() {
           <button type="button" className="button" data-cancel onClick={() => done(false)}>
             Cancel
           </button>
+          {req.altLabel ? (
+            <button type="button" className="button" onClick={() => done('alt')}>
+              {req.altLabel}
+            </button>
+          ) : null}
           <button type="button" className="button primary" onClick={() => done(true)}>
             {req.confirmLabel}
           </button>
