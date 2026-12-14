@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, utimesSync, writeFileSync, existsSync, readdir
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cleanTestArtifacts, findBrowser, mergeMcpConfig, testMcpServers, TEST_TOOL_RULES, wantsTestTools } from '../../src/main/agent/test-tools';
+import { cleanTestArtifacts, findBrowser, listTestShots, mergeMcpConfig, testArtifactDir, testMcpServers, TEST_TOOL_RULES, wantsTestTools } from '../../src/main/agent/test-tools';
 import { createClaudeCodeClient } from '../../src/main/providers/claude-code';
 import { ClaudeCodeTarget } from '../../src/shared/schemas/providers';
 import { makeTempDir } from '../fixtures/temp-dirs';
@@ -80,6 +80,10 @@ describe('Claude Code run attaches the test servers only for testing turns', () 
     for (const r of TEST_TOOL_RULES) expect(allowed(withTests!)).toContain(r);
     expect(Object.keys(cfg(without!))).toEqual(['orbyte-preview']);
     expect(allowed(without!)).not.toContain('mcp__playwright');
+    // A chat turn that tests runs in default mode (plan mode refuses navigate/click) with only the read built-ins.
+    expect(withTests![withTests!.indexOf('--permission-mode') + 1]).toBe('default');
+    expect(withTests![withTests!.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');
+    expect(without![without!.indexOf('--permission-mode') + 1]).toBe('plan');
   });
 });
 
@@ -104,5 +108,26 @@ describe('cleanTestArtifacts', () => {
     expect(readdirSync(root).sort()).toEqual(['current', 'new']);
     expect(existsSync(keep)).toBe(true);
     expect(await cleanTestArtifacts(join(root, 'missing'), null)).toBe(0);
+  });
+});
+
+describe('test screenshots for Proof', () => {
+  it('names folders per project and task, lists only real images of that project, newest first', async () => {
+    const root = makeTempDir(join(tmpdir(), 'orbyte-ts-'));
+    expect(testArtifactDir(root, 'p1', 'task/1')).toBe(join(root, 'p1__task_1'));
+    const png = Buffer.from('89504e470d0a1a0a0000', 'hex');
+    const a = testArtifactDir(root, 'p1', 't1');
+    const b = testArtifactDir(root, 'p2', 't2');
+    mkdirSync(a);
+    mkdirSync(b);
+    writeFileSync(join(a, 'old.png'), png);
+    utimesSync(join(a, 'old.png'), 1000, 1000);
+    writeFileSync(join(a, 'new.png'), png);
+    writeFileSync(join(a, 'fake.png'), 'not an image');
+    writeFileSync(join(b, 'other.png'), png);
+    const shots = await listTestShots(root, 'p1');
+    expect(shots.map((s) => s.name)).toEqual(['new.png', 'old.png']);
+    expect(shots[0]!.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+    expect(await listTestShots(join(root, 'none'), 'p1')).toEqual([]);
   });
 });

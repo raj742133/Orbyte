@@ -1,7 +1,7 @@
 // SECURITY R5, R6, P2-6: tree kill leaves no survivors, including a grandchild whose parent died first.
 import { spawn } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { descendants, isAlive, killTree, processTable, run, which } from '../../src/main/process';
+import { descendants, isAlive, killTree, processRows, processTable, run, which } from '../../src/main/process';
 
 const NODE = process.execPath;
 // Child spawns a grandchild, prints both PIDs, then both sleep.
@@ -105,10 +105,20 @@ const t = setInterval(() => {
     const end = Date.now() + 10_000;
     while (seen.size < 8 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
     expect(seen.size).toBeGreaterThanOrEqual(8);
+    const killAt = (Date.now() + 11_644_473_600_000) * 10_000; // Windows file time, for telling reused pids apart
     const survivors = await killTree(c.pid!); // no snapshot of the children is passed: it must find them itself
     await new Promise((r) => setTimeout(r, 300)); // output still in the pipe when the spawner died
-    const leftover = [...seen].filter(isAlive);
-    for (const p of leftover) process.kill(p, 'SIGKILL'); // never leak from a failing test
+    // A pid seen earlier can already belong to another process (pids are reused fast under load): only a process that
+    // started before the kill finished is a leftover of this spawner.
+    const rows = await processRows();
+    const leftover = [...seen].filter((p) => isAlive(p) && (rows.get(p)?.created ?? 0) <= killAt);
+    for (const p of leftover) {
+      try {
+        process.kill(p, 'SIGKILL'); // never leak from a failing test
+      } catch {
+        /* gone or not ours */
+      }
+    }
     expect(survivors).toEqual([]);
     expect(leftover).toEqual([]);
   }, 30_000);

@@ -11,6 +11,19 @@ export const ProofRunRequest = z.object({ checks: z.array(ProofCheckId).min(1).m
 
 export const ProofHistoryRequest = z.object({ limit: z.number().int().min(1).max(50).optional() }).strict();
 
+/** Screenshots the browser testing tools (Playwright MCP) saved during this project's agent tasks, newest first. */
+export const ProofShotsRequest = z.object({ limit: z.number().int().min(1).max(24).optional() }).strict();
+export const ProofShot = z
+  .object({
+    name: z.string().max(200),
+    at: z.number().int(),
+    /** PNG or JPEG as a data URL, at most 3 MB of image data. */
+    dataUrl: z.string().max(4_200_000).regex(/^data:image\/(png|jpeg);base64,/),
+  })
+  .strict();
+export const ProofShots = z.array(ProofShot).max(24);
+export type ProofShot = z.infer<typeof ProofShot>;
+
 export const ProofCheckResult = z
   .object({
     id: ProofCheckId,

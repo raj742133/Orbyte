@@ -54,7 +54,7 @@ import { WebBounds, WebClear, WebEmpty, WebGo, WebNav, WebState, WebTabAction } 
 import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
-import { ProofHistoryRequest, ProofResult, ProofRunRequest } from '../schemas/proof';
+import { ProofHistoryRequest, ProofResult, ProofRunRequest, ProofShots, ProofShotsRequest } from '../schemas/proof';
 import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionRouteRequest, MissionRouteResult, MissionSetNodeAgentRequest, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
 import { LocalSkillList, ClaudeItemList, ClaudeItemText, ClaudeToggles, ClaudeTogglesChange, SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
@@ -66,6 +66,9 @@ export type Permission = 'read' | 'write';
 
 import { ProjectSummary } from '../schemas/projects';
 const NoArgs = z.undefined();
+const StorageArea = z.object({ id: z.string().max(40), label: z.string().max(80), detail: z.string().max(200), bytes: z.number().nonnegative(), cleanable: z.boolean() }).strict();
+const StorageAreas = z.array(StorageArea).max(20);
+const AgyTestToolsStatus = z.object({ available: z.boolean(), enabled: z.boolean() }).strict();
 const QuotaWindow = z.object({ used: z.number().min(0).max(1), resetsAt: z.number().int().nonnegative().optional() }).strict();
 /** Antigravity's account quota as reported by `agy usage`. used is 0..1 (the CLI reports what remains), resetsAt epoch seconds. */
 const AgyQuota = z.object({ available: z.boolean(), fiveHour: QuotaWindow.optional(), sevenDay: QuotaWindow.optional(), message: z.string().max(300).optional() }).strict();
@@ -241,6 +244,8 @@ export const CONTRACT = {
   'proof:run': { request: scoped(ProofRunRequest), response: ProofResult, permission: 'write' },
   // Reads stored results only; nothing runs.
   'proof:history': { request: scoped(ProofHistoryRequest), response: z.array(ProofResult).max(50), permission: 'read' },
+  // Reads saved test screenshots only (userData/test-artifacts); nothing runs.
+  'proof:shots': { request: scoped(ProofShotsRequest), response: ProofShots, permission: 'read' },
   'skills:list': { request: NoArgs, response: SkillList, permission: 'read' },
   'skills:discover': { request: NoArgs, response: LocalSkillList, permission: 'read' },
   // Claude pane: read-only listing and preview of skills/agents/commands/rules Claude Code loads.
@@ -254,6 +259,13 @@ export const CONTRACT = {
   'skills:readConfig': { request: z.object({ id: z.string().min(1).max(300) }).strict(), response: ClaudeItemText, permission: 'read' },
   // Runs `agy usage --json` (fixed argv, the user's own CLI and sign-in). Orbyte never reads that sign-in.
   'usage:agy': { request: NoArgs, response: AgyQuota, permission: 'read' },
+  // Antigravity's browser testing tools (agy-test-tools.ts). Status runs `agy mcp list`; set changes agy's own MCP config
+  // (after a native confirm dialog when turning on), so it is a click-only write.
+  // Settings > Storage: sizes of fixed userData areas; clean takes area ids only (never paths) and empties the safe ones.
+  'storage:usage': { request: NoArgs, response: StorageAreas, permission: 'read' },
+  'storage:clean': { request: z.object({ ids: z.array(z.enum(['testArtifacts', 'updates', 'attachments', 'browserCache'])).min(1).max(4) }).strict(), response: z.object({ freed: z.number().nonnegative(), areas: StorageAreas }).strict(), permission: 'write' },
+  'testing:agyStatus': { request: NoArgs, response: AgyTestToolsStatus, permission: 'read' },
+  'testing:agySet': { request: z.object({ enabled: z.boolean() }).strict(), response: AgyTestToolsStatus, permission: 'write' },
   // Sends the user's Claude Code sign-in to Anthropic's unofficial usage endpoint (approved by the user), so it is a write: blocked in safe mode.
   'usage:claude': { request: NoArgs, response: AgyQuota, permission: 'write' },
   'skills:inspect': { request: SkillInspectRequest, response: SkillPreview, permission: 'write' },

@@ -47,7 +47,9 @@ import { readClaudeQuota } from './providers/claude-usage';
 import { createSkills, skillsHandlers } from './skills/installer';
 import { createTaskRunner, taskRunHandlers, type TaskRunnerDeps } from './agent/tasks';
 import { purgeAttachments } from './agent/attachments';
-import { cleanTestArtifacts, findBrowser, testMcpServers } from './agent/test-tools';
+import { createAgyTestTools } from './agy-test-tools';
+import { createStorage } from './storage';
+import { cleanTestArtifacts, findBrowser, listTestShots, testArtifactDir, testMcpServers } from './agent/test-tools';
 import { createMissionService, type MissionService } from './mission/service';
 import { createWorkspace } from './workspace';
 import { createWorkspacePolicy, openWorkspaceRoot } from './fs-policy';
@@ -267,7 +269,7 @@ Allowing runs it on this computer. A worktree is not a sandbox: a command can st
           ...c,
           lean: settings.get().leanChat,
           mcpConfig: async () => previewMcp.config(),
-          testTools,
+          testTools: (taskId) => testTools(ctx.id, taskId),
           // Antigravity's [[open:path#Lx-y]] markers: same validation and event as the open_file MCP tool. Only for runs
           // in the project's own folder (a mission worktree's files are not what the editor shows).
           onOpenFile: (ref) => {
@@ -415,16 +417,41 @@ The preview will load this local server in an isolated window. Its pages are unt
   return ctx;
   };
   const project = makeProject(DEFAULT_PROJECT_ID);
-  // Playwright + Chrome DevTools MCP for testing turns (agent/test-tools.ts). Output of this app session goes to its own
-  // folder under userData/test-artifacts; older sessions are cleaned up (age and size cap) at startup.
+  // Playwright + Chrome DevTools MCP for testing turns (agent/test-tools.ts). Each task's output goes to its own folder
+  // under userData/test-artifacts (shown in Proof); old folders are cleaned up (age and size cap) at startup.
   const testRoot = join(app.getPath('userData'), 'test-artifacts');
-  const testOut = join(testRoot, new Date().toISOString().replace(/[:.]/g, '-'));
   const testModules = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules') : join(app.getAppPath(), 'node_modules');
   const testBrowser = findBrowser();
-  function testTools() {
-    return testMcpServers({ node: process.execPath, modules: testModules, outDir: testOut, browser: testBrowser });
+  // Packaged builds have Electron's runAsNode fuse off (package.json electronFuses), so the servers run under the
+  // Node.js installed on the computer instead; without one there are no testing tools. Dev builds use Electron as Node.
+  const testNode = app.isPackaged ? which('node') : process.execPath;
+  function testTools(projectId: string, taskId: string | undefined) {
+    if (!testNode) return null;
+    return testMcpServers({ node: testNode, modules: testModules, outDir: testArtifactDir(testRoot, projectId, taskId), browser: testBrowser });
   }
-  void cleanTestArtifacts(testRoot, testOut);
+  void cleanTestArtifacts(testRoot, null);
+  const storage = createStorage({
+    userData: app.getPath('userData'),
+    browserCache: { size: () => session.defaultSession.getCacheSize(), clear: () => session.defaultSession.clearCache() },
+    purgeAttachments: () => purgeAttachments(join(app.getPath('userData'), 'attachments')),
+  });
+  // Antigravity gets the same servers through its own MCP config, only after the user turns it on and confirms.
+  const agyTestTools = createAgyTestTools({
+    servers: () => testTools('_antigravity', undefined),
+    confirm: async () => {
+      if (!mainWindow) return false;
+      const r = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        buttons: ['Add to Antigravity', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        message: 'Add the browser testing tools to Antigravity?',
+        detail: 'Orbyte runs `agy mcp add` for Playwright and Chrome DevTools. This changes Antigravity\'s own MCP settings (~/.gemini/config/mcp_config.json), so the tools are also there when you use agy outside Orbyte. Turn the switch off to remove them.',
+      });
+      return r.response === 0;
+    },
+  });
 
   void purgeAttachments(join(app.getPath('userData'), 'attachments'));
   const hookManager = createHookManager({ settingsPath: join(homedir(), '.claude', 'settings.json'), dataDir: join(app.getPath('userData'), 'hooks') });
@@ -879,7 +906,12 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       };
     }),
     ...scopedHandlers(projects, ['proof:run', 'proof:history'], (c) => proofHandlers(c.proof)),
+    ...scopedHandlers(projects, ['proof:shots'], (c) => ({ 'proof:shots': (req) => listTestShots(testRoot, c.id, req?.limit) })),
     'usage:agy': () => readAgyQuota(),
+    'storage:usage': () => storage.usage(),
+    'storage:clean': ({ ids }) => storage.clean(ids),
+    'testing:agyStatus': () => agyTestTools.status(),
+    'testing:agySet': ({ enabled }) => agyTestTools.set(enabled),
     'skills:config': () => discoverClaudeConfig({ claudeHome: join(homedir(), '.claude'), projectRoot: workspace.workspace()?.root ?? null }),
     'skills:readConfig': ({ id }) => readClaudeItem(id),
     'skills:writeConfig': ({ id, text }) => writeClaudeItem(id, text),

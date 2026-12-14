@@ -5,7 +5,7 @@
 // user's own Chrome profile. Pages they open are untrusted content, like every other page. Flags checked against
 // `--help` of @playwright/mcp 0.0.87 and chrome-devtools-mcp 1.16.0.
 import { existsSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const PLAYWRIGHT_SERVER = 'playwright';
@@ -87,6 +87,61 @@ export function mergeMcpConfig(base: string | null, extra: Record<string, unknow
   return JSON.stringify({ mcpServers: { ...servers, ...extra } });
 }
 
+const safeName = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 100);
+/** A task's Playwright output folder: `<project>__<task>` (anything but [A-Za-z0-9_-] becomes _). */
+export function testArtifactDir(root: string, projectId: string, taskId: string | undefined): string {
+  return join(root, `${safeName(projectId)}__${taskId ? safeName(taskId) : '_chat'}`);
+}
+
+const SHOT_MAX_BYTES = 3 * 1024 * 1024;
+/** The newest PNG/JPEG screenshots in a project's task folders (and one level of sub-folders), as data URLs. */
+export async function listTestShots(root: string, projectId: string, limit = 12): Promise<{ name: string; at: number; dataUrl: string }[]> {
+  const prefix = `${safeName(projectId)}__`;
+  let dirs: string[];
+  try {
+    dirs = (await readdir(root)).filter((d) => d.startsWith(prefix));
+  } catch {
+    return [];
+  }
+  const found: { path: string; name: string; at: number; size: number }[] = [];
+  const scan = async (dir: string, depth: number) => {
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      const p = join(dir, n);
+      try {
+        const s = await stat(p);
+        if (s.isDirectory()) {
+          if (depth < 1) await scan(p, depth + 1);
+        } else if (/\.(png|jpe?g)$/i.test(n)) found.push({ path: p, name: n.slice(0, 200), at: Math.round(s.mtimeMs), size: s.size });
+      } catch {
+        /* skipped */
+      }
+    }
+  };
+  for (const d of dirs) await scan(join(root, d), 0);
+  found.sort((a, b) => b.at - a.at);
+  const out: { name: string; at: number; dataUrl: string }[] = [];
+  for (const f of found) {
+    if (out.length >= limit) break;
+    if (f.size > SHOT_MAX_BYTES) continue;
+    try {
+      const bytes = await readFile(f.path);
+      const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+      const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+      if (!jpeg && !png) continue; // the extension is not trusted; only real PNG/JPEG bytes are shown
+      out.push({ name: f.name, at: f.at, dataUrl: `data:image/${png ? 'png' : 'jpeg'};base64,${bytes.toString('base64')}` });
+    } catch {
+      /* skipped */
+    }
+  }
+  return out;
+}
+
 export const TEST_ARTIFACT_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 export const TEST_ARTIFACT_MAX_BYTES = 500 * 1024 * 1024;
 
@@ -99,8 +154,8 @@ async function sizeOf(p: string): Promise<number> {
 }
 
 /**
- * Storage cleanup for the test output folder (one sub-folder per app session): removes folders older than the TTL,
- * then the oldest ones until the rest fit under the size cap. `keep` (the current session's folder) is never removed.
+ * Storage cleanup for the test output folder (one sub-folder per task): removes folders older than the TTL,
+ * then the oldest ones until the rest fit under the size cap. `keep` (a folder in use) is never removed.
  */
 export async function cleanTestArtifacts(root: string, keep: string | null, now = Date.now(), ttl = TEST_ARTIFACT_TTL_MS, maxBytes = TEST_ARTIFACT_MAX_BYTES): Promise<number> {
   let names: string[];
