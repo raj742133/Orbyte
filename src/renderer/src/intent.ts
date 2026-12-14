@@ -26,11 +26,11 @@ export interface IntentProject {
   label: string;
 }
 
-export const PANELS = ['Explorer', 'Source Control', 'Editor', 'Assistant', 'Terminal', 'Changes', 'Skills', 'Notes', 'Board', 'Browser', 'Missions', 'Help', 'Code'] as const;
+export const PANELS = ['Explorer', 'Source Control', 'Editor', 'Assistant', 'Terminal', 'Changes', 'Skills', 'Extensions', 'Notes', 'Board', 'Browser', 'Missions', 'Help', 'Code'] as const;
 /** The shell area each panel name opens. */
 export const PANEL_AREA: Record<(typeof PANELS)[number], string> = {
   Explorer: 'explorer', 'Source Control': 'scm', Editor: 'editor', Assistant: 'assistant', Terminal: 'terminal', Changes: 'session',
-  Skills: 'skills', Notes: 'notes', Board: 'draw', Browser: 'browser', Missions: 'missions', Help: 'help', Code: 'editor',
+  Skills: 'skills', Extensions: 'extensions', Notes: 'notes', Board: 'draw', Browser: 'browser', Missions: 'missions', Help: 'help', Code: 'editor',
 };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

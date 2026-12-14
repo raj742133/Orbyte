@@ -1,6 +1,7 @@
 // Workspace state for the Explorer and Editor: folder tree, the open file, Git status and the open file's diff.
 // All disk and Git access goes through window.orbyte; this store only holds what main returned.
 import { create } from 'zustand';
+import { viewerKind } from './office-parse';
 import { parseHunks, revertHunk } from './hunks';
 import type { OrbyteApi } from '../../shared/ipc/api';
 import type { GithubPublishCheck } from '../../shared/schemas/github';
@@ -10,6 +11,8 @@ import type { DirEntry, FileContent, GitBranch, GitDiff, GitInfo, GitStatus, Wor
 export interface OpenFile extends FileContent {
   /** Text currently in the editor; differs from `content` while unsaved. */
   draft: string;
+  /** A binary file shown in a viewer (image, Office file). It has no text and can never be saved. */
+  binary?: boolean;
 }
 
 interface WorkspaceState {
@@ -210,9 +213,15 @@ export function createWorkspaceStore(api: OrbyteApi) {
 
       async openFile(path) {
         const r = await api.workspace.read({ path });
-        if (!r.ok) return set({ error: msg(r, 'The file could not be opened.') });
         const { tabs, file } = get();
         const existing = tabs.find((t) => t.path === path);
+        if (!r.ok && r.code === 'BINARY' && viewerKind(path)) {
+          // Images and Office files open as a read-only viewer tab; the viewer fetches the bytes itself.
+          const tab: OpenFile = { path, content: '', draft: '', encoding: 'utf8', eol: 'lf', hash: '', size: 0, binary: true };
+          const list3 = existing ? tabs.map((t) => (t.path === path ? tab : t)) : [...tabs, tab];
+          return set({ ...withTabs(list3, path), diff: null, error: null });
+        }
+        if (!r.ok) return set({ error: msg(r, 'The file could not be opened.') });
         // A tab with unsaved edits keeps them: switching files must never discard work.
         const next: OpenFile = existing && isDirty(existing) ? existing : { ...r.data, draft: r.data.content };
         const list2 = existing ? tabs.map((t) => (t.path === path ? next : t)) : [...tabs, next];
@@ -320,7 +329,7 @@ export function createWorkspaceStore(api: OrbyteApi) {
 
       async save() {
         const f = get().file;
-        if (!f || get().busy) return false;
+        if (!f || get().busy || f.binary) return false;
         set({ busy: true });
         try {
           const r = await api.workspace.write({ path: f.path, content: f.draft, expectedHash: f.hash });

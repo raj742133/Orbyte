@@ -499,3 +499,27 @@ These are Drift 0.4.0's "voice Drifty" features, except spoken answers. Orbyte h
   - Settings > Storage: sizes of fixed userData areas; Clean up empties test output and downloaded updates, purges attachments past their 3-day TTL and clears the Chromium cache (Electron session API). Chats, backups, skills, voice models and mission worktrees are shown but never cleaned there. The renderer sends area ids, never paths.
   - GitHub CI: runs end in startup_failure because GitHub reports "recent account payments have failed or your spending limit needs to be increased". Account billing, not the workflow.
   - Packaged builds: the `runAsNode` fuse stays off (security), so the installed app cannot run the servers under its own Electron. They run under the computer's Node.js (`which('node')`); without Node there are no testing tools. `playwright` and `playwright-core` (hoisted from @playwright/mcp) are unpacked from the asar too. Checked: the packaged app's unpacked servers start and drive Chrome under system Node.
+
+## Extensions (2026-12-14)
+
+An Extensions view (More views → Extensions) lists 27 built-in features named after well-known VS Code extensions, each with an on/off switch stored in settings (`settings.extensions`, defaults in `src/shared/extensions.ts`). Orbyte cannot run VS Code extensions, so each entry is Orbyte's own feature that does the same job, and the card says exactly what it does.
+
+### Dependencies
+| Package | Version | Why | Impact |
+|---|---|---|---|
+| prettier | 3.10.3 (MIT) | Prettier extension: Format Document and format on save, with the browser build (`prettier/standalone` and its parser plugins) | Loaded on first use only. The project's `.prettierrc`/`.prettierrc.json`/YAML or `package.json` "prettier" key is read as data with an allow-list of options; JS configs and plugins are never run |
+| fflate | 0.8.4 (MIT) | Excel, Word and PowerPoint viewers unzip .xlsx/.docx/.pptx | Unzipped size capped at 80 MB; XML read with DOMParser and rendered as React text, never as HTML |
+
+### Choices
+- **Runs project code only where the user turns it on.** ESLint (the project's own `node_modules/eslint`), Playwright tests, Python, Pylance, Flutter, React Native and Expo are off by default and marked "Runs tools from the open project". ESLint and Playwright run under the same Node as the browser testing tools (`testNode`). The language and mobile commands are fixed command lines typed into the project's Terminal on a click; the only variable part is the open file's path, which is quoted.
+- **New channels:** `workspace:readBinary` (same path policy as `read`, 25 MB cap), `git:blame`, `git:graph`, `lint:eslint`, `tools:http|dockerList|dockerAct|sql|playwright`, `ai:complete|completeCancel`. Network, Docker, test runs, ESLint and AI requests are `write`, so they are blocked in safe mode.
+- **REST client** requests go from the main process (the renderer CSP allows no outside hosts), only http/https, 30 s timeout, response capped at 5 MB.
+- **SQLite** databases are opened read-only with `node:sqlite`, so a query can never change them; the catalog says so.
+- **GitHub Copilot** is not built in (it needs GitHub's own service). Alt+\ asks the user's enabled Claude Code provider for one suggestion; up to 6,000 characters before and 2,000 after the cursor are sent, and only on that key press. Off by default.
+- **Pylance** is Microsoft-only; the Pylance switch runs Pyright, the engine it is built on.
+- **Viewers** are read-only. A binary viewer tab can never be saved (`save()` refuses it), so a viewer can't overwrite an Office file.
+
+### Not verified
+- Docker actions (Docker is not installed on the development machine; only the "not found" path ran).
+- Alt+\ against a real Claude Code session (unit-tested with a fake client).
+- ESLint against a real project (this repo has no ESLint; the output parser is unit-tested).

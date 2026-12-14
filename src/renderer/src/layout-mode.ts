@@ -2,7 +2,7 @@
 // (the Assistant in the middle with a docked side pane: Draw, Browser, Notes, Changes or Skills). A pure UI preference kept in localStorage.
 export type LayoutMode = 'ide' | 'chat';
 // 'code' shows the Explorer and Editor side by side in the pane; 'help' is the in-app guide.
-export const SIDE_AREAS = ['code', 'draw', 'browser', 'notes', 'session', 'skills', 'missions', 'help'] as const;
+export const SIDE_AREAS = ['code', 'draw', 'browser', 'notes', 'session', 'skills', 'extensions', 'missions', 'help'] as const;
 export type SideArea = (typeof SIDE_AREAS)[number];
 export const isSideArea = (a: string): a is SideArea => (SIDE_AREAS as readonly string[]).includes(a);
 

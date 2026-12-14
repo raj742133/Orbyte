@@ -18,7 +18,7 @@ interface Item {
 const fire = (key: string, extra: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, ...extra }));
 
-export function MenuBar({ useWs, goTo, useStore }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'scm' | 'editor' | 'assistant' | 'terminal' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help') => void; useStore?: AppStore }) {
+export function MenuBar({ useWs, goTo, useStore }: { useWs: WorkspaceStore; goTo: (area: 'explorer' | 'scm' | 'editor' | 'assistant' | 'terminal' | 'session' | 'skills' | 'extensions' | 'notes' | 'draw' | 'browser' | 'missions' | 'help') => void; useStore?: AppStore }) {
   const [open, setOpen] = useState<string | null>(null);
   const voiceOn = useStore?.((s) => s.settings.voiceCommands) ?? false;
   const voiceKey = useStore?.((s) => s.settings.voiceKey) ?? 'Ctrl+Alt+Space';
@@ -56,6 +56,7 @@ export function MenuBar({ useWs, goTo, useStore }: { useWs: WorkspaceStore; goTo
       { label: 'Toggle Terminal', hint: 'Ctrl+`', run: () => window.dispatchEvent(new CustomEvent(TOGGLE_TERMINAL_EVENT)) },
       { label: 'Changes', run: () => goTo('session') },
       { label: 'Skills', run: () => goTo('skills') },
+      { label: 'Extensions', run: () => goTo('extensions') },
       { label: 'Notes', run: () => goTo('notes') },
       { label: 'Board', run: () => goTo('draw') },
       { label: 'Browser', run: () => goTo('browser') },

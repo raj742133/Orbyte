@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import type { GithubIssues, GithubPublishCheck, GithubPulls, GithubRepos } from '../../shared/schemas/github';
 import type { GitCommit, GitCommitDetail, GitStash, GitStatus } from '../../shared/schemas/workspace';
 import { Icon } from './icons';
+import { GitGraph } from './GitGraph';
+import { useExt } from './extensions-state';
 import { useApi } from './project-api';
 import type { WorkspaceStore } from './workspace-store';
 
@@ -217,6 +219,8 @@ function Extras({ useWs, conflicts }: { useWs: WorkspaceStore; conflicts: Entry[
   const [log, setLog] = useState<GitCommit[]>([]);
   const [detail, setDetail] = useState<GitCommitDetail | null>(null);
   const [showLog, setShowLog] = useState(false);
+  const [showGraph, setShowGraph] = useState(false);
+  const graphOn = useExt('gitGraph');
   const [note, setNote] = useState('');
   const files = useWs((s) => s.git?.files.length ?? 0);
   const loadStash = () => api.git.stashList().then((r) => setStashes(r.ok ? r.data.stashes : []));
@@ -297,6 +301,16 @@ function Extras({ useWs, conflicts }: { useWs: WorkspaceStore; conflicts: Entry[
             </li>
           ))}
         </ul>
+      )}
+      {graphOn && (
+        <>
+          <h4 className="scm-group">
+            <button type="button" className="linklike" aria-expanded={showGraph} onClick={() => setShowGraph((v) => !v)}>
+              <Icon name={showGraph ? 'chevronDown' : 'chevronRight'} /> Git Graph
+            </button>
+          </h4>
+          {showGraph && <GitGraph onShow={(hash) => void api.git.show({ hash }).then((r) => setDetail(r.ok ? r.data : null))} />}
+        </>
       )}
       {detail && (
         <div role="dialog" aria-label="Commit detail">

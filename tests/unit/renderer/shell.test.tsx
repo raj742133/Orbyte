@@ -61,7 +61,7 @@ describe('resolveTheme / applyAppearance', () => {
 
   it('writes data-theme and data-accent on the root', () => {
     const root = document.createElement('html');
-    applyAppearance({ theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' }, root);
+    applyAppearance({ theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} }, root);
     expect(root.dataset['theme']).toBe('light');
     expect(root.dataset['accent']).toBe('teal');
   });

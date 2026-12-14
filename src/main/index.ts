@@ -1,6 +1,6 @@
 // Orbyte main process: lifecycle, protocol, window, IPC wiring.
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { AppError } from './errors';
 import { which } from './process';
 import { readToolStatus } from './tool-status';
@@ -49,6 +49,9 @@ import { createTaskRunner, taskRunHandlers, type TaskRunnerDeps } from './agent/
 import { purgeAttachments } from './agent/attachments';
 import { createAgyTestTools } from './agy-test-tools';
 import { createStorage } from './storage';
+import { runEslint } from './eslint-run';
+import { createInlineCompleter } from './inline-complete';
+import { createDocker, querySqlite, runPlaywright, sendHttp } from './dev-tools';
 import { cleanTestArtifacts, findBrowser, listTestShots, testArtifactDir, testMcpServers } from './agent/test-tools';
 import { createMissionService, type MissionService } from './mission/service';
 import { createWorkspace } from './workspace';
@@ -96,7 +99,7 @@ const scmDrafts = new Map<string, DraftService>();
 const agentSlots = createLimiter(3);
 const MAX_TOTAL_TERMINALS = 6;
 let nextTerminalId = 1;
-const WORKSPACE_KEYS = ['workspace:open', 'workspace:current', 'workspace:list', 'workspace:read', 'workspace:write', 'workspace:mkdir', 'workspace:rename', 'workspace:delete', 'workspace:reveal', 'workspace:files', 'workspace:search', 'git:status', 'git:diff', 'git:stage', 'git:unstage', 'git:commit', 'git:info', 'git:branches', 'git:checkout', 'git:createBranch', 'git:fetch', 'git:pull', 'git:push', 'github:publishCheck', 'github:publish', 'github:pulls', 'github:issues', 'github:createPull', 'git:discard', 'git:amend', 'git:undoCommit', 'git:log', 'git:show', 'git:stashList', 'git:stashPush', 'git:stashPop', 'git:stashDrop', 'git:resolveConflict'] as const;
+const WORKSPACE_KEYS = ['workspace:open', 'workspace:current', 'workspace:list', 'workspace:read', 'workspace:readBinary', 'workspace:write', 'workspace:mkdir', 'workspace:rename', 'workspace:delete', 'workspace:reveal', 'workspace:files', 'workspace:search', 'git:status', 'git:diff', 'git:stage', 'git:unstage', 'git:commit', 'git:info', 'git:branches', 'git:checkout', 'git:createBranch', 'git:fetch', 'git:pull', 'git:push', 'github:publishCheck', 'github:publish', 'github:pulls', 'github:issues', 'github:createPull', 'git:discard', 'git:amend', 'git:undoCommit', 'git:log', 'git:show', 'git:blame', 'git:graph', 'git:stashList', 'git:stashPush', 'git:stashPop', 'git:stashDrop', 'git:resolveConflict'] as const;
 let skillContext: ((prompt: string) => Promise<{ lines: string[]; names: string[] }>) | null = null;
 /** Claude Code IDE bridge (created in start()); terminals read its port for CLAUDE_CODE_SSE_PORT. */
 let ideBridge: IdeBridge | null = null;
@@ -430,6 +433,8 @@ The preview will load this local server in an isolated window. Its pages are unt
     return testMcpServers({ node: testNode, modules: testModules, outDir: testArtifactDir(testRoot, projectId, taskId), browser: testBrowser });
   }
   void cleanTestArtifacts(testRoot, null);
+  const docker = createDocker();
+  const completers = new Map<string, ReturnType<typeof createInlineCompleter>>();
   const storage = createStorage({
     userData: app.getPath('userData'),
     browserCache: { size: () => session.defaultSession.getCacheSize(), clear: () => session.defaultSession.clearCache() },
@@ -906,6 +911,49 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       };
     }),
     ...scopedHandlers(projects, ['proof:run', 'proof:history'], (c) => proofHandlers(c.proof)),
+    ...scopedHandlers(projects, ['lint:eslint'], (c) => ({
+      'lint:eslint': ({ path, text }) => {
+        const root = c.workspace.workspace()?.root;
+        if (!root || /(^|[\\/])\.\.([\\/]|$)/.test(path) || isAbsolute(path)) return { available: false, problems: [] };
+        return runEslint({ root, node: testNode, electronAsNode: !app.isPackaged }, path, text);
+      },
+    })),
+    ...scopedHandlers(projects, ['ai:complete', 'ai:completeCancel'], (c) => {
+      let done = completers.get(c.id);
+      if (!done) completers.set(c.id, (done = createInlineCompleter()));
+      const completer = done;
+      return {
+        'ai:complete': ({ path, before, after }) =>
+          completer.complete(
+            async () => {
+              const p = providers.list().find((x) => x.kind === 'claude-code' && x.enabled);
+              if (!p) throw new AppError('VALIDATION', 'Inline suggestions need a Claude Code provider that is turned on (Settings > Agents)');
+              const ws = c.workspace.workspace();
+              if (!ws) throw new AppError('VALIDATION', 'Open a project folder first');
+              return modelClientFor(p, { reveal: (sid) => secrets.reveal(sid), cwd: ws.root, onRun: () => {}, isolated: true }) as never;
+            },
+            path,
+            before,
+            after,
+          ),
+        'ai:completeCancel': () => ({ cancelled: completer.cancel() }),
+      };
+    }),
+    ...scopedHandlers(projects, ['tools:http', 'tools:dockerList', 'tools:dockerAct', 'tools:sql', 'tools:playwright'], (c) => ({
+      'tools:http': (req) => sendHttp(req),
+      'tools:dockerList': () => docker.list(),
+      'tools:dockerAct': ({ action, id }) => docker.act(action, id),
+      'tools:sql': ({ path, sql }) => {
+        const root = c.workspace.workspace()?.root;
+        if (!root || !path || /(^|[\\/])\.\.([\\/]|$)/.test(path) || isAbsolute(path) || !/\.(db|sqlite3?|db3)$/i.test(path)) throw new AppError('PATH_REJECTED', 'Not a database file in this project');
+        return querySqlite(join(root, path), sql);
+      },
+      'tools:playwright': (t) => {
+        const root = c.workspace.workspace()?.root;
+        if (!root) return { available: false, tests: [] };
+        return runPlaywright({ root, node: testNode, electronAsNode: !app.isPackaged }, t);
+      },
+    })),
     ...scopedHandlers(projects, ['proof:shots'], (c) => ({ 'proof:shots': (req) => listTestShots(testRoot, c.id, req?.limit) })),
     'usage:agy': () => readAgyQuota(),
     'storage:usage': () => storage.usage(),

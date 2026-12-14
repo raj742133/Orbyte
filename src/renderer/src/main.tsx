@@ -14,6 +14,8 @@ import { SkillsPanel } from './SkillsPanel';
 import { SessionPanel } from './SessionPanel';
 import { ScmPanel } from './ScmPanel';
 import { createAppStore } from './store';
+import { ExtensionsPanel } from './ExtensionsPanel';
+import { bindExtensionStore } from './extensions-state';
 import { createWorkspaceStore, saveTabs } from './workspace-store';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import { ActiveContext, ApiContext, ProjectIdContext, scopedApi } from './project-api';
@@ -63,6 +65,7 @@ try {
 if (getTranslucent()) void applyTranslucent(true);
 const useStore = createAppStore(window.orbyte);
 void useStore.getState().load();
+bindExtensionStore(useStore);
 // Claude Code IDE bridge: the open file and selection follow the editor into connected terminal sessions.
 if (window.orbyte?.ide) startIdeSelectionSync(window.orbyte);
 
@@ -172,6 +175,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
               assistant: <ProjectAssistant api={api} useWs={useWs} />,
               session: <SessionPanel useWs={useWs} />,
               skills: <SkillsPanel useWs={useWs} />,
+              extensions: <ExtensionsPanel />,
               notes: <NotesArea useWs={useWs} />,
               draw: <DrawPanel useWs={useWs} />,
               browser: <BrowserPanel />,
