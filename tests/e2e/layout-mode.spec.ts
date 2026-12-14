@@ -169,7 +169,7 @@ test('Agent layout: Skills tab, usage meters, and a single add-project spot (the
   expect(sideTabs.map((t) => t.trim())).toEqual(['Code', 'Board', 'Browser', 'Notes', 'Changes & Git']);
   await page.getByRole('tablist', { name: 'Side pane' }).getByRole('button', { name: 'More views' }).click();
   const more = await page.getByRole('menu', { name: 'More views' }).getByRole('menuitem').allTextContents();
-  expect(more.map((t) => t.trim())).toEqual(['Skills', 'Missions', 'HelpF1']);
+  expect(more.map((t) => t.trim())).toEqual(['Extensions', 'Skills', 'Missions', 'HelpF1']);
   await page.getByRole('menuitem', { name: 'Skills' }).click();
   await expect(page.locator('.area-skills')).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Side pane' }).getByRole('button', { name: 'More views' })).toHaveAttribute('aria-current', 'true');
@@ -264,7 +264,7 @@ test('IDE dock: seven everyday views; Missions, Skills, Changes, Editor and Help
   expect(names).toEqual(['Go to Code', 'Go to Source Control', 'Go to Assistant', 'Go to Terminal', 'Go to Board', 'Go to Browser', 'Go to Notes', 'More views', 'Settings']);
   await page.getByRole('button', { name: 'More views' }).click();
   const more = await page.locator('.rail-more-menu [role=menuitem]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-  expect(more).toEqual(['Go to Missions', 'Go to Skills', 'Go to Changes', 'Go to Editor', 'Go to Help']);
+  expect(more).toEqual(['Go to Extensions', 'Go to Missions', 'Go to Skills', 'Go to Changes', 'Go to Editor', 'Go to Help']);
   await page.getByRole('menuitem', { name: 'Go to Changes' }).click();
   await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'session');
   // Ctrl+Shift+F still opens Find in files from any view, with the keyboard in its search field.

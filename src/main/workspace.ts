@@ -42,6 +42,7 @@ async function preserveAcl(from: string, to: string): Promise<void> {
 }
 
 export const MAX_READ_BYTES = 5 * 1024 * 1024;
+export const MAX_BINARY_BYTES = 25 * 1024 * 1024;
 export const MAX_LIST_ENTRIES = 5000;
 export const MAX_WALK_FILES = 20_000;
 export const MAX_SEARCH_MATCHES = 500;
@@ -101,6 +102,8 @@ export interface Workspace {
   readonly root: string;
   list(rel: string): Promise<ListResult>;
   read(rel: string): Promise<FileContent>;
+  /** Raw bytes of a file for the viewers (images, Office files, notebooks), same path policy, up to MAX_BINARY_BYTES. */
+  readBinary(rel: string): Promise<{ path: string; base64: string; size: number }>;
   /** Every regular file path (bounded), skipping .git and node_modules; links are not followed. */
   files(): Promise<{ files: string[]; truncated: boolean }>;
   /** Literal text search over text files (bounded). */
@@ -207,6 +210,16 @@ export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks =
     return { path: rel, ...decodeText(buf), hash: sha256(buf), size: buf.length };
   }
 
+  async function readBinary(rel: string): Promise<{ path: string; base64: string; size: number }> {
+    const { abs, exists } = await policy.resolveForRead(rel);
+    if (!exists) throw new AppError('NOT_FOUND', 'File not found');
+    const st = await stat(abs);
+    if (!st.isFile()) throw new AppError('PATH_REJECTED', 'Not a regular file');
+    if (st.size > MAX_BINARY_BYTES) throw new AppError('TOO_LARGE', `File is larger than ${MAX_BINARY_BYTES / 1024 / 1024} MB`);
+    const buf = await readFile(abs);
+    return { path: rel, base64: buf.toString('base64'), size: buf.length };
+  }
+
   async function currentHash(abs: string): Promise<string | null> {
     try {
       return sha256(await readBounded(abs));
@@ -299,5 +312,5 @@ export function createWorkspace(policy: WorkspacePolicy, hooks: WorkspaceHooks =
     hooks.reveal(target.abs);
   }
 
-  return { root: policy.root, list, read, files, search, write, mkdir: makeDir, rename: renamePath, remove: removePath, reveal: revealPath };
+  return { root: policy.root, list, read, readBinary, files, search, write, mkdir: makeDir, rename: renamePath, remove: removePath, reveal: revealPath };
 }

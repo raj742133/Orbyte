@@ -126,7 +126,14 @@ function boot(dir = makeTempDir(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'proof:run': () => ({ revision: null, dirty: null, startedAt: 1, checks: [], counts: { passed: 0, failed: 0, skipped: 0, unverified: 0 }, verdict: 'incomplete' }),
     'proof:history': () => [],
     'proof:shots': () => [],
-    'storage:usage': () => [], 'storage:clean': () => ({ freed: 0, areas: [] }),
+    'lint:eslint': () => ({ available: false, problems: [] }),
+    'ai:complete': () => ({ text: '', cancelled: false }),
+    'ai:completeCancel': () => ({ cancelled: false }),
+    'tools:http': () => ({ status: 200, statusText: 'OK', ms: 1, headers: [], body: '', size: 0, truncated: false }),
+    'tools:dockerList': () => ({ available: false, containers: [], images: [] }),
+    'tools:dockerAct': () => ({ ok: false, output: '' }),
+    'tools:sql': () => ({ columns: [], rows: [], truncated: false, tables: [] }),
+    'tools:playwright': () => ({ available: false, tests: [] }), 'storage:usage': () => [], 'storage:clean': () => ({ freed: 0, areas: [] }),
     'testing:agyStatus': () => ({ available: false, enabled: false }), 'testing:agySet': () => ({ available: false, enabled: false }),
     'usage:agy': () => ({ available: false }), 'usage:claude': () => ({ available: false }), 'skills:config': () => ({ items: [], truncated: false }), 'skills:readConfig': () => ({ text: '', truncated: false }), 'skills:writeConfig': () => ({ saved: false }), 'skills:createConfig': () => ({ items: [], truncated: false }), 'skills:copyConfig': () => ({ items: [], truncated: false }),
     'skills:list': () => ({ projectAvailable: false, skills: [] }), 'skills:discover': () => ({ skills: [], truncated: false }), 'skills:install': () => ({ projectAvailable: false, skills: [] }), 'skills:setEnabled': () => ({ projectAvailable: false, skills: [] }), 'skills:rollback': () => ({ projectAvailable: false, skills: [] }), 'skills:uninstall': () => ({ projectAvailable: false, skills: [] }),
@@ -151,12 +158,12 @@ describe('settings persistence', () => {
   it('defaults, round-trips, and survives a restart', async () => {
     const a = boot();
     expect(await a.call('settings:get')).toEqual({ ok: true, data: DEFAULT_SETTINGS });
-    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' } });
+    expect(await a.call('settings:update', { theme: 'light', accent: 'teal' })).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} } });
     a.store.db!.close();
     stores.length = 0;
 
     const b = boot(a.dir);
-    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' } });
+    expect(await b.call('settings:get')).toEqual({ ok: true, data: { theme: 'light', accent: 'teal', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} } });
   });
 
   it('rejects invalid values and leaves stored settings unchanged', async () => {
@@ -165,7 +172,7 @@ describe('settings persistence', () => {
     for (const bad of [{ theme: 'neon' }, { accent: 'chartreuse' }, { theme: 'dark', fontSize: 99 }, 'dark', null, []]) {
       expect(await a.call('settings:update', bad)).toMatchObject({ ok: false, code: 'VALIDATION' });
     }
-    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' } });
+    expect(await a.call('settings:get')).toEqual({ ok: true, data: { theme: 'dark', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} } });
   });
 
   it('falls back to defaults when a stored row is tampered with', async () => {

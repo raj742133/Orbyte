@@ -1,4 +1,5 @@
 // Phase 1 app schemas: settings, secret refs, error envelope.
+import { ExtensionState } from '../extensions';
 import { z } from 'zod';
 
 export const THEMES = ['dark', 'light', 'system'] as const;
@@ -13,10 +14,10 @@ export const VoiceKey = z.string().regex(/^(?:(?:Ctrl|Alt|Shift|Meta)\+){1,3}(?:
 // githubClientId is a public OAuth App client ID (never a secret); empty means "use ORBYTE_GITHUB_CLIENT_ID or stay signed out".
 // voiceCommands / voiceKey: View > Voice commands, and the hold-to-talk shortcut (Settings > Voice commands).
 export const Settings = z
-  .object({ theme: Theme, accent: Accent, autoDraft: z.boolean(), autoFetch: z.boolean(), githubClientId: z.string().regex(/^([A-Za-z0-9._-]{8,64})?$/), ideBridge: z.boolean(), leanChat: z.boolean(), autoCompact: z.boolean(), compactAt: z.number().int().min(1).max(95), voiceCommands: z.boolean(), voiceKey: VoiceKey })
+  .object({ theme: Theme, accent: Accent, autoDraft: z.boolean(), autoFetch: z.boolean(), githubClientId: z.string().regex(/^([A-Za-z0-9._-]{8,64})?$/), ideBridge: z.boolean(), leanChat: z.boolean(), autoCompact: z.boolean(), compactAt: z.number().int().min(1).max(95), voiceCommands: z.boolean(), voiceKey: VoiceKey, extensions: ExtensionState })
   .strict();
 export const SettingsPatch = Settings.partial().strict();
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space' };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {} };
 
 export const SecretRef = z
   .object({

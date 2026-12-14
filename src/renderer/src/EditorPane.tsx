@@ -10,6 +10,12 @@ import type { WorkspaceStore } from './workspace-store';
 import { isExcalidrawPath, parseScene } from './excalidraw-scene';
 import { insertIntoPrompt } from './projects-context';
 import { lineRef } from './intent';
+import { parserFor, registerPrettier, setPrettierReader } from './prettier-format';
+import { extOn, useExt } from './extensions-state';
+import { FileViewer } from './FileViewer';
+import { EXTENSION_FOR_VIEWER, viewerKind } from './office-parse';
+import { EXTENSION_BY_ID } from '../../shared/extensions';
+import { attachAiActions, attachBlame, attachErrorLens, registerEditorExtensions, setPathLister } from './editor-extensions';
 import { useApi, useProjectId } from './project-api';
 import { ProposedDiff } from './ProposedDiff';
 import { REVIEW_DIFF_EVENT, type ReviewDiffDetail } from './review-diff';
@@ -26,11 +32,11 @@ const LANG_BY_EXT: Record<string, string> = {
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
   json: 'json', md: 'markdown', css: 'css', scss: 'scss', html: 'html', htm: 'html',
   py: 'python', rs: 'rust', go: 'go', java: 'java', c: 'c', h: 'c', cpp: 'cpp', cs: 'csharp',
-  sh: 'shell', ps1: 'powershell', yml: 'yaml', yaml: 'yaml', xml: 'xml', sql: 'sql', toml: 'ini', ini: 'ini',
+  dart: 'dart', dockerfile: 'dockerfile', sh: 'shell', ps1: 'powershell', yml: 'yaml', yaml: 'yaml', xml: 'xml', sql: 'sql', toml: 'ini', ini: 'ini',
 };
 /** How long a live-edit highlight stays on screen. */
 const LIVE_MS = 12_000;
-const langFor = (path: string) => LANG_BY_EXT[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext';
+const langFor = (path: string) => (/(^|\/)(Dockerfile|Containerfile)(\.[\w-]+)?$/.test(path) ? 'dockerfile' : LANG_BY_EXT[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext');
 
 // Monaco keeps its syntax colours; the background is the opaque --surface-0 token (resolved, since Monaco needs hex).
 function defineThemes() {
@@ -111,6 +117,13 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const isBoardFile = isExcalidrawPath(path);
   const sceneOk = useMemo(() => (isBoardFile && draft !== undefined ? parseScene(draft).ok : false), [isBoardFile, draft === undefined, path, asText]); // eslint-disable-line react-hooks/exhaustive-deps
   const board = isBoardFile && sceneOk && !asText;
+  // File viewers (Images, Excel, Word, PowerPoint, Jupyter extensions). Binary files always use the viewer; text ones
+  // (CSV, SVG, notebooks) open in it with a Show source toggle.
+  const vKind = path ? viewerKind(path) : null;
+  const vOn = useExt(vKind ? EXTENSION_FOR_VIEWER[vKind] : 'images');
+  const isBinary = useWs((s) => !!s.file?.binary);
+  const viewer = !!vKind && (isBinary || (vOn && !asText));
+  const hideEditor = board || viewer;
   const dirty = useWs((s) => !!s.file && s.file.draft !== s.file.content);
   const busy = useWs((s) => s.busy);
   const error = useWs((s) => s.error);
@@ -146,6 +159,9 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     closeTab(p, true);
   };
 
+  const extApi = useApi();
+  const extApiRef = useRef(extApi);
+  extApiRef.current = extApi;
   // One editor instance for the pane's lifetime.
   useEffect(() => {
     const ed = monaco.editor.create(host.current!, {
@@ -168,7 +184,39 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
       const p = useWs.getState().file?.path;
       if (p) clearHighlightsRef.current(p);
     });
-    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void useWs.getState().save());
+    // Ctrl+S: Prettier formats first when its extension is on and it handles the file type (format on save).
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      const p = useWs.getState().file?.path;
+      const fmt = p && extOn('prettier') && parserFor(p) ? ed.getAction('editor.action.formatDocument')?.run() : undefined;
+      void Promise.resolve(fmt)
+        .catch(() => undefined)
+        .then(() => useWs.getState().save())
+        .then(() => lintNow());
+    });
+    // ESLint extension: after each save, the project's own ESLint checks the file; its problems become editor markers
+    // (and so show in Problems and Error Lens). Off by default: it runs code from the project.
+    const lintNow = async () => {
+      const model = ed.getModel();
+      const p = useWs.getState().file?.path;
+      if (!model || !p) return;
+      if (!extOn('eslint') || !/\.(m|c)?(j|t)sx?$/i.test(p)) return monaco.editor.setModelMarkers(model, 'eslint', []);
+      const r = await extApiRef.current.lint.eslint({ path: p, text: model.getValue() });
+      if (model.isDisposed() || !r.ok || !r.data.available) return;
+      monaco.editor.setModelMarkers(
+        model,
+        'eslint',
+        r.data.problems.map((x) => ({
+          startLineNumber: x.line,
+          startColumn: x.column,
+          endLineNumber: x.endLine,
+          endColumn: x.endColumn,
+          severity: x.severity === 2 ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+          message: x.message,
+          source: 'eslint',
+          ...(x.ruleId ? { code: x.ruleId } : {}),
+        })),
+      );
+    };
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyW, () => {
       const p = useWs.getState().file?.path;
       if (p) closeRef.current(p);
@@ -195,10 +243,33 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
     ed.onDidChangeCursorSelection(publish);
     ed.onDidChangeModel(publish);
     editor.current = ed;
+    // Extensions (editor-extensions.ts): providers are global; Error Lens and linked editing are per editor. The path
+    // lister follows the focused editor, so Path IntelliSense lists this project's folders.
+    registerEditorExtensions();
+    registerPrettier();
+    ed.updateOptions({ linkedEditing: true });
+    const lens = attachErrorLens(ed);
+    const ai = attachAiActions(ed, {
+      complete: (p, before, after) =>
+        extApiRef.current.ai.complete({ path: p, before, after }).then((r) => (r.ok ? { text: r.data.text } : { error: r.message || 'No suggestion: the request failed.' })),
+      ask: (p, start, end, fix) => insertIntoPrompt(projectIdRef.current, `${fix ? 'Fix this: ' : ''}${lineRef(p, start, end)} `),
+      notify: (m) => toast(m),
+    });
+    const blame = attachBlame(ed, (p, line) => extApiRef.current.git.blame({ path: p, line }).then((r) => (r.ok ? r.data : null)));
+    const lister = (dir: string) => extApiRef.current.workspace.list({ path: dir }).then((r) => (r.ok ? r.data.entries : []));
+    const readText = (rel: string) => extApiRef.current.workspace.read({ path: rel }).then((r) => (r.ok ? r.data.content : null));
+    const focus = ed.onDidFocusEditorText(() => {
+      setPathLister(lister);
+      setPrettierReader(readText);
+    });
     const themeObserver = new MutationObserver(() => { defineThemes(); monaco.editor.setTheme(themeName()); });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-design'] });
     return () => {
       setActiveEditor(projectIdRef.current, null);
+      lens.dispose();
+      ai.dispose();
+      blame.dispose();
+      focus.dispose();
       themeObserver.disconnect();
       ed.getModel()?.dispose();
       ed.dispose();
@@ -419,6 +490,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         ) : null}
         {path && (
           <span className="toolbar-actions">
+            {vKind && !isBinary && vOn ? <Button variant="ghost" label={asText ? 'Show preview' : 'Show source'} aria-pressed={asText} onClick={() => setAsText((v) => !v)} /> : null}
             {isBoardFile && sceneOk ? <Button variant="ghost" label={asText ? 'Show board' : 'Show source'} aria-pressed={asText} onClick={() => setAsText((v) => !v)} /> : null}
             <Button variant="ghost" label="Save" isDisabled={!dirty || busy} onClick={() => void save()} />
             <Button
@@ -449,6 +521,15 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         <Suspense fallback={<p className="muted editor-loading">Loading the board…</p>}>
           <ExcalidrawEditor key={path} text={draft} onChange={edit} onSave={() => void save()} />
         </Suspense>
+      ) : null}
+      {viewer && path && vKind ? (
+        vOn ? (
+          <FileViewer key={path} path={path} kind={vKind} text={isBinary ? undefined : draft} />
+        ) : (
+          <p className="muted viewer-msg" data-testid="viewer-off">
+            This file needs the {EXTENSION_BY_ID[EXTENSION_FOR_VIEWER[vKind]].name} extension. Turn it on in Extensions to view it here.
+          </p>
+        )
       ) : null}
       {liveNote && !board ? (
         <div className="live-edit-pill" role="status" data-testid="live-edit-pill">
@@ -491,7 +572,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
           </button>
         </div>
       ) : null}
-      <div ref={host} className="editor-host" data-testid="editor-host" hidden={board} />
+      <div ref={host} className="editor-host" data-testid="editor-host" hidden={hideEditor} />
       {!path && (
         <div className="editor-empty">
           <Icon name="logo" />
