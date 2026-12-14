@@ -19,6 +19,7 @@ const PANELS = [
   { name: 'Terminal', area: 'terminal', icon: 'terminal', hint: 'No terminal running.' },
   { name: 'Changes', area: 'session', icon: 'layers', hint: 'Nothing to show yet.' },
   { name: 'Skills', area: 'skills', icon: 'puzzle', hint: 'No skills installed.' },
+  { name: 'Extensions', area: 'extensions', icon: 'plug', hint: 'Loading extensions…' },
   { name: 'Notes', area: 'notes', icon: 'fileText', hint: 'Open a folder to keep notes.' },
   { name: 'Board', area: 'draw', icon: 'board', hint: 'Open a folder to keep boards.' },
   { name: 'Browser', area: 'browser', icon: 'globe', hint: 'Browse the web.' },
@@ -52,18 +53,18 @@ const RAIL: RailItem[] = [
   panelItem('browser'),
   panelItem('notes'),
 ];
-const MORE: RailItem[] = [panelItem('missions'), panelItem('skills'), panelItem('session'), { ...panelItem('editor'), name: 'Editor' }, panelItem('help')];
+const MORE: RailItem[] = [panelItem('extensions'), panelItem('missions'), panelItem('skills'), panelItem('session'), { ...panelItem('editor'), name: 'Editor' }, panelItem('help')];
 // Agent layout top bar: the everyday side panes as tabs; the rest under More (also in the View menu and command bar).
 const SIDE_MAIN: readonly SideArea[] = ['code', 'draw', 'browser', 'notes', 'session'];
-const SIDE_MORE: readonly SideArea[] = ['skills', 'missions', 'help'];
+const SIDE_MORE: readonly SideArea[] = ['extensions', 'skills', 'missions', 'help'];
 // Pointer targets (point-registry.ts): which data-point id each dock button and side tab carries.
 const POINT_OF: Partial<Record<string, string>> = {
   explorer: 'code-tab', code: 'code-tab', scm: 'source-control', assistant: 'assistant', terminal: 'terminal-button', draw: 'board-tab',
   browser: 'browser-tab', notes: 'notes-tab', session: 'changes-tab', skills: 'skills-tab', missions: 'missions-tab', help: 'help-tab',
 };
 export type PanelSlots = Partial<Record<Area, ReactNode>>;
-type View = 'workspace' | 'assistant' | 'session' | 'skills' | 'notes' | 'draw' | 'browser' | 'missions' | 'help';
-const FULL_VIEWS: readonly string[] = ['assistant', 'session', 'skills', 'notes', 'draw', 'browser', 'missions', 'help'];
+type View = 'workspace' | 'assistant' | 'session' | 'skills' | 'extensions' | 'notes' | 'draw' | 'browser' | 'missions' | 'help';
+const FULL_VIEWS: readonly string[] = ['assistant', 'session', 'skills', 'extensions', 'notes', 'draw', 'browser', 'missions', 'help'];
 const viewOf = (a: Area): View => (FULL_VIEWS.includes(a) ? (a as View) : 'workspace');
 // Panels that are only mounted once opened (large bundles, web views, polling).
 const LAZY: readonly Area[] = ['notes', 'draw', 'browser', 'missions', 'help'];

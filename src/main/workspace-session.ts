@@ -1,7 +1,7 @@
 // The one open workspace. Electron-free: index.ts supplies the native folder picker.
 // The renderer never sends an absolute path; the root comes only from the picker (or the dev-only E2E override).
 import { basename, join } from 'node:path';
-import type { FileContent, GitBranch, GitCommit, GitCommitDetail, GitStash, GitDiff, GitInfo, GitStatus, ListResult, SearchResult, WorkspaceInfo, WriteResult } from '../shared/schemas/workspace';
+import type { FileContent, GitBranch, GitCommit, GitCommitDetail, GitBlame, GitGraphCommit, GitStash, GitDiff, GitInfo, GitStatus, ListResult, SearchResult, WorkspaceInfo, WriteResult } from '../shared/schemas/workspace';
 import { AppError } from './errors';
 import { createWorkspacePolicy, openWorkspaceRoot } from './fs-policy';
 import { createGit, type Git } from './git';
@@ -32,6 +32,7 @@ export interface WorkspaceSession {
   workspace(): Workspace | null;
   list(rel: string): Promise<ListResult>;
   read(rel: string): Promise<FileContent>;
+  readBinary(rel: string): Promise<{ path: string; base64: string; size: number }>;
   write(rel: string, content: string, expectedHash: string | null): Promise<WriteResult>;
   mkdir(rel: string): Promise<{ ok: true }>;
   rename(from: string, to: string): Promise<{ ok: true }>;
@@ -61,6 +62,8 @@ export interface WorkspaceSession {
   gitUndoCommit(): Promise<{ ok: true }>;
   gitLog(limit?: number): Promise<{ commits: GitCommit[] }>;
   gitShow(hash: string): Promise<GitCommitDetail>;
+  gitBlame(path: string, line: number): Promise<GitBlame | null>;
+  gitGraph(limit?: number): Promise<{ commits: GitGraphCommit[] }>;
   gitStashList(): Promise<{ stashes: GitStash[] }>;
   gitStashPush(message?: string): Promise<{ ok: true; summary: string }>;
   gitStashPop(index: number): Promise<{ ok: true; summary: string }>;
@@ -75,6 +78,7 @@ export function workspaceHandlers(s: WorkspaceSession, pick: () => Promise<strin
     'workspace:current': () => s.current(),
     'workspace:list': ({ path }: { path: string }) => s.list(path),
     'workspace:read': ({ path }: { path: string }) => s.read(path),
+    'workspace:readBinary': ({ path }: { path: string }) => s.readBinary(path),
     'workspace:write': (r: { path: string; content: string; expectedHash: string | null }) =>
       s.write(r.path, r.content, r.expectedHash),
     'workspace:mkdir': ({ path }: { path: string }) => s.mkdir(path),
@@ -107,6 +111,8 @@ export function workspaceHandlers(s: WorkspaceSession, pick: () => Promise<strin
     'git:undoCommit': () => s.gitUndoCommit(),
     'git:log': (a: { limit?: number | undefined } | undefined) => s.gitLog(a?.limit),
     'git:show': ({ hash }: { hash: string }) => s.gitShow(hash),
+    'git:blame': ({ path, line }: { path: string; line: number }) => s.gitBlame(path, line),
+    'git:graph': (a: { limit?: number | undefined } | undefined) => s.gitGraph(a?.limit),
     'git:stashList': () => s.gitStashList(),
     'git:stashPush': (a: { message?: string | undefined } | undefined) => s.gitStashPush(a?.message),
     'git:stashPop': ({ index }: { index: number }) => s.gitStashPop(index),
@@ -159,6 +165,7 @@ export function createWorkspaceSession(
     workspace: () => ws,
     list: (rel) => need().ws.list(rel),
     read: (rel) => need().ws.read(rel),
+    readBinary: (rel) => need().ws.readBinary(rel),
     write: (rel, content, hash) => need().ws.write(rel, content, hash),
     mkdir: async (rel) => (await need().ws.mkdir(rel), { ok: true as const }),
     rename: async (from, to) => (await need().ws.rename(from, to), { ok: true as const }),
@@ -222,6 +229,8 @@ export function createWorkspaceSession(
     gitUndoCommit: async () => (await need().git.undoLastCommit(), { ok: true as const }),
     gitLog: async (limit) => ({ commits: await need().git.log(limit) }),
     gitShow: async (hash) => need().git.show(hash),
+    gitBlame: async (path, line) => need().git.blame(path, line),
+    gitGraph: async (limit) => ({ commits: await need().git.graph(limit) }),
     gitStashList: async () => ({ stashes: await need().git.stashList() }),
     gitStashPush: async (m) => ({ ok: true as const, summary: await need().git.stashPush(m) }),
     gitStashPop: async (i) => ({ ok: true as const, summary: await need().git.stashPop(i) }),

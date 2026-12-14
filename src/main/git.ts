@@ -3,7 +3,7 @@
 // Commit and network operations run with hooks disabled: repo hooks are untrusted code and an approval does not authorize them. Absolute git binary, argv only, no pager, no external tools.
 // Residual risk (documented in SECURITY.md): a repo's own .git/config can still define clean/smudge filters that
 // git runs during status. Orbyte disables fsmonitor, ext-diff and textconv, which are the common code-exec paths.
-import type { GitBranch, GitCommit, GitCommitDetail, GitDiff, GitInfo, GitStash, GitStatus } from '../shared/schemas/workspace';
+import type { GitBlame, GitBranch, GitCommit, GitCommitDetail, GitDiff, GitGraphCommit, GitInfo, GitStash, GitStatus } from '../shared/schemas/workspace';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppError } from './errors';
@@ -33,6 +33,45 @@ function vet(paths: string[]): string[] {
     if (p === '') throw new AppError('PATH_REJECTED', 'Path rejected: empty');
     return `:(literal)${p}`;
   });
+}
+
+/** `git blame --porcelain` output for one line. Pure. */
+export function parseBlame(out: string): GitBlame | null {
+  const lines = out.split(/\r?\n/);
+  const hash = /^([0-9a-f]{40}) /.exec(lines[0] ?? '')?.[1];
+  if (!hash) return null;
+  const field = (k: string) => lines.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? '';
+  const time = Number(field('author-time'));
+  const uncommitted = /^0+$/.test(hash);
+  return {
+    hash,
+    short: hash.slice(0, 7),
+    author: uncommitted ? 'You' : field('author').slice(0, 100),
+    date: Number.isFinite(time) && time > 0 ? new Date(time * 1000).toISOString() : '',
+    summary: uncommitted ? 'Not committed yet' : field('summary').slice(0, 300),
+    uncommitted,
+  };
+}
+
+/** `git log --all --format=%H%x1f%P%x1f%an%x1f%aI%x1f%D%x1f%s%x1e` output. Pure. */
+export function parseGraphLog(out: string): GitGraphCommit[] {
+  return out
+    .split('\x1e')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((rec) => {
+      const [hash = '', parents = '', author = '', date = '', refs = '', subject = ''] = rec.split('\x1f');
+      return {
+        hash,
+        short: hash.slice(0, 7),
+        parents: parents.split(' ').filter(Boolean),
+        author: author.slice(0, 100),
+        date,
+        refs: refs.split(', ').map((r) => r.replace(/^HEAD -> /, 'HEAD → ').trim()).filter(Boolean).slice(0, 20),
+        subject: subject.slice(0, 300),
+      };
+    })
+    .filter((c) => /^[0-9a-f]{40}$/.test(c.hash));
 }
 
 function firstLine(text: string, fallback: string): string {
@@ -95,6 +134,10 @@ export interface Git {
   /** G4: newest-first history (capped), one commit's message and patch, stash list/push/pop/drop, conflict resolution. */
   log(limit?: number): Promise<GitCommit[]>;
   show(hash: string): Promise<GitCommitDetail>;
+  /** GitLens: who last changed one line of a file (null when untracked or not committed yet). */
+  blame(rel: string, line: number): Promise<GitBlame | null>;
+  /** Git Graph: commits across all branches with parents and ref names, newest first (capped). */
+  graph(limit?: number): Promise<GitGraphCommit[]>;
   stashList(): Promise<GitStash[]>;
   stashPush(message?: string): Promise<string>;
   stashPop(index: number): Promise<string>;
@@ -356,6 +399,19 @@ export function createGit(root: string, gitPath: string | null = which('git')): 
       const r = await git(['show', '--no-color', '--no-ext-diff', '--no-textconv', '--stat', '--patch', '--format=%B', hash, '--'], MAX_DIFF_CHARS * 2);
       if (r.code !== 0 && !r.truncated) throw new AppError('INTERNAL', firstLine(r.stderr, 'git show failed'));
       return { hash, diff: r.stdout.slice(0, MAX_DIFF_CHARS), truncated: r.truncated || r.stdout.length > MAX_DIFF_CHARS };
+    },
+    async blame(rel, line) {
+      splitRelative(rel);
+      if (rel === '' || !Number.isInteger(line) || line < 1) throw new AppError('VALIDATION', 'Invalid blame request');
+      const r = await git(['blame', '--porcelain', '-L', `${line},${line}`, '--', rel]); // blame takes a plain path (no pathspec magic); rel is vetted above
+      if (r.code !== 0) return null;
+      return parseBlame(r.stdout);
+    },
+    async graph(limit = 300) {
+      const n = Math.min(Math.max(Math.trunc(limit) || 300, 1), 1000);
+      const r = await git(['log', '--all', '--date-order', `-n${n}`, '--no-show-signature', '--format=%H%x1f%P%x1f%an%x1f%aI%x1f%D%x1f%s%x1e']);
+      if (r.code !== 0) return [];
+      return parseGraphLog(r.stdout);
     },
     async stashList() {
       const r = await git(['stash', 'list', '--format=%gd%x1f%gs%x1e']);

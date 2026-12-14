@@ -15,6 +15,10 @@ import {
   GitLogRequest,
   GitCommitDetail,
   GitShowRequest,
+  GitBlame,
+  GitBlameRequest,
+  GitGraph,
+  GitGraphRequest,
   GitStashes,
   GitStashPushRequest,
   GitStashIndexRequest,
@@ -66,6 +70,14 @@ export type Permission = 'read' | 'write';
 
 import { ProjectSummary } from '../schemas/projects';
 const NoArgs = z.undefined();
+const DockerItem = z.object({ id: z.string(), name: z.string(), image: z.string(), state: z.string(), status: z.string() }).strict();
+const LintResult = z
+  .object({
+    available: z.boolean(),
+    error: z.string().max(300).optional(),
+    problems: z.array(z.object({ line: z.number().int(), column: z.number().int(), endLine: z.number().int(), endColumn: z.number().int(), severity: z.union([z.literal(1), z.literal(2)]), message: z.string().max(500), ruleId: z.string().max(100).nullable() }).strict()).max(500),
+  })
+  .strict();
 const StorageArea = z.object({ id: z.string().max(40), label: z.string().max(80), detail: z.string().max(200), bytes: z.number().nonnegative(), cleanable: z.boolean() }).strict();
 const StorageAreas = z.array(StorageArea).max(20);
 const AgyTestToolsStatus = z.object({ available: z.boolean(), enabled: z.boolean() }).strict();
@@ -135,6 +147,8 @@ export const CONTRACT = {
   'workspace:current': { request: scopedNone, response: WorkspaceInfo, permission: 'read' },
   'workspace:list': { request: scoped(ListRequest), response: ListResult, permission: 'read' },
   'workspace:read': { request: scoped(ReadRequest), response: FileContent, permission: 'read' },
+  // Raw bytes for the file viewers (images, Office files). Same path policy as read; 25 MB cap (~34 MB of base64).
+  'workspace:readBinary': { request: scoped(ReadRequest), response: z.object({ path: z.string(), base64: z.string().max(36_000_000), size: z.number() }).strict(), permission: 'read' },
   'workspace:write': { request: scoped(WriteRequest), response: WriteResult, permission: 'write' },
   // Folder and path operations are writes (blocked in safe mode). Delete moves to the OS trash, never a hard delete.
   'workspace:mkdir': { request: scoped(PathRequest), response: OkResult, permission: 'write' },
@@ -162,6 +176,8 @@ export const CONTRACT = {
   'git:undoCommit': { request: scopedNone, response: OkResult, permission: 'write' },
   'git:log': { request: scoped(GitLogRequest), response: GitLog, permission: 'read' },
   'git:show': { request: scoped(GitShowRequest), response: GitCommitDetail, permission: 'read' },
+  'git:blame': { request: scoped(GitBlameRequest), response: GitBlame.nullable(), permission: 'read' },
+  'git:graph': { request: scoped(GitGraphRequest), response: GitGraph, permission: 'read' },
   'git:stashList': { request: scopedNone, response: GitStashes, permission: 'read' },
   'git:stashPush': { request: scoped(GitStashPushRequest), response: GitSyncResult, permission: 'write' },
   'git:stashPop': { request: scoped(GitStashIndexRequest), response: GitSyncResult, permission: 'write' },
@@ -262,6 +278,17 @@ export const CONTRACT = {
   // Antigravity's browser testing tools (agy-test-tools.ts). Status runs `agy mcp list`; set changes agy's own MCP config
   // (after a native confirm dialog when turning on), so it is a click-only write.
   // Settings > Storage: sizes of fixed userData areas; clean takes area ids only (never paths) and empties the safe ones.
+  // ESLint extension: runs the project's own ESLint (project code), so it is a write and blocked in safe mode.
+  'lint:eslint': { request: scoped(z.object({ path: z.string().max(1024), text: z.string().max(2_000_000) }).strict()), response: LintResult, permission: 'write' },
+  // Tool extensions (dev-tools.ts). Each is a direct user action in its panel; network, Docker and test runs are writes.
+  // Copilot extension: the code around the cursor goes to the user's Claude Code provider on Alt+\.
+  'ai:complete': { request: scoped(z.object({ path: z.string().max(1024), before: z.string().max(200_000), after: z.string().max(200_000) }).strict()), response: z.object({ text: z.string().max(4000), cancelled: z.boolean() }).strict(), permission: 'write' },
+  'ai:completeCancel': { request: scopedNone, response: z.object({ cancelled: z.boolean() }).strict(), permission: 'write' },
+  'tools:http': { request: scoped(z.object({ method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']), url: z.string().url().max(8000), headers: z.array(z.object({ name: z.string().max(200), value: z.string().max(8000) }).strict()).max(100), body: z.string().max(5_000_000).optional() }).strict()), response: z.object({ status: z.number(), statusText: z.string(), ms: z.number(), headers: z.array(z.object({ name: z.string(), value: z.string() }).strict()), body: z.string(), size: z.number(), truncated: z.boolean() }).strict(), permission: 'write' },
+  'tools:dockerList': { request: scopedNone, response: z.object({ available: z.boolean(), error: z.string().optional(), containers: z.array(DockerItem), images: z.array(DockerItem) }).strict(), permission: 'read' },
+  'tools:dockerAct': { request: scoped(z.object({ action: z.enum(['start', 'stop', 'restart', 'logs', 'rm', 'rmi']), id: z.string().max(200) }).strict()), response: z.object({ ok: z.boolean(), output: z.string() }).strict(), permission: 'write' },
+  'tools:sql': { request: scoped(z.object({ path: z.string().max(1024), sql: z.string().max(100_000).nullable() }).strict()), response: z.object({ columns: z.array(z.string()), rows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))), truncated: z.boolean(), tables: z.array(z.string()) }).strict(), permission: 'read' },
+  'tools:playwright': { request: scoped(z.object({ list: z.boolean(), file: z.string().max(1024).optional(), line: z.number().int().min(1).optional() }).strict()), response: z.object({ available: z.boolean(), error: z.string().optional(), tests: z.array(z.object({ file: z.string(), line: z.number(), title: z.string(), status: z.enum(['passed', 'failed', 'skipped', 'timedOut', 'interrupted']).optional(), error: z.string().optional(), ms: z.number().optional() }).strict()) }).strict(), permission: 'write' },
   'storage:usage': { request: NoArgs, response: StorageAreas, permission: 'read' },
   'storage:clean': { request: z.object({ ids: z.array(z.enum(['testArtifacts', 'updates', 'attachments', 'browserCache'])).min(1).max(4) }).strict(), response: z.object({ freed: z.number().nonnegative(), areas: StorageAreas }).strict(), permission: 'write' },
   'testing:agyStatus': { request: NoArgs, response: AgyTestToolsStatus, permission: 'read' },

@@ -335,7 +335,7 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
 .area-terminal { border-top: 1px solid var(--border-subtle); }
 .panel > h2 { background: transparent; border-bottom: 1px solid var(--border-subtle); letter-spacing: 0.08em; font-size: var(--text-xs); }
 .editor-host, .terminal-host, .panel-body, .asst-chat, .asst-main > :last-child { border-radius: 0; }
-.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-missions, .area-session, .area-skills, .area-help) { border-left: 1px solid var(--border-subtle); }
+.workbench[data-view='chat'] > :is(.area-draw, .area-browser, .area-notes, .area-missions, .area-session, .area-skills, .area-extensions, .area-help) { border-left: 1px solid var(--border-subtle); }
 .preview-frame { border-radius: 0; }
 
 /* Splitters: wide invisible hit area over the hairline, accent on hover/drag. */
@@ -571,7 +571,7 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
     gap: 10px;
     background: var(--bento-field);
   }
-  [data-design='bento'] .workbench:is([data-view='assistant'], [data-view='missions'], [data-view='session'], [data-view='skills'], [data-view='notes'], [data-view='draw'], [data-view='browser'], [data-view='help']) {
+  [data-design='bento'] .workbench:is([data-view='assistant'], [data-view='missions'], [data-view='session'], [data-view='skills'], [data-view='extensions'], [data-view='notes'], [data-view='draw'], [data-view='browser'], [data-view='help']) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--titlebar-height) minmax(0, 1fr) auto var(--bento-status-h);
   }
@@ -579,6 +579,7 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
   [data-design='bento'] .workbench[data-view='missions'] { grid-template-areas: 'top' 'missions' 'rail' 'status'; }
   [data-design='bento'] .workbench[data-view='session'] { grid-template-areas: 'top' 'session' 'rail' 'status'; }
   [data-design='bento'] .workbench[data-view='skills'] { grid-template-areas: 'top' 'skills' 'rail' 'status'; }
+  [data-design='bento'] .workbench[data-view='extensions'] { grid-template-areas: 'top' 'extensions' 'rail' 'status'; }
   [data-design='bento'] .workbench[data-view='notes'] { grid-template-areas: 'top' 'notes' 'rail' 'status'; }
   [data-design='bento'] .workbench[data-view='draw'] { grid-template-areas: 'top' 'draw' 'rail' 'status'; }
   [data-design='bento'] .workbench[data-view='browser'] { grid-template-areas: 'top' 'browser' 'rail' 'status'; }
@@ -1522,7 +1523,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 }
 
 /* Chat layout, rounded designs: the side pane's header and body form one card (no gap, no seam line between them). */
-:is([data-design='bento']) .workbench[data-view='chat']:not([data-sideclosed]) > :is(.area-draw, .area-browser, .area-notes, .area-session, .area-skills, .area-missions, .area-help) {
+:is([data-design='bento']) .workbench[data-view='chat']:not([data-sideclosed]) > :is(.area-draw, .area-browser, .area-notes, .area-session, .area-skills, .area-extensions, .area-missions, .area-help) {
   margin-top: -10px; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0;
 }
 
