@@ -26,6 +26,7 @@ serde_json.workspace = true
 tokio.workspace = true
 parking_lot.workspace = true
 once_cell.workspace = true
+regex.workspace = true
 futures.workspace = true
 async-trait.workspace = true
 url = "2"
@@ -46,4 +47,5 @@ custom-protocol = ["tauri/custom-protocol"]
 [target.'cfg(windows)'.dependencies]
 # Same versions wry 0.58 uses: CDP calls, request filtering and CDP events on the WebView2 behind each child webview.
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_System_Com"] }
+# UI_Notifications + Data_Xml_Dom: Windows toast notifications (notify.rs), as Electron's Notification did.
+windows = { version = "0.62", features = ["Win32_System_Com", "UI_Notifications", "Data_Xml_Dom"] }

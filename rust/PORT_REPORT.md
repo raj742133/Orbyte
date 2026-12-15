@@ -25,7 +25,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Test results (all run, output inspected)
 
-- **Rust:** `cargo test --workspace`: **484 passed, 0 failed, 3 ignored** (incl. the memory-hook and full-mission tests) (real Docker; two need network).
+- **Rust:** `cargo test --workspace`: **486 passed, 0 failed, 4 ignored** (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
   `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **100 passed, 2 failed**.
@@ -58,7 +58,8 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
    folder): approved project memory is sent with each run, the first run in a folder sets memory up, handoffs and
    observed facts are written, matching skill notes are added, and an automatic STATE.md draft is proposed after
    runs that changed files. Differences from Electron: the automatic draft is one model call rather than a visible
-   chat, and a finished run flashes the taskbar button instead of showing a Windows notification.
+   chat. Finished runs and newly waiting sessions now show a Windows notification (fixed texts only) and flash the
+   taskbar button while the window is in the background (`app/src/notify.rs`).
 2. ~~Missions as one model call~~ — done: each step is a recorded agent task in its worktree, with model, effort,
    pinned memory and a task id in status (app test runs a two-step mission with a scripted `claude`).
 3. **Live Chrome full screen** leaves full screen right away on Tauri (see test results).

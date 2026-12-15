@@ -207,13 +207,14 @@ pub fn install(services: &Arc<Services>) {
         auto_draft: Some(Arc::new(move |root: PathBuf, provider: String, _task: String, prompt: String| {
             tokio::spawn(auto_draft(w9.clone(), root, provider, prompt));
         })),
-        // A run ended while the window is in the background: flash the taskbar button (fixed, no model text).
+        // A run ended while the window is in the background: flash the taskbar button and notify (fixed text only).
         notify_task_end: Some(Arc::new(move |_task: String, status: String| {
             if status != "completed" && status != "failed" {
                 return;
             }
             if let Some(s) = w10.upgrade() {
-                let _ = s.shell().window("attention", json!({ "flash": true }));
+                let body = if status == "completed" { "An agent run finished." } else { "An agent run failed." };
+                let _ = s.shell().window("attention", json!({ "flash": true, "notify": body }));
             }
         })),
     };

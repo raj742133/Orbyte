@@ -123,11 +123,17 @@ impl Shell for TauriShell {
             // Acrylic/mica needs a transparent window, which this build does not create.
             "translucent" => Ok(Value::Bool(false)),
             "attention" => {
-                if arg.get("flash").and_then(Value::as_bool) == Some(true) {
-                    if let Some(w) = main {
-                        if !w.is_focused().unwrap_or(true) {
+                // Only while the window is in the background (as Electron): flash the taskbar button and show a
+                // notification with a fixed text (notify::allowed refuses anything else).
+                let background = main.as_ref().is_some_and(|w| !w.is_focused().unwrap_or(true));
+                if background {
+                    if arg.get("flash").and_then(Value::as_bool) == Some(true) {
+                        if let Some(w) = main {
                             let _ = w.request_user_attention(Some(UserAttentionType::Informational));
                         }
+                    }
+                    if let Some(body) = arg.get("notify").and_then(Value::as_str) {
+                        crate::notify::show(body);
                     }
                 }
                 Ok(Value::Null)

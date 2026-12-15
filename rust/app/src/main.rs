@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod e2e;
+mod notify;
 mod hooks;
 mod shell;
 mod shim;
