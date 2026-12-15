@@ -81,7 +81,16 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
      on this computer can connect to that port without a password and control the Preview pages (read them, run
      script, navigate). The Browser tab and the app's own window have no port. Without the port (e.g. it could not
      open) DevTools fall back to their own window.
-   - Open: no translucency (acrylic) on Windows; no Vite dev-server mode.
+   - Done: Vite dev mode, `npm run dev:tauri` (`scripts/tauri-dev.mjs`): the renderer's dev server
+     (`electron-vite dev --rendererOnly`, localhost:5173 = `devUrl` in `tauri.conf.json`) with hot reload, and a dev
+     build of the app (no `custom-protocol` feature) kept as `orbyte-dev.exe`; the normal `orbyte.exe` is rebuilt so
+     the UI tests are unaffected. Only dev builds trust that origin; release builds ignore `devUrl`. Closing the app
+     stops the server.
+   - Open: no translucency (acrylic) on Windows.
+   - Flaky on Tauri: `workspace.spec.ts` "no cap on open projects" sometimes stops at 4 of 6 project tabs (seen in
+     2 of 9 full runs, and 1 of 3 runs alone; passes otherwise). Not yet diagnosed.
+   - Fixed: the Tauri app icon was a placeholder ring; it is now the Orbyte logo (the Electron app still ships no
+     icon of its own).
 5. **Voice:** on-device dictation now works in the Tauri app (sherpa-onnx 2.0.1 + Parakeet, the app's default `voice`
    feature). It links the DLLs npm already installs (`rust/scripts/sherpa-libs.sh` makes import libraries; nothing is
    downloaded at build time). Checked with real speech: the app heard "Open the Settings panel and turn on Dark Mode."

@@ -34,7 +34,7 @@ pub fn allowed_origins(is_dev: bool, dev_url: Option<&str>) -> Vec<String> {
     v
 }
 
-/// Dev-only CSP for a Vite server on loopback (for a future `ORBYTE_DEV_URL` dev mode; Tauri applies the production CSP).
+/// Dev-only CSP for a Vite server on loopback (not used: Tauri applies the production CSP to its own assets only).
 #[allow(dead_code)]
 pub fn dev_csp(dev_origin: &str) -> String {
     let ws = dev_origin.replacen("http", "ws", 1);

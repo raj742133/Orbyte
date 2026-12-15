@@ -194,7 +194,8 @@ pw._electron.launch = async function launch(options = {}) {
   child.stderr.on('data', (d) => logs.push(String(d)));
   await waitForCdp(port, child, logs);
   const browser = await pw.chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  const isMain = (p) => /^https?:\/\/tauri\.localhost\//.test(p.url());
+  // The built UI, or the Vite dev server of a dev build (npm run dev:tauri).
+  const isMain = (p) => /^(https?:\/\/tauri\.localhost|http:\/\/localhost:5173)\//.test(p.url());
   const pages = () => browser.contexts().flatMap((c) => c.pages());
   let closed = false;
   let page = null;

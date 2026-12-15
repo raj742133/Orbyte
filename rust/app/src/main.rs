@@ -102,7 +102,9 @@ fn main() {
             orbyte_web::set_views(&services, views::TauriViews::new(handle.clone(), user_data.clone()));
             let mut router = Router::new();
             register_all(&mut router);
-            let dev_url = std::env::var("ORBYTE_DEV_URL").ok();
+            // Dev builds (no custom-protocol feature, `npm run dev:tauri`) load the UI from the Vite server in
+            // tauri.conf.json's devUrl; release builds ignore it and allow only the app's own origin.
+            let dev_url = app.config().build.dev_url.as_ref().map(|u| u.to_string());
             let origins = window::allowed_origins(cfg!(dev), dev_url.as_deref());
             tauri::async_runtime::block_on(async { init_all(&services) });
             app.manage(AppState { services, router, origins: origins.clone() });
