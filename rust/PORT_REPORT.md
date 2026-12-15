@@ -28,17 +28,20 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 - **Rust:** `cargo test --workspace`: **482 passed, 0 failed, 3 ignored** (incl. the memory-hook test) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
-  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **60 passed, 41 failed, 5 not run**.
-  - 40 of the failures call `app.evaluate` to stub or read *Electron main-process* objects (BrowserWindow, ipcMain,
-    dialog). That cannot exist in Tauri; these tests need Tauri-side rewrites, not app fixes.
-  - 1 expects Electron's `app://orbyte` origin. The Tauri equivalent is covered by the new
-    `tests/e2e-tauri/shell-tauri.spec.ts` (4 passed: origin and regions, no Node/Tauri globals plus frozen bridge,
-    unknown events refused, window.open denied and foreign navigation blocked).
-  - 5 did not run because an earlier test in their serial file failed.
+  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **100 passed, 2 failed**.
+  - The harness stands in for Electron's main process: specs that replace an `ipcMain` handler, answer
+    `dialog.showMessageBox`, send window events, run script in child pages, resize or zoom now drive the Tauri app
+    through debug-only hooks (`rust/app/src/e2e.rs`, on only with `ORBYTE_E2E_HOOKS=1` in debug builds).
+  - Four Electron-only shell checks (app://orbyte origin, webPreferences, a second BrowserWindow) are excluded in
+    `playwright.tauri.config.ts`; `tests/e2e-tauri/shell-tauri.spec.ts` covers the same guarantees (4 passed).
+  - Failing: a sign-in pop-up opens as a tab instead of a linked child window (Tauri limit, below), and Live Chrome's
+    Full screen button does not stay in full screen (page full screen itself works; not yet diagnosed).
 - **Electron regression:** `tests/e2e/shell.spec.ts` on Electron, 10 passed (one test was made race-free:
   click a controlled radio, then wait for it to become checked).
 
 ## Fixed while connecting the crates
+
+- Closing the app now stops every terminal shell and agent run (a running shell used to outlive the Tauri app).
 
 - GitHub/Notion tokens were saved under new names; changed to the Electron provider ids (`github`, `notion`).
 - The agent engine's folder-confirm dialog, Antigravity tools dialog and preview MCP config are now installed
@@ -55,7 +58,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
    runs that changed files. Differences from Electron: the automatic draft is one model call rather than a visible
    chat, and a finished run flashes the taskbar button instead of showing a Windows notification.
 2. **Missions** run each step as one model call, not through the task runner (no taskId per step, effort ignored).
-3. **40 E2E specs** need Tauri versions of their main-process stubs (e.g. a debug-only test channel).
+3. **Live Chrome full screen** leaves full screen right away on Tauri (see test results).
 4. **Tauri limits:** no hidden title bar or translucency on Windows; sign-in pop-ups open as tabs; DevTools open
    undocked; keyboard shortcuts inside browser pages aren't intercepted; no Vite dev-server mode yet.
 5. **Voice:** the sherpa-onnx engine is an optional Cargo feature (off by default); without it voice input says the

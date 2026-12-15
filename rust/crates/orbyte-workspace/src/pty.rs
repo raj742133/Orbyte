@@ -504,6 +504,12 @@ pub async fn kill_all(services: &Arc<Services>, project_id: &str) {
     futures::future::join_all(ids.into_iter().map(|id| kill(services, project_id, id))).await;
 }
 
+/// Stops every terminal of every project (app exit), so no shell outlives the app.
+pub async fn kill_everything(services: &Arc<Services>) {
+    let ids: Vec<(u32, String)> = terminals(services).sessions.lock().iter().map(|(id, s)| (*id, s.project.clone())).collect();
+    futures::future::join_all(ids.into_iter().map(|(id, p)| async move { kill(services, &p, id).await })).await;
+}
+
 // ---- channels ----------------------------------------------------------------------------------------------------
 
 fn check_id(id: u32) -> AppResult<()> {

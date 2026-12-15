@@ -20,8 +20,19 @@ pub fn contract() -> Contract {
 }
 
 pub fn init_script(c: &Contract) -> String {
+    script(c, false)
+}
+
+/// Debug-build E2E variant: lets the test harness stand in for chosen channels (like Electron specs replacing an
+/// `ipcMain` handler) and deliver events (like `webContents.send`). Never used in release builds (see `e2e::enabled`).
+pub fn init_script_e2e(c: &Contract) -> String {
+    script(c, true)
+}
+
+fn script(c: &Contract, e2e: bool) -> String {
     let channels = serde_json::to_string(&c.channels).unwrap();
     let events = serde_json::to_string(&c.events).unwrap();
+    let e2e = if e2e { "true" } else { "false" };
     format!(
         r#"(() => {{
   'use strict';
@@ -34,22 +45,36 @@ pub fn init_script(c: &Contract) -> String {
   const CHANNELS = {channels};
   const EVENTS = Object.freeze({events});
   const api = {{}};
+  const E2E = {e2e};
+  const local = new Map();
+  if (E2E) {{
+    Object.defineProperty(window, '__orbyteE2e', {{ value: Object.freeze({{
+      emit(name, payload) {{ for (const cb of local.get(name) ?? []) {{ try {{ cb(payload); }} catch {{}} }} }},
+    }}), enumerable: false }});
+  }}
   for (const channel of CHANNELS) {{
     const [ns, method] = channel.split(':');
-    (api[ns] ??= {{}})[method] = (arg) => invoke('ipc', {{ channel, arg: arg === undefined ? null : arg }});
+    (api[ns] ??= {{}})[method] = (arg) => {{
+      const a = arg === undefined ? null : arg;
+      const real = () => invoke('ipc', {{ channel, arg: a }});
+      // The harness answers channels a spec stubbed and passes the rest through (it outlives page reloads).
+      if (E2E && typeof window.__orbyteE2eCall === 'function') return window.__orbyteE2eCall(channel, a).then((r) => (r && r.__orbyteE2ePass ? real() : r));
+      return real();
+    }};
   }}
   api.events = {{
     on(name, cb) {{
       if (typeof name !== 'string' || !EVENTS.includes(name) || typeof cb !== 'function') throw new TypeError('Unknown event');
       let id = null;
       let dead = false;
+      if (E2E) {{ if (!local.has(name)) local.set(name, new Set()); local.get(name).add(cb); }}
       const handler = transform((e) => {{ if (!dead) cb(e && e.payload); }});
       const drop = () => {{
         unregister(handler);
         invoke('plugin:event|unlisten', {{ event: name, eventId: id }}).catch(() => {{}});
       }};
       invoke('plugin:event|listen', {{ event: name, target: {{ kind: 'Any' }}, handler }}).then((i) => {{ id = i; if (dead) drop(); }}, () => {{}});
-      return () => {{ if (dead) return; dead = true; if (id !== null) drop(); }};
+      return () => {{ if (dead) return; dead = true; if (E2E) local.get(name)?.delete(cb); if (id !== null) drop(); }};
     }},
   }};
   for (const ns of Object.values(api)) Object.freeze(ns);
@@ -74,5 +99,7 @@ mod tests {
         assert!(s.contains("throw new TypeError('Unknown event')"));
         assert!(s.contains("Object.freeze(api)"));
         assert!(!s.contains("__TAURI_INTERNALS__.invoke("), "internals are captured once");
+        assert!(s.contains("const E2E = false;"), "release script has the test hooks switched off");
+        assert!(init_script_e2e(&c).contains("const E2E = true;"));
     }
 }

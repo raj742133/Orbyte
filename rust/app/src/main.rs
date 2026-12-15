@@ -4,6 +4,7 @@
 //! `orbyte_core::Router`. Backend events reach the renderer through an allowlisted Tauri emitter.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod e2e;
 mod hooks;
 mod shell;
 mod shim;
@@ -71,12 +72,12 @@ async fn ipc(webview: tauri::Webview, state: tauri::State<'_, AppState>, channel
 
 fn main() {
     let contract = shim::contract();
-    let script = shim::init_script(&contract);
+    let script = if e2e::enabled() { shim::init_script_e2e(&contract) } else { shim::init_script(&contract) };
     let events: HashSet<String> = contract.events.into_iter().collect();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![ipc])
+        .invoke_handler(tauri::generate_handler![ipc, e2e::e2e])
         .setup(move |app| {
             let handle = app.handle().clone();
             // Same folder the Electron app used (%APPDATA%/orbyte-ide), so projects, settings and sign-ins carry over.
@@ -140,6 +141,9 @@ fn main() {
         if let RunEvent::Exit = e {
             let services = app.state::<AppState>().services.clone();
             tauri::async_runtime::block_on(async move {
+                // Like Electron's before-quit: no terminal shell or agent run outlives the app.
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(5), orbyte_workspace::pty::kill_everything(&services)).await;
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(5), orbyte_agents::cancel_all(&services)).await;
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(5), orbyte_web::shutdown(&services)).await;
             });
         }

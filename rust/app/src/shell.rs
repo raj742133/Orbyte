@@ -89,6 +89,12 @@ impl Shell for TauriShell {
 
     fn window(&self, action: &str, arg: Value) -> Result<Value, AppError> {
         let main = self.main();
+        // E2E (debug builds only): the harness answers like a stubbed Electron dialog.showMessageBox.
+        if action == "confirm" {
+            if let Some(n) = crate::e2e::dialog_answer(&arg) {
+                return Ok(Value::Bool(n == 0));
+            }
+        }
         match action {
             // E2E (debug builds only, like unpackaged Electron): answer yes, or no with ORBYTE_E2E_CONFIRM=no.
             "confirm" if e2e_workspace().is_some() => Ok(Value::Bool(std::env::var("ORBYTE_E2E_CONFIRM").as_deref() != Ok("no"))),
