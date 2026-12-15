@@ -76,12 +76,20 @@ fn setting_bool(s: &Services, key: &str, default: bool) -> bool {
     s.setting(key).as_bool().unwrap_or(default)
 }
 
+/// Tests only: where agent CLIs are found instead of PATH (a scripted fake). Set from code, never from the environment.
+pub fn set_cli_resolve(s: &Services, r: Option<crate::providers::turn::Resolve>) {
+    *s.singleton("agents:cli-resolve", || parking_lot::RwLock::new(None::<crate::providers::turn::Resolve>)).write() = r;
+}
+
 /// The production client builder for one project (index.ts clientFor).
 fn client_for(s: &Arc<Services>, project_id: &str) -> crate::agent::tasks::ClientFor {
     let s = s.clone();
     let pid = project_id.to_string();
     Arc::new(move |p: &Provider, mut c: ClientDeps| {
         c.lean = setting_bool(&s, "leanChat", true);
+        if c.resolve.is_none() {
+            c.resolve = s.singleton("agents:cli-resolve", || parking_lot::RwLock::new(None::<crate::providers::turn::Resolve>)).read().clone();
+        }
         let h = hooks::get(&s);
         if let Some(f) = h.mcp_config {
             let pid = pid.clone();
@@ -160,6 +168,12 @@ pub fn runner(s: &Arc<Services>, project_id: &str) -> Arc<TaskRunner> {
 pub fn worktree_runner(s: &Arc<Services>, project_id: &str, root: PathBuf) -> Arc<TaskRunner> {
     let mut h = hooks::get(s);
     h.confirm_workspace = None;
+    // Project memory lives in the project folder: the mission pins it at start. Hooks that would set up or write
+    // `.orbyte/` memory must not run in a step's worktree (those files would count as the step's changes).
+    h.ensure_memory = None;
+    h.write_handoff = None;
+    h.observe = None;
+    h.auto_draft = None;
     build_runner(s, project_id, Arc::new(move || Some(root.clone())), h)
 }
 

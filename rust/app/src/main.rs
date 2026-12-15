@@ -174,6 +174,113 @@ mod tests {
         }
     }
 
+    struct ConfirmShell;
+    #[async_trait::async_trait]
+    impl orbyte_core::Shell for ConfirmShell {
+        async fn pick_folder(&self) -> Option<std::path::PathBuf> {
+            None
+        }
+        fn open_external(&self, _: &str) -> Result<(), orbyte_core::AppError> {
+            Ok(())
+        }
+        fn reveal(&self, _: &std::path::Path) -> Result<(), orbyte_core::AppError> {
+            Ok(())
+        }
+        fn window(&self, action: &str, _: serde_json::Value) -> Result<serde_json::Value, orbyte_core::AppError> {
+            Ok(serde_json::Value::Bool(action == "confirm"))
+        }
+    }
+
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let ok = std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"]).args(args).current_dir(dir).status().unwrap().success();
+        assert!(ok, "git {args:?}");
+    }
+
+    /// A scripted `claude`: logs its folder, then ends with a final answer (or fails when FAIL is in the prompt).
+    const FAKE_CLAUDE: &str = r#"
+const fs = require('node:fs');
+let stdin = '';
+process.stdin.on('data', (d) => (stdin += d));
+process.stdin.on('end', () => {
+  fs.appendFileSync(process.argv[2], JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(3) }) + '\n');
+  const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+  out({ type: 'system', subtype: 'init', session_id: 's1', permissionMode: 'plan' });
+  if (stdin.includes('FAIL') || process.argv.join(' ').includes('FAIL')) {
+    out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 's1', result: 'boom' });
+    process.exit(1);
+  }
+  out({ type: 'result', subtype: 'success', is_error: false, session_id: 's1', result: '{"type":"final","message":"done"}' });
+});
+"#;
+
+    /// The whole app wiring: each mission step is a recorded agent task (the real task runner and Claude Code client,
+    /// with a scripted CLI) run inside the step's git worktree, not the project folder.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mission_steps_run_as_agent_tasks_in_their_worktree() {
+        use serde_json::{json, Value};
+        let Some(node) = orbyte_core::process::which("node") else { return };
+        let ud = tempfile::tempdir().unwrap();
+        let proj = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(proj.path()).unwrap();
+        std::fs::write(root.join("README.md"), "# Demo\n").unwrap();
+        git(&root, &["init", "-q"]);
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-q", "-m", "init"]);
+        let script = ud.path().join("fake-claude.js");
+        let log = ud.path().join("calls.ndjson");
+        std::fs::write(&script, FAKE_CLAUDE).unwrap();
+
+        let h = orbyte_app_services::open(ud.path());
+        let services = Services::new(Arc::new(orbyte_core::RecordingEmitter::default()), h.settings.clone(), h.secrets.clone(), ud.path().into(), ud.path().into());
+        services.set_shell(Arc::new(ConfirmShell));
+        orbyte_app_services::attach(&services, &h);
+        let mut r = Router::new();
+        register_all(&mut r);
+        init_all(&services);
+        let args = vec![script.display().to_string(), log.display().to_string()];
+        orbyte_agents::set_cli_resolve(&services, Some(Arc::new(move || Some(orbyte_agents::CliPath { file: node.clone(), prefix_args: args.clone() }))));
+        services.set_root("default", Some(root.clone()));
+
+        let target = json!({ "command": "claude", "loginTermsAcknowledged": true }).to_string();
+        let v = r.dispatch(&services, "providers:add", true, json!({ "label": "Claude", "kind": "claude-code", "target": target })).await;
+        let pid = v["data"]["id"].as_str().unwrap_or_else(|| panic!("{v}")).to_string();
+
+        let plan = json!({ "title": "t", "context": false, "nodes": [
+            { "id": "a", "title": "a", "prompt": "write a", "ownedPaths": ["src"] },
+            { "id": "b", "title": "b", "prompt": "please FAIL", "ownedPaths": ["lib"], "dependsOn": ["a"] }
+        ] });
+        let v = r.dispatch(&services, "missions:start", true, json!({ "providerId": pid, "plan": plan })).await;
+        let id = v["data"]["missionId"].as_str().unwrap_or_else(|| panic!("{v}")).to_string();
+        let mut st = Value::Null;
+        for _ in 0..600 {
+            st = r.dispatch(&services, "missions:status", true, json!({ "missionId": id })).await["data"].clone();
+            if st["running"] == false {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(st["running"], false, "{st}");
+        assert_eq!(st["nodes"]["a"]["state"], "done", "{st}");
+        assert_eq!(st["nodes"]["b"]["state"], "failed", "{st}");
+
+        // Each step ran the CLI in its own worktree, outside the project folder.
+        let calls: Vec<Value> = std::fs::read_to_string(&log).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert!(!calls.is_empty());
+        for c in &calls {
+            let cwd = std::path::PathBuf::from(c["cwd"].as_str().unwrap());
+            assert!(!cwd.starts_with(&root), "ran in the project folder: {cwd:?}");
+            assert!(cwd.to_string_lossy().contains(&id), "{cwd:?}");
+        }
+        // And each step is a recorded task with its outcome.
+        let tasks = orbyte_agents::handlers::recorder(&services).list_tasks(50).unwrap();
+        let mut statuses: Vec<String> = tasks.iter().map(|t| t.status.clone()).collect();
+        statuses.sort();
+        assert_eq!(statuses, vec!["completed".to_string(), "failed".to_string()]);
+        orbyte_agents::cancel_all(&services).await;
+        services.set_root("default", None);
+        h.close();
+    }
+
     /// Every channel of the renderer contract has a Rust handler.
     #[test]
     fn every_contract_channel_is_registered() {

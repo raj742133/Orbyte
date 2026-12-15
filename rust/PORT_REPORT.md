@@ -41,6 +41,8 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Fixed while connecting the crates
 
+- Mission steps no longer write first-run project memory (`.orbyte/context/*`) into their worktree, which made every
+  step fail its owned-paths check.
 - Closing the app now stops every terminal shell and agent run (a running shell used to outlive the Tauri app).
 
 - GitHub/Notion tokens were saved under new names; changed to the Electron provider ids (`github`, `notion`).
@@ -57,7 +59,8 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
    observed facts are written, matching skill notes are added, and an automatic STATE.md draft is proposed after
    runs that changed files. Differences from Electron: the automatic draft is one model call rather than a visible
    chat, and a finished run flashes the taskbar button instead of showing a Windows notification.
-2. **Missions** run each step as one model call, not through the task runner (no taskId per step, effort ignored).
+2. ~~Missions as one model call~~ — done: each step is a recorded agent task in its worktree, with model, effort,
+   pinned memory and a task id in status (app test runs a two-step mission with a scripted `claude`).
 3. **Live Chrome full screen** leaves full screen right away on Tauri (see test results).
 4. **Tauri limits:** no hidden title bar or translucency on Windows; sign-in pop-ups open as tabs; DevTools open
    undocked; keyboard shortcuts inside browser pages aren't intercepted; no Vite dev-server mode yet.
