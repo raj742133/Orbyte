@@ -540,3 +540,16 @@ From a read-only audit of the whole app. No new dependencies.
 - **Smaller:** the chat no longer re-announces the whole conversation to screen readers (only the typing status is live); a failed extension toggle shows an error; Esc clears the Extensions search.
 
 Not done from the audit (larger, left for later): drag-and-drop and multi-select in the Explorer, opening files over 5 MB, virtualised spreadsheet rows, keyboard navigation and drag-reorder for editor tabs, terminal tab renaming.
+
+## Rust port (2026-12-14, branch `rust-port`)
+
+**Request:** convert the whole project to Rust, every extension included, and test it.
+
+**Decision: Tauri 2 + a Rust backend; the web UI is kept and talks to Rust.**
+- The Electron main process (`src/main`, ~17k lines, ~200 IPC channels) is rewritten in Rust under `rust/` as a Cargo workspace, one crate per area, so areas can be ported and tested independently.
+- The shell becomes Tauri 2 (`rust/app`): WebView2 on Windows instead of a bundled Chromium. The renderer (`src/renderer`) is loaded as-is; `window.orbyte` is provided by an init script that forwards `ns:method` calls to one Rust command (`ipc`) and Tauri events to `events.on`. The IPC contract, the `{ok,data}|{ok:false,code,message}` envelope, the channel and event allowlists and the per-project `projectId` scoping stay identical, so the UI code does not change.
+- Zod validation in main becomes serde types with `deny_unknown_fields` plus explicit checks; the router keeps the same order (channel → origin → size → validate → safe-mode → call).
+- **Why the UI stays web, not Rust:** Monaco, xterm.js, Excalidraw and Prettier have no Rust equivalents; a Rust GUI (egui/iced/Slint) would drop the editor, terminal and board, and a Rust→WASM UI (Leptos/Dioxus) would still embed those JS libraries while rewriting ~20k lines of working React. The privileged, OS-facing half — files, git, processes, terminals, agents, missions, skills, GitHub/Notion, secrets, storage, extension back ends — is what moves to Rust.
+- **New dependencies (Rust):** tauri 2, serde/serde_json, tokio, rusqlite (bundled SQLite, replaces `node:sqlite`), portable-pty (replaces node-pty), notify (file watching), reqwest (HTTP), tokio-tungstenite (IDE bridge / CDP WebSockets), windows (DPAPI for secrets), plus small utility crates. Each crate's Cargo.toml lists what it uses.
+- **Tests:** each crate has `cargo test` unit/integration tests ported from the TS suites; a contract test checks every channel in `src/shared/ipc/channels.ts` has a Rust handler. The Playwright e2e suite drives the Tauri window over WebView2's CDP port.
+- The Electron app on `main` is untouched; this lives on `rust-port` until it reaches parity.

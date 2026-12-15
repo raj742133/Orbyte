@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The Orbyte UI (main webview only): listen to the allowlisted backend events. The app's own `ipc` command is checked in Rust (webview label and origin). Browser and preview webviews get nothing.",
+  "windows": ["main"],
+  "webviews": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

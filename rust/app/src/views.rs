@@ -1,0 +1,208 @@
+//! `EmbeddedViews` on Tauri child webviews (the `unstable` multi-webview API). Browser-tab pages are children of the
+//! main window; Live Preview pages live in their own windows. WebView2 specifics (CDP calls and events, request
+//! filtering) go through `with_webview`, which runs on the UI thread; answers come back over channels.
+use orbyte_core::{AppError, AppResult};
+use orbyte_web::views::{EmbeddedViews, Host, Profile, Rect, ViewEvent, ViewId, ViewSpec, WindowAction, WindowInfo, WindowSpec};
+use parking_lot::Mutex;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionResponse};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl, WindowEvent};
+
+struct Entry {
+    wv: Webview,
+    profile: Profile,
+}
+
+pub struct TauriViews {
+    app: AppHandle,
+    user_data: PathBuf,
+    next: Mutex<ViewId>,
+    views: Mutex<HashMap<ViewId, Entry>>,
+}
+
+impl TauriViews {
+    pub fn new(app: AppHandle, user_data: PathBuf) -> Arc<Self> {
+        Arc::new(TauriViews { app, user_data, next: Mutex::new(0), views: Mutex::new(HashMap::new()) })
+    }
+    fn get(&self, id: ViewId) -> AppResult<Webview> {
+        self.views.lock().get(&id).map(|e| e.wv.clone()).ok_or_else(|| AppError::not_found("That page is closed."))
+    }
+    fn host_window(&self, host: &Host) -> AppResult<tauri::Window> {
+        let label = match host {
+            Host::Main => "main",
+            Host::Window(l) => l.as_str(),
+        };
+        self.app.get_window(label).ok_or_else(|| AppError::not_found("The window is closed."))
+    }
+    fn profile_dir(&self, p: &Profile) -> Option<PathBuf> {
+        p.dir_name().map(|d| self.user_data.join("webviews").join(d))
+    }
+}
+
+fn info(w: &tauri::Window) -> WindowInfo {
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let size = w.inner_size().map(|s| s.to_logical::<f64>(scale)).unwrap_or(LogicalSize::new(0.0, 0.0));
+    WindowInfo { width: size.width, height: size.height, fullscreen: w.is_fullscreen().unwrap_or(false) }
+}
+
+fn file_name(url: &url::Url) -> String {
+    url.path_segments().and_then(|mut s| s.next_back().map(str::to_string)).filter(|s| !s.is_empty()).unwrap_or_else(|| "download".into())
+}
+
+#[async_trait::async_trait]
+impl EmbeddedViews for TauriViews {
+    fn create_window(&self, spec: WindowSpec, on_resize: Arc<dyn Fn(WindowInfo) + Send + Sync>, on_closed: Arc<dyn Fn() + Send + Sync>) -> AppResult<()> {
+        if self.app.get_window(&spec.label).is_some() {
+            return Err(AppError::validation("That window is already open."));
+        }
+        let (r, g, b) = crate::window::rgb(crate::window::window_colors(true).0);
+        let w = tauri::window::WindowBuilder::new(&self.app, &spec.label)
+            .title(&spec.title)
+            .inner_size(spec.width, spec.height)
+            .min_inner_size(320.0, 240.0)
+            .background_color(tauri::window::Color(r, g, b, 255))
+            .build()
+            .map_err(AppError::internal)?;
+        let w2 = w.clone();
+        w.on_window_event(move |e| match e {
+            WindowEvent::Resized(_) => on_resize(info(&w2)),
+            WindowEvent::Destroyed => on_closed(),
+            _ => {}
+        });
+        Ok(())
+    }
+
+    fn window(&self, label: &str, action: WindowAction) -> AppResult<WindowInfo> {
+        let w = self.app.get_window(label).ok_or_else(|| AppError::not_found("The window is closed."))?;
+        match action {
+            WindowAction::SetSize(width, height) => w.set_size(LogicalSize::new(width, height)).map_err(AppError::internal)?,
+            WindowAction::Fullscreen(on) => {
+                let next = on.unwrap_or(!w.is_fullscreen().unwrap_or(false));
+                w.set_fullscreen(next).map_err(AppError::internal)?
+            }
+            WindowAction::Close => {
+                w.close().map_err(AppError::internal)?;
+                return Ok(WindowInfo::default());
+            }
+            WindowAction::Info => {}
+        }
+        Ok(info(&w))
+    }
+
+    fn create(&self, spec: ViewSpec) -> AppResult<ViewId> {
+        let win = self.host_window(&spec.host)?;
+        let url = url::Url::parse(&spec.url).map_err(|_| AppError::validation("Invalid address."))?;
+        let id = {
+            let mut n = self.next.lock();
+            *n += 1;
+            *n
+        };
+        let sink = spec.events.clone();
+        let guard = spec.navigation_guard.clone();
+        let (s1, s2, s3, s4) = (sink.clone(), sink.clone(), sink.clone(), sink.clone());
+        let mut b = WebviewBuilder::new(format!("orbyte-view-{id}"), WebviewUrl::External(url))
+            .on_navigation(move |u| {
+                let ok = guard(u.as_str());
+                if !ok {
+                    s1(id, ViewEvent::Blocked { url: u.to_string() });
+                }
+                ok
+            })
+            .on_page_load(move |_wv, p| {
+                let url = p.url().to_string();
+                s2(id, if p.event() == PageLoadEvent::Started { ViewEvent::LoadStarted { url } } else { ViewEvent::LoadFinished { url } })
+            })
+            .on_document_title_changed(move |_wv, title| s3(id, ViewEvent::TitleChanged { title }))
+            .on_new_window(move |u, _f| {
+                s4(id, ViewEvent::NewWindow { url: u.to_string() });
+                NewWindowResponse::Deny
+            })
+            .on_download(move |_wv, e| {
+                if let DownloadEvent::Requested { url, .. } = e {
+                    sink(id, ViewEvent::DownloadBlocked { name: file_name(&url) });
+                }
+                false
+            })
+            // Camera, microphone, location, notifications...: web pages get none of them.
+            .on_permission_request(|_wv, _kind| PermissionResponse::Deny)
+            .disable_drag_drop_handler();
+        if let Some(ua) = &spec.user_agent {
+            b = b.user_agent(ua);
+        }
+        b = match self.profile_dir(&spec.profile) {
+            Some(dir) => b.data_directory(dir),
+            None => b.incognito(true),
+        };
+        let wv = win.add_child(b, LogicalPosition::new(0.0, 0.0), LogicalSize::new(1.0, 1.0)).map_err(AppError::internal)?;
+        let _ = wv.hide();
+        #[cfg(windows)]
+        crate::webview2::attach(&wv, id, spec.request_filter.clone(), spec.cdp_events.clone(), spec.events.clone());
+        self.views.lock().insert(id, Entry { wv, profile: spec.profile });
+        Ok(id)
+    }
+
+    fn navigate(&self, id: ViewId, url: &str) -> AppResult<()> {
+        let u = url::Url::parse(url).map_err(|_| AppError::validation("Invalid address."))?;
+        self.get(id)?.navigate(u).map_err(AppError::internal)
+    }
+
+    fn set_bounds(&self, id: ViewId, r: Rect) -> AppResult<()> {
+        let wv = self.get(id)?;
+        let rect = tauri::Rect { position: LogicalPosition::new(r.x, r.y).into(), size: LogicalSize::new(r.width.max(1.0), r.height.max(1.0)).into() };
+        wv.set_bounds(rect).map_err(AppError::internal)
+    }
+
+    fn set_visible(&self, id: ViewId, visible: bool) -> AppResult<()> {
+        let wv = self.get(id)?;
+        if visible { wv.show() } else { wv.hide() }.map_err(AppError::internal)
+    }
+
+    fn close(&self, id: ViewId) {
+        if let Some(e) = self.views.lock().remove(&id) {
+            let _ = e.wv.close();
+        }
+    }
+
+    fn set_zoom(&self, id: ViewId, factor: f64) -> AppResult<()> {
+        self.get(id)?.set_zoom(factor.clamp(0.25, 5.0)).map_err(AppError::internal)
+    }
+
+    fn devtools(&self, id: ViewId, open: bool) -> AppResult<()> {
+        let wv = self.get(id)?;
+        if open {
+            wv.open_devtools()
+        } else {
+            wv.close_devtools()
+        }
+        Ok(())
+    }
+
+    async fn cdp(&self, id: ViewId, method: &str, params: Value) -> AppResult<Value> {
+        let wv = self.get(id)?;
+        #[cfg(windows)]
+        {
+            crate::webview2::call(&wv, method, &params).await
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (wv, method, params);
+            Err(AppError::new(orbyte_core::ErrorCode::ProviderFailed, "Not available on this platform."))
+        }
+    }
+
+    async fn clear_profile(&self, profile: &Profile) -> AppResult<()> {
+        let live: Vec<Webview> = self.views.lock().values().filter(|e| &e.profile == profile).map(|e| e.wv.clone()).collect();
+        if let Some(wv) = live.first() {
+            return wv.clear_all_browsing_data().map_err(AppError::internal);
+        }
+        if let Some(dir) = self.profile_dir(profile) {
+            if dir.exists() {
+                tokio::fs::remove_dir_all(&dir).await.map_err(AppError::internal)?;
+            }
+        }
+        Ok(())
+    }
+}

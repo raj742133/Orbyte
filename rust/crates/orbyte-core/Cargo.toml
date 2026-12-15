@@ -1,0 +1,17 @@
+[package]
+name = "orbyte-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+tokio-util = { version = "0.7" }

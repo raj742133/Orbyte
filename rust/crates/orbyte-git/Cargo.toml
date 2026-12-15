@@ -1,0 +1,25 @@
+[package]
+name = "orbyte-git"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+orbyte-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+# HTTP for the GitHub REST API / device flow and the Notion API (same endpoints as the TS fetch calls). rustls, no OpenSSL.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# Parsing Notion database links (same checks as `new URL()` in notion.ts).
+url = "2"
+
+[dev-dependencies]
+tempfile.workspace = true
+# Paused virtual time for the device-flow poll and the Notion write gap.
+tokio = { workspace = true, features = ["test-util"] }

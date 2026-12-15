@@ -129,8 +129,11 @@ test('#6 IPC rejects malformed input from the real renderer', async () => {
 
 test('#8 theme and accent persist across a restart', async () => {
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('radio', { name: 'light' }).check();
-  await page.getByRole('radio', { name: 'teal' }).check();
+  // Controlled radios flip only after the settings round trip: click, then wait for the state.
+  await page.getByRole('radio', { name: 'light' }).click();
+  await expect(page.getByRole('radio', { name: 'light' })).toBeChecked();
+  await page.getByRole('radio', { name: 'teal' }).click();
+  await expect(page.getByRole('radio', { name: 'teal' })).toBeChecked();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
