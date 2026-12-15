@@ -6,7 +6,9 @@ publish = false
 
 [features]
 default = []
-# The real on-device recognizer (sherpa-onnx, NVIDIA Parakeet). Off by default: it downloads sherpa-onnx's prebuilt
+# The real on-device recognizer (sherpa-onnx 2.0.1, NVIDIA Parakeet). Links the DLLs from npm (scripts/sherpa-libs.sh
+# builds target/sherpa; .cargo/config.toml points SHERPA_ONNX_LIB_DIR there), so nothing is downloaded at build time.
+# Older note: without SHERPA_ONNX_LIB_DIR it would download sherpa-onnx's prebuilt
 # Windows DLLs (~9 MB archive) at build time and the DLLs must ship next to the app. Without it `voice:start`
 # returns PROVIDER_NOT_FOUND; everything else (model download, status, audio buffering, fake engine) works.
 sherpa = ["dep:sherpa-onnx"]
@@ -25,7 +27,11 @@ hex.workspace = true
 base64.workspace = true
 rusqlite.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
-sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"], optional = true }
+sherpa-onnx = { version = "=2.0.1", default-features = false, features = ["shared"], optional = true }
+
+# Checks which onnxruntime.dll the process loaded (Windows 11 has its own in System32; using it would crash sherpa).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_System_LibraryLoader", "Win32_Foundation"] }
 
 [dev-dependencies]
 tempfile.workspace = true

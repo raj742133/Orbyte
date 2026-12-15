@@ -25,7 +25,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Test results (all run, output inspected)
 
-- **Rust:** `cargo test --workspace`: **486 passed, 0 failed, 4 ignored** (incl. the memory-hook and full-mission tests) (real Docker; two need network).
+- **Rust:** `cargo test --workspace`: **485 passed, 0 failed, 5 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
   `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **100 passed, 2 failed**.
@@ -65,8 +65,12 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 3. **Live Chrome full screen** leaves full screen right away on Tauri (see test results).
 4. **Tauri limits:** no hidden title bar or translucency on Windows; sign-in pop-ups open as tabs; DevTools open
    undocked; keyboard shortcuts inside browser pages aren't intercepted; no Vite dev-server mode yet.
-5. **Voice:** the sherpa-onnx engine is an optional Cargo feature (off by default); without it voice input says the
-   engine is missing. Gradio job runner not ported (it was JS-only).
+5. **Voice:** on-device dictation now works in the Tauri app (sherpa-onnx 2.0.1 + Parakeet, the app's default `voice`
+   feature). It links the DLLs npm already installs (`rust/scripts/sherpa-libs.sh` makes import libraries; nothing is
+   downloaded at build time). Checked with real speech: the app heard "Open the Settings panel and turn on Dark Mode."
+   word for word, with live partial text. A release must ship `sherpa-onnx-c-api.dll`, `onnxruntime.dll` and
+   `onnxruntime_providers_shared.dll` beside `orbyte.exe`: Windows 11 has its own older onnxruntime.dll in System32,
+   and the app now refuses it with a clear message instead of crashing. Gradio job runner not ported (it was JS-only).
 6. `context:delete` moves to `<userData>/trash` rather than the Recycle Bin; skills downloads use `ureq` while other
    crates use `reqwest` (could be unified to shrink the build).
 7. Not done: release build, installer/bundle, code signing.

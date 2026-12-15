@@ -233,3 +233,43 @@ async fn handlers_without_an_engine() {
     assert!(e.message.contains("sherpa-onnx"));
     assert_eq!(v.status().state, "ready");
 }
+
+/// The real engine on real speech: NVIDIA Parakeet through sherpa-onnx 2.0.1 transcribes a 16 kHz mono WAV.
+/// Needs the downloaded models and a clip, so it is opt-in:
+/// build with `cargo test -p orbyte-tools --features sherpa --no-run`, copy the test exe into target/debug (beside the
+/// sherpa DLLs; otherwise Windows' own onnxruntime.dll loads and `runtime_problem` refuses), then run it with
+/// `ORBYTE_VOICE_MODELS=<dir> ORBYTE_VOICE_WAV=<16 kHz mono file.wav> <exe> real_engine --ignored`.
+#[cfg(feature = "sherpa")]
+#[test]
+#[ignore]
+fn real_engine_transcribes_speech() {
+    let dir = std::path::PathBuf::from(std::env::var("ORBYTE_VOICE_MODELS").expect("ORBYTE_VOICE_MODELS"));
+    let wav = std::fs::read(std::env::var("ORBYTE_VOICE_WAV").expect("ORBYTE_VOICE_WAV")).unwrap();
+    let data = wav.windows(4).position(|w| w == b"data").expect("WAV data chunk") + 8;
+    let samples: Vec<f32> = wav[data..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    let sink: worker::Sink = std::sync::Arc::new(move |o| {
+        let _ = tx.lock().unwrap().send(o);
+    });
+    let mut w = worker::spawn_real_worker(sink).unwrap();
+    w.post(worker::WorkerIn::Start { dir });
+    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap(), worker::WorkerOut::Ready);
+    for c in samples.chunks(1600) {
+        w.post(worker::WorkerIn::Pcm(c.to_vec()));
+    }
+    w.post(worker::WorkerIn::Pcm(vec![0.0; 16000]));
+    w.post(worker::WorkerIn::Stop);
+    let mut text = String::new();
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap() {
+            worker::WorkerOut::Text { kind, text: t } if kind != "done" => text = format!("{text} {t}"),
+            worker::WorkerOut::Stopped => break,
+            worker::WorkerOut::Error(e) => panic!("{e}"),
+            _ => {}
+        }
+    }
+    let t = text.to_lowercase();
+    eprintln!("heard: {text}");
+    assert!(t.contains("settings") && t.contains("dark mode"), "heard: {text}");
+}

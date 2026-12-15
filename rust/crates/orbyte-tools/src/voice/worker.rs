@@ -112,11 +112,32 @@ pub fn spawn_real_worker(_sink: Sink) -> AppResult<Box<dyn Worker>> {
     Err(crate::provider_not_found(NO_ENGINE))
 }
 
+/// Windows 11 ships an older onnxruntime.dll in System32. sherpa-onnx must use the one shipped beside it (next to the
+/// app); a System32 copy would crash the process on first use, so refuse instead.
+#[cfg(all(windows, feature = "sherpa"))]
+pub fn runtime_problem() -> Option<String> {
+    use windows::core::w;
+    use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+    let module = unsafe { GetModuleHandleW(w!("onnxruntime.dll")) }.ok()?;
+    let mut buf = [0u16; 1024];
+    let n = unsafe { GetModuleFileNameW(Some(module.into()), &mut buf) } as usize;
+    let path = String::from_utf16_lossy(&buf[..n]).to_lowercase();
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()).to_lowercase();
+    path.starts_with(&system).then(|| format!("On-device speech recognition needs the onnxruntime.dll shipped with Orbyte, but Windows' own copy was loaded ({path}). Reinstall Orbyte."))
+}
+#[cfg(all(not(windows), feature = "sherpa"))]
+pub fn runtime_problem() -> Option<String> {
+    None
+}
+
 /// The real worker: NVIDIA Parakeet (sherpa-onnx, int8, 3 threads) with the energy-gate segmenter.
 #[cfg(feature = "sherpa")]
 pub fn spawn_real_worker(sink: Sink) -> AppResult<Box<dyn Worker>> {
     use super::segmenter::{Segmenter, RATE};
     use sherpa_onnx::{OfflineModelConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
+    if let Some(p) = runtime_problem() {
+        return Err(crate::provider_not_found(&p));
+    }
     let w = ThreadWorker::spawn("orbyte-voice", sink, move |rx, post| {
         let mut recognizer: Option<OfflineRecognizer> = None;
         let mut seg = Segmenter::default();
