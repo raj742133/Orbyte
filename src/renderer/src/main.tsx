@@ -229,9 +229,14 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
 function Root() {
   const [list, setList] = useState<ProjectSummary[]>([{ id: 'default', name: null, agents: 0, terminals: 0, previewActive: false }]);
   const [current, setCurrent] = useState('default');
+  // Several things refresh the list at once (events, the timer, the + handler). Only the newest request's answer is
+  // applied: an older one landing late would bring back a project that had no folder yet, and the next + would reuse
+  // it instead of opening another project.
+  const listSeq = useRef(0);
   const refresh = useCallback(async () => {
+    const seq = ++listSeq.current;
     const r = await window.orbyte.projects.list();
-    if (r.ok) setList(r.data);
+    if (r.ok && seq === listSeq.current) setList(r.data);
   }, []);
   useEffect(() => {
     void refresh();
@@ -289,7 +294,9 @@ function Root() {
   const [aliases, setAliases] = useState(loadAliases);
   const layout = useSyncExternalStore(subscribeModePrefs, getModePrefs).layout;
   // Open a folder in a project that has none yet, or in a new project. Cancelling the picker leaves nothing behind.
-  const add = useCallback(async () => {
+  // Each + waits for the one before it: while a project's folder is still opening it looks empty, and a second +
+  // would reuse it instead of opening another project.
+  const addOne = useCallback(async () => {
     const empty = listRef.current.find((p) => p.name === null);
     let id = empty?.id;
     let created = false;
@@ -315,6 +322,12 @@ function Root() {
     await refresh();
     setCurrent(id);
   }, [refresh]);
+  const adding = useRef<Promise<void>>(Promise.resolve());
+  const add = useCallback(() => {
+    const run = adding.current.then(addOne);
+    adding.current = run.catch(() => undefined);
+    return run;
+  }, [addOne]);
   const remove = useCallback(
     async (id: string) => {
       const p = listRef.current.find((x) => x.id === id);

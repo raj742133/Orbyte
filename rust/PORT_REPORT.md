@@ -28,7 +28,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 - **Rust:** `cargo test --workspace`: **488 passed, 0 failed, 5 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
-  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **102 passed, 0 failed**.
+  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **104 passed, 0 failed**.
   - The harness stands in for Electron's main process: specs that replace an `ipcMain` handler, answer
     `dialog.showMessageBox`, send window events, run script in child pages, resize or zoom now drive the Tauri app
     through debug-only hooks (`rust/app/src/e2e.rs`, on only with `ORBYTE_E2E_HOOKS=1` in debug builds).
@@ -87,8 +87,10 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
      the UI tests are unaffected. Only dev builds trust that origin; release builds ignore `devUrl`. Closing the app
      stops the server.
    - Open: no translucency (acrylic) on Windows.
-   - Flaky on Tauri: `workspace.spec.ts` "no cap on open projects" sometimes stops at 4 of 6 project tabs (seen in
-     2 of 9 full runs, and 1 of 3 runs alone; passes otherwise). Not yet diagnosed.
+   - Fixed: `workspace.spec.ts` "no cap on open projects" sometimes stopped at 4 of 6 project tabs. A + pressed while
+     the previous project's folder was still opening reused that project (it still looked empty); a late, older
+     project-list answer could do the same. Each + now waits for the previous one, and only the newest list answer
+     is applied (`src/renderer/src/main.tsx`; affects Electron too). 0 failures in 20 runs, from about 1 in 6.
    - Fixed: the Tauri app icon was a placeholder ring; it is now the Orbyte logo (the Electron app still ships no
      icon of its own).
 5. **Voice:** on-device dictation now works in the Tauri app (sherpa-onnx 2.0.1 + Parakeet, the app's default `voice`
