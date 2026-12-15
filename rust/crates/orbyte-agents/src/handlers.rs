@@ -147,15 +147,41 @@ pub fn runner(s: &Arc<Services>, project_id: &str) -> Arc<TaskRunner> {
     if let Some(r) = m.get(project_id) {
         return r.clone();
     }
-    let h = hooks::get(s);
-    let (s1, s2, s3, s4, s5, s6) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
-    let (pid1, pid2) = (project_id.to_string(), project_id.to_string());
+    let s2 = s.clone();
+    let pid1 = project_id.to_string();
+    let r = build_runner(s, project_id, Arc::new(move || s2.root(&pid1)), hooks::get(s));
+    m.insert(project_id.to_string(), r.clone());
+    r
+}
+
+/// A runner for one mission step in a git worktree (TS `runnerFor(ws)`): same recorder, providers, approvals and
+/// app-wide limit as the project's runner, but its folder is the worktree and there is no folder-confirm dialog (the
+/// mission start already asked).
+pub fn worktree_runner(s: &Arc<Services>, project_id: &str, root: PathBuf) -> Arc<TaskRunner> {
+    let mut h = hooks::get(s);
+    h.confirm_workspace = None;
+    build_runner(s, project_id, Arc::new(move || Some(root.clone())), h)
+}
+
+/// The run's status as recorded ("completed", "failed", "cancelled", ...).
+pub fn task_status(s: &Arc<Services>, task_id: &str) -> Option<String> {
+    recorder(s).get_task(task_id).ok().map(|t| t.status)
+}
+
+/// Adds an event to a run's record (e.g. `route.fallback`).
+pub fn record_event(s: &Arc<Services>, task_id: &str, kind: &str, summary: &str, payload: Value) {
+    let _ = recorder(s).append(task_id, Append::new(kind, summary).payload(payload));
+}
+
+fn build_runner(s: &Arc<Services>, project_id: &str, workspace: Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>, h: hooks::AgentHooks) -> Arc<TaskRunner> {
+    let (s1, s3, s4, s5, s6) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
+    let pid2 = project_id.to_string();
     let notify = h.notify_task_end.clone();
     let deps = RunnerDeps {
         recorder: recorder(s),
         broker: broker(s),
         provider: Arc::new(move |id: &str| get_provider(&s1, id)),
-        workspace: Arc::new(move || s2.root(&pid1)),
+        workspace,
         client_for: client_for(s, project_id),
         compaction: Some(Arc::new(move || (setting_bool(&s3, "autoCompact", true), s3.setting("compactAt").as_u64().unwrap_or(75)))),
         summarize: Some(summarize_for(s)),
@@ -186,9 +212,7 @@ pub fn runner(s: &Arc<Services>, project_id: &str) -> Arc<TaskRunner> {
         max_steps: None,
         autonomy: None,
     };
-    let r = TaskRunner::new(deps);
-    m.insert(project_id.to_string(), r.clone());
-    r
+    TaskRunner::new(deps)
 }
 
 /// Cancels every run of every project and waits for them (app quit).

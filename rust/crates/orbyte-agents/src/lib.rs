@@ -15,7 +15,8 @@ pub mod validate;
 pub mod ws;
 
 pub use agent::hooks::{set_hooks, AgentHooks, ContextInjection, PinnedContext};
-pub use handlers::{cancel_all, model_runner, register, runner};
+pub use agent::tasks::StartInput;
+pub use handlers::{cancel_all, model_runner, record_event, register, runner, task_status, worktree_runner};
 
 /// Startup work (recover interrupted runs, purge old attachments and test artifacts).
 pub fn init(services: &std::sync::Arc<orbyte_core::Services>) {

@@ -67,7 +67,55 @@ async fn auto_draft(w: Weak<Services>, root: PathBuf, provider: String, prompt: 
     GATE.lock().done(&key);
 }
 
+/// Mission steps run through the agent task runner in their worktree (TS `runnerFor(ws)`): each step is a recorded task
+/// with the route's model and effort and the mission's pinned memory; a retry after an Antigravity failure is marked
+/// with a `route.fallback` record.
+fn install_mission_steps(services: &Arc<Services>) {
+    use orbyte_context::mission::service::{set_mission_deps, MissionDeps, StepRequest, StepRun};
+    let w = Arc::downgrade(services);
+    let w2 = w.clone();
+    let step = Arc::new(move |req: StepRequest, cancel: CancellationToken| {
+        let w = w.clone();
+        Box::pin(async move {
+            let s = w.upgrade().ok_or_else(|| orbyte_core::AppError::internal("app is closing"))?;
+            let runner = orbyte_agents::worktree_runner(&s, &req.project_id, req.cwd);
+            let pinned_context = req.pinned.map(|(text, parts, mission_id)| orbyte_agents::PinnedContext {
+                text,
+                parts: parts.into_iter().map(|n| json!({ "name": n })).collect(),
+                dropped: json!([]),
+                flags: vec![],
+                mission_id,
+            });
+            let input = orbyte_agents::StartInput { provider_id: req.provider_id, prompt: req.prompt, model: req.model, effort: req.effort, pinned_context, ..Default::default() };
+            let task = runner.start(input).await?;
+            let id = task.id.clone();
+            let done = {
+                let (runner, id, s) = (runner.clone(), id.clone(), s.clone());
+                Box::pin(async move {
+                    tokio::select! {
+                        _ = runner.settled(&id) => {}
+                        _ = cancel.cancelled() => {
+                            runner.cancel(&id);
+                            runner.settled(&id).await;
+                        }
+                    }
+                    orbyte_agents::task_status(&s, &id).unwrap_or_else(|| "failed".into())
+                }) as futures::future::BoxFuture<'static, String>
+            };
+            Ok(StepRun { task_id: id, done })
+        }) as futures::future::BoxFuture<'static, orbyte_core::AppResult<StepRun>>
+    });
+    let record_fallback = Arc::new(move |task: &str, info: Value| {
+        if let Some(s) = w2.upgrade() {
+            let err: String = info.get("error").and_then(Value::as_str).unwrap_or("").chars().take(120).collect();
+            orbyte_agents::record_event(&s, task, "route.fallback", &format!("Retried on Claude Code after Antigravity failed ({err})"), info);
+        }
+    });
+    set_mission_deps(services, MissionDeps { step: Some(step), record_fallback: Some(record_fallback), ..Default::default() });
+}
+
 pub fn install(services: &Arc<Services>) {
+    install_mission_steps(services);
     let w = Arc::downgrade(services);
     let (w1, w2, w3, w4, w5, w6, w7, w8, w9, w10) = (w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w);
     let hooks = AgentHooks {

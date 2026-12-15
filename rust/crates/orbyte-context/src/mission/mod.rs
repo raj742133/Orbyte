@@ -154,7 +154,7 @@ mod tests {
         let d = tempdir();
         s.set_root("default", Some(canon(d.path())));
         let t2 = trees.clone();
-        set_mission_deps(&s, MissionDeps { worktrees: Some(Arc::new(move |_, _| t2.clone() as Arc<dyn WorktreeManager>)), max_concurrency: None });
+        set_mission_deps(&s, MissionDeps { worktrees: Some(Arc::new(move |_, _| t2.clone() as Arc<dyn WorktreeManager>)), max_concurrency: None, ..Default::default() });
         add_provider(&s, CLAUDE, "Claude", "claude-code");
         add_provider(&s, AGY, "Antigravity", "agent-cli");
         s.set_shell(YesShell::new(true));
@@ -189,6 +189,54 @@ mod tests {
         assert!(v["message"].as_str().unwrap().contains("but that provider is claude-code"), "{v}");
         s.set_root("default", None);
         assert_eq!(r.dispatch(&s, "missions:start", true, json!({ "providerId": CLAUDE, "plan": plan() })).await["code"], "NO_WORKSPACE");
+    }
+
+    /// With the app's step runner installed, each step is one agent task in its worktree, with the route's model and
+    /// effort; status shows the running task id.
+    #[tokio::test]
+    async fn steps_run_through_the_installed_task_runner() {
+        use super::service::{StepRequest, StepRun};
+        let trees = Arc::new(FakeTrees::default());
+        let (r, s, _d) = setup(trees.clone());
+        let seen: Arc<parking_lot::Mutex<Vec<(String, String, Option<String>, Option<String>, String)>>> = Default::default();
+        let (seen2, t2) = (seen.clone(), trees.clone());
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let gate2 = gate.clone();
+        let step = Arc::new(move |req: StepRequest, _c: orbyte_core::CancellationToken| {
+            let cwd = req.cwd.display().to_string();
+            t2.edits.lock().insert(cwd.clone(), vec!["src/a.ts".into()]);
+            seen2.lock().push((req.provider_id, req.project_id, req.model, req.effort, cwd));
+            let gate = gate2.clone();
+            Box::pin(async move {
+                let done = Box::pin(async move {
+                    gate.notified().await;
+                    "completed".to_string()
+                }) as futures::future::BoxFuture<'static, String>;
+                Ok(StepRun { task_id: "task-1".into(), done })
+            }) as futures::future::BoxFuture<'static, orbyte_core::AppResult<StepRun>>
+        });
+        let t3 = trees.clone();
+        set_mission_deps(&s, MissionDeps { worktrees: Some(Arc::new(move |_, _| t3.clone() as Arc<dyn WorktreeManager>)), step: Some(step), ..Default::default() });
+        let p = json!({ "title": "t", "context": false, "nodes": [{ "id": "a", "title": "a", "prompt": "write a", "ownedPaths": ["src"], "agent": { "kind": "claude-code", "model": "opus", "effort": "high", "locked": true } }] });
+        let v = r.dispatch(&s, "missions:start", true, json!({ "providerId": CLAUDE, "plan": p })).await;
+        let id = v["data"]["missionId"].as_str().unwrap().to_string();
+        let mut task = Value::Null;
+        for _ in 0..200 {
+            task = r.dispatch(&s, "missions:status", true, json!({ "missionId": id })).await["data"]["nodes"]["a"]["taskId"].clone();
+            if !task.is_null() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(task, "task-1");
+        gate.notify_one();
+        let st = wait_done(&r, &s, &id).await;
+        assert_eq!(st["nodes"]["a"]["state"], "done", "{st}");
+        assert!(st["nodes"]["a"].get("taskId").is_none());
+        let (pid, project, model, effort, cwd) = seen.lock()[0].clone();
+        assert_eq!((pid.as_str(), project.as_str()), (CLAUDE, "default"));
+        assert_eq!((model.as_deref(), effort.as_deref()), (Some("opus"), Some("high")));
+        assert!(cwd.contains(&id), "runs in the step's worktree: {cwd}");
     }
 
     #[tokio::test]

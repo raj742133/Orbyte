@@ -2843,6 +2843,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "dunce",
+ "futures",
  "once_cell",
  "orbyte-agents",
  "orbyte-app-services",

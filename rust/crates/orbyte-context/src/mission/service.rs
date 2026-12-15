@@ -1,6 +1,6 @@
-//! Connects the mission runner to the app: one service per project. Each worker is one agent run (through the app's
-//! ModelRunner, not isolated) whose working folder is the node's git worktree. The worktree is isolation for review,
-//! not a sandbox.
+//! Connects the mission runner to the app: one service per project. Each worker is one agent run whose working folder
+//! is the node's git worktree: through the app's agent task runner when the app installs `MissionDeps::step` (a
+//! recorded task per step, as in TS), else one ModelRunner call. The worktree is isolation for review, not a sandbox.
 use super::dag::{check_parsed, NodeState, PlanCheck};
 use super::plan::{parse_plan, AgentKind, Effort, MissionNode, MissionPlan, MissionRouting, RoutingMode};
 use super::route::{route_node, route_plan, Fallback, NodeRoute, RouteSource};
@@ -18,11 +18,37 @@ use tokio::sync::oneshot;
 
 pub type WorktreeFactory = Arc<dyn Fn(PathBuf, PathBuf) -> Arc<dyn WorktreeManager> + Send + Sync>;
 
-/// Test seams: a fake worktree manager and a fixed worker cap.
+/// One mission step for the app's agent task runner (TS `runnerFor(ws).start(...)`).
+pub struct StepRequest {
+    pub project_id: String,
+    pub provider_id: String,
+    pub prompt: String,
+    /// The step's git worktree.
+    pub cwd: PathBuf,
+    pub model: Option<String>,
+    /// "low" | "medium" | "high" | "xhigh" | "max".
+    pub effort: Option<String>,
+    /// Project memory pinned for the whole mission: (text, part names, mission id).
+    pub pinned: Option<(String, Vec<String>, String)>,
+}
+
+/// A started step: its task id now, its final status ("completed", "failed", "cancelled", ...) later.
+pub struct StepRun {
+    pub task_id: String,
+    pub done: futures::future::BoxFuture<'static, String>,
+}
+
+pub type StepRunner = Arc<dyn Fn(StepRequest, orbyte_core::CancellationToken) -> futures::future::BoxFuture<'static, AppResult<StepRun>> + Send + Sync>;
+/// Adds a `route.fallback` record to a task: (task id, info).
+pub type RecordFallback = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+/// Seams: a fake worktree manager and a fixed worker cap (tests); the agent task runner for steps (the app).
 #[derive(Clone, Default)]
 pub struct MissionDeps {
     pub worktrees: Option<WorktreeFactory>,
     pub max_concurrency: Option<usize>,
+    pub step: Option<StepRunner>,
+    pub record_fallback: Option<RecordFallback>,
 }
 
 pub fn set_mission_deps(services: &Services, deps: MissionDeps) {
@@ -73,9 +99,12 @@ struct Inner {
     fallbacks: HashMap<String, oneshot::Sender<Option<FallbackDecision>>>,
     targets: HashMap<String, Targets>,
     recovered: Option<PathBuf>,
+    /// "missionId/nodeId" -> the running step's task id.
+    tasks: HashMap<String, String>,
 }
 
 pub struct MissionService {
+    project_id: String,
     base_dir: PathBuf,
     state_dir: PathBuf,
     inner: Mutex<Inner>,
@@ -98,7 +127,7 @@ pub fn service(ctx: &Ctx) -> Arc<MissionService> {
     m.entry(ctx.project_id.clone())
         .or_insert_with(|| {
             let ud = &ctx.services.user_data;
-            Arc::new(MissionService { base_dir: ud.join("mission-worktrees").join(&ctx.project_id), state_dir: ud.join("missions").join(&ctx.project_id), inner: Mutex::new(Inner::default()) })
+            Arc::new(MissionService { project_id: ctx.project_id.clone(), base_dir: ud.join("mission-worktrees").join(&ctx.project_id), state_dir: ud.join("missions").join(&ctx.project_id), inner: Mutex::new(Inner::default()) })
         })
         .clone()
 }
@@ -145,6 +174,9 @@ impl MissionService {
             }
             if n.merged == Some(true) {
                 o["merged"] = json!(true);
+            }
+            if let Some(t) = inner.tasks.get(&format!("{id}/{k}")) {
+                o["taskId"] = json!(t);
             }
             if let Some(route) = inner.routes.get(id).and_then(|m| m.get(k)) {
                 o["route"] = serde_json::to_value(route).unwrap_or(Value::Null);
@@ -380,12 +412,26 @@ impl MissionService {
             Box::pin(async move {
                 let Some(node) = node else { return Err("Unknown step".to_string()) };
                 let key = format!("{mission_id}/{}", node.id);
+                let last_task: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
                 let run_on = |route: NodeRoute| {
                     let (me, services, targets, w_path, prompt, cancel, mid, nid) = (me.clone(), services.clone(), targets.clone(), w.tree.path.clone(), w.prompt.clone(), w.cancel.clone(), mission_id.clone(), node.id.clone());
+                    let (key, last_task) = (key.clone(), last_task.clone());
                     async move {
                         let Some(pid) = targets.provider_for(route.kind) else {
                             return Err(format!("No {} provider for step {nid}", kind_label(route.kind)));
                         };
+                        // The app's agent task runner: a recorded task per step, with the route's model and effort.
+                        if let Some(step) = deps(&services).step {
+                            let pinned = me.inner.lock().pinned.get(&mid).map(|p| (p.text.clone(), p.parts.clone(), mid.clone()));
+                            let effort = route.effort.and_then(|e| serde_json::to_value(e).ok()).and_then(|v| v.as_str().map(str::to_string));
+                            let req = StepRequest { project_id: me.project_id.clone(), provider_id: pid, prompt, cwd: PathBuf::from(w_path), model: route.model.clone(), effort, pinned };
+                            let run = step(req, cancel.clone()).await.map_err(|e| e.message)?;
+                            me.inner.lock().tasks.insert(key.clone(), run.task_id.clone());
+                            *last_task.lock() = Some(run.task_id.clone());
+                            let status = run.done.await;
+                            me.inner.lock().tasks.remove(&key);
+                            return Ok(if cancel.is_cancelled() && status != "completed" { "cancelled".to_string() } else { status });
+                        }
                         let pin = me.inner.lock().pinned.get(&mid).map(|p| p.text.clone()).filter(|t| !t.is_empty());
                         let prompt = match pin {
                             Some(p) => format!("{p}\n\n{prompt}"),
@@ -397,7 +443,8 @@ impl MissionService {
                             Ok(_) => "completed",
                             Err(_) if cancel.is_cancelled() => "cancelled",
                             Err(_) => "failed",
-                        })
+                        }
+                        .to_string())
                     }
                 };
                 let route = me.inner.lock().routes.get(&mission_id).and_then(|m| m.get(&node.id)).cloned();
@@ -447,6 +494,9 @@ impl MissionService {
                 };
                 me.inner.lock().routes.entry(mission_id.clone()).or_default().insert(node.id.clone(), retry.clone());
                 let s2 = run_on(retry).await?;
+                if let (Some(t), Some(rec)) = (last_task.lock().clone(), deps(&services).record_fallback) {
+                    rec(&t, json!({ "nodeId": node.id, "missionId": mission_id, "fromKind": "agent-cli", "error": error }));
+                }
                 if s2 == "completed" {
                     Ok(())
                 } else {
