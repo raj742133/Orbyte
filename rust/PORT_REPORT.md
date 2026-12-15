@@ -73,7 +73,13 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
    and the app now refuses it with a clear message instead of crashing. Gradio job runner not ported (it was JS-only).
 6. `context:delete` moves to `<userData>/trash` rather than the Recycle Bin; skills downloads use `ureq` while other
    crates use `reqwest` (could be unified to shrink the build).
-7. Not done: release build, installer/bundle, code signing.
+7. **Release build and installer:** `cargo build --release -p orbyte` (48 MB exe), then `bash rust/installer/build.sh`
+   makes `rust/target/Orbyte-<version>-setup.exe` (32 MB) with plain NSIS: a per-user install (no admin prompt) of
+   the exe and speech DLLs, a Start menu shortcut, an uninstall entry and the app id Windows needs for notifications.
+   It refuses to install without the WebView2 runtime. Tested: a silent install into a temporary folder; the installed
+   release passed `shell-tauri.spec.ts` (4/4) and transcribed real speech; the silent uninstall removed the files,
+   shortcut and registry keys and kept `%APPDATA%\orbyte-ide`. Not done: **code signing** (needs your certificate;
+   unsigned installers show a SmartScreen warning) and auto-update.
 
 ## How to run
 
@@ -90,3 +96,8 @@ NODE_OPTIONS=--require=./tests/e2e-tauri/patch.cjs npx playwright test -c playwr
 - Build outputs of other projects in Downloads: `3dshelfscan/.next` (507 MB),
   `aivision-landing/ai-vision-product-page/.next` (481 MB), `Plain/web/.next` (103 MB), `Plain/rust-core/target`
   (482 MB). They are recreated on the next build of each project.
+
+## Disk space used during this work
+
+- Removed `rust/target/debug` (debug build cache, 8.0 GB) so the release build fit; `cargo build -p orbyte`
+  regenerates it.

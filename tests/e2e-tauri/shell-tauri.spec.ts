@@ -22,6 +22,12 @@ test.afterAll(() => cleanupTempDirs());
 test('T1 launches from the app origin with all regions', async () => {
   await expect(page).toHaveTitle('Orbyte');
   expect(new URL(page.url()).origin).toBe('http://tauri.localhost');
+  // A release build shows the first-run welcome (debug E2E runs skip it); mark it seen, as the other specs do.
+  if (await page.locator('.onboarding-backdrop').count()) {
+    await page.evaluate(() => localStorage.setItem('orbyte:onboarded', '1'));
+    await page.reload();
+    await page.waitForSelector('.workbench');
+  }
   await expect(page.getByRole('region', { name: 'Explorer' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Terminal' })).toBeHidden();
   await page.getByRole('button', { name: 'Go to Terminal' }).click();

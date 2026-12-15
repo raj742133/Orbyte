@@ -8,7 +8,9 @@ const net = require('node:net');
 const http = require('node:http');
 const pw = require('playwright-core');
 
-const EXE = resolve(__dirname, '..', '..', 'rust', 'target', 'debug', 'orbyte.exe');
+// ORBYTE_TAURI_EXE: test another build (e.g. the installed release); release builds have no E2E hooks, so only specs
+// that need none (tests/e2e-tauri/shell-tauri.spec.ts) apply there.
+const EXE = process.env.ORBYTE_TAURI_EXE || resolve(__dirname, '..', '..', 'rust', 'target', 'debug', 'orbyte.exe');
 
 function freePort() {
   return new Promise((ok, fail) => {
