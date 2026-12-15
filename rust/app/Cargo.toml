@@ -25,12 +25,17 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 parking_lot.workspace = true
+once_cell.workspace = true
 async-trait.workspace = true
 url = "2"
 # `unstable`: multiple webviews in one window (the Browser tab and Live Preview pages are child webviews).
 tauri = { version = "2", features = ["unstable", "devtools"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+
+[dev-dependencies]
+tempfile.workspace = true
+dunce = "1"
 
 [features]
 # Serve the built renderer from the embedded assets (no dev server). Always on for `cargo build -p orbyte`.

@@ -25,7 +25,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Test results (all run, output inspected)
 
-- **Rust:** `cargo test --workspace`: **481 passed, 0 failed, 3 ignored** (real Docker; two need network).
+- **Rust:** `cargo test --workspace`: **482 passed, 0 failed, 3 ignored** (incl. the memory-hook test) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
   `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **60 passed, 41 failed, 5 not run**.
@@ -49,8 +49,11 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Open items
 
-1. **Agent ↔ memory/skills glue:** hooks for project-memory injection, handoff, observe, auto-draft, skill notes and
-   OS notifications are not installed yet; those steps are skipped (as in TS when a dependency is absent).
+1. **Agent memory and skills are connected** (`app/src/hooks.rs`, covered by a test against a real database and project
+   folder): approved project memory is sent with each run, the first run in a folder sets memory up, handoffs and
+   observed facts are written, matching skill notes are added, and an automatic STATE.md draft is proposed after
+   runs that changed files. Differences from Electron: the automatic draft is one model call rather than a visible
+   chat, and a finished run flashes the taskbar button instead of showing a Windows notification.
 2. **Missions** run each step as one model call, not through the task runner (no taskId per step, effort ignored).
 3. **40 E2E specs** need Tauri versions of their main-process stubs (e.g. a debug-only test channel).
 4. **Tauri limits:** no hidden title bar or translucency on Windows; sign-in pop-ups open as tabs; DevTools open

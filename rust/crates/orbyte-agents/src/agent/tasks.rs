@@ -489,7 +489,7 @@ impl TaskRunner {
         // Skills (app hook) plus the diagram hint (this crate), as the TS skillContext dependency combines them.
         {
             let (mut lines, mut names) = match &d.hooks.skill_context {
-                Some(f) => f(prompt.clone()).await,
+                Some(f) => f(root.clone(), prompt.clone()).await,
                 None => (vec![], vec![]),
             };
             let (dl, dn) = super::hints::diagram_context(&prompt);

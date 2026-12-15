@@ -38,8 +38,9 @@ pub struct AgentHooks {
     pub confirm_workspace: Option<Arc<dyn Fn(PathBuf) -> Fut<bool> + Send + Sync>>,
     /// `--mcp-config` JSON of the project's loopback preview MCP server (Claude Code), or None.
     pub mcp_config: Option<Arc<dyn Fn(String) -> Fut<Option<String>> + Send + Sync>>,
-    /// Notes from enabled skills matching the prompt: (lines, names). The diagram hint is added by this crate.
-    pub skill_context: Option<Arc<dyn Fn(String) -> Fut<(Vec<String>, Vec<String>)> + Send + Sync>>,
+    /// Notes from enabled skills matching the prompt, for the run's folder: (root, prompt) -> (lines, names).
+    /// The diagram hint is added by this crate.
+    pub skill_context: Option<Arc<dyn Fn(PathBuf, String) -> Fut<(Vec<String>, Vec<String>)> + Send + Sync>>,
     /// Approved project memory: (root, budget, handoff (text, from)).
     pub context: Option<Arc<dyn Fn(PathBuf, usize, Option<(String, String)>) -> Fut<AppResult<ContextInjection>> + Send + Sync>>,
     pub write_handoff: Option<Arc<dyn Fn(PathBuf, String) -> Fut<()> + Send + Sync>>,
@@ -63,6 +64,7 @@ pub fn set_hooks(services: &Services, h: AgentHooks) {
     *hooks(services).write() = h;
 }
 
-pub(crate) fn get(services: &Services) -> AgentHooks {
+/// The installed collaborators (a copy).
+pub fn get(services: &Services) -> AgentHooks {
     hooks(services).read().clone()
 }

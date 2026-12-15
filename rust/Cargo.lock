@@ -2842,6 +2842,8 @@ name = "orbyte"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "dunce",
+ "once_cell",
  "orbyte-agents",
  "orbyte-app-services",
  "orbyte-context",
@@ -2857,6 +2859,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
  "url",
  "webview2-com",

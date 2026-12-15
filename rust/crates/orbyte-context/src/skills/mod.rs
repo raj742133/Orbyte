@@ -37,6 +37,11 @@ fn installer(services: &Services) -> Arc<Skills> {
     skills(services)
 }
 
+/// Notes from enabled skills (machine and the given folder's project skills) that match a prompt.
+pub fn context_for_root(services: &Services, root: Option<&std::path::Path>, prompt: &str) -> (Vec<String>, Vec<String>) {
+    installer(services).context(prompt, root)
+}
+
 /// Notes from enabled skills that match a prompt (for the chat runner).
 pub fn context_for(services: &Services, project_id: &str, prompt: &str) -> (Vec<String>, Vec<String>) {
     installer(services).context(prompt, services.root(project_id).as_deref())
