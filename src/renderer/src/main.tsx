@@ -52,6 +52,7 @@ import { DrawPanel } from './DrawPanel';
 import { BrowserPanel } from './BrowserPanel';
 import { MissionsView } from './MissionsView';
 import { HelpPanel } from './HelpPanel';
+import { WindowControls } from './WindowControls';
 import { startIdeSelectionSync } from './ide-bridge';
 const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
 
@@ -421,6 +422,7 @@ function Root() {
         <Onboarding useStore={useStore} />
         <ConfirmHost />
         <ToastHost />
+        <WindowControls useStore={useStore} />
       </div>
       </ProjectTabsSlot.Provider>
     </ProjectsContext.Provider>

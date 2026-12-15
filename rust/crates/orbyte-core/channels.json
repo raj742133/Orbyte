@@ -33,6 +33,10 @@
    "perm": "write"
   },
   {
+   "name": "app:window",
+   "perm": "write"
+  },
+  {
    "name": "projects:list",
    "perm": "read"
   },

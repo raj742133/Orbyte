@@ -82,6 +82,8 @@ export const AppInfo = z
     startupMs: z.number().nullable(),
     /** Unpackaged test run with an isolated user-data folder: the first-run dialog does not open by itself. */
     testRun: z.boolean().optional(),
+    /** The window has no native buttons (Tauri build): the app draws minimize / maximize / close itself. */
+    windowControls: z.boolean().optional(),
   })
   .strict();
 

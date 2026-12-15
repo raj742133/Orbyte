@@ -14,6 +14,17 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewBu
 struct Entry {
     wv: Webview,
     profile: Profile,
+    /// Sign-in popups this page opened (window labels); closed with it.
+    popups: Arc<Mutex<Vec<String>>>,
+}
+
+/// Popups a Browser-tab page may have open at once (Electron's MAX_POPUPS_PER_TAB).
+const MAX_POPUPS: usize = 3;
+
+/// A popup's size from window.open's features, clamped like Electron's `popupSize` (sign-in pages ask for ~500x600).
+fn popup_size(f: &tauri::webview::NewWindowFeatures) -> (f64, f64) {
+    let s = f.size();
+    (s.map(|s| s.width).unwrap_or(500.0).clamp(320.0, 1000.0), s.map(|s| s.height).unwrap_or(640.0).clamp(360.0, 900.0))
 }
 
 pub struct TauriViews {
@@ -50,6 +61,86 @@ fn info(w: &tauri::Window) -> WindowInfo {
 
 fn file_name(url: &url::Url) -> String {
     url.path_segments().and_then(|mut s| s.next_back().map(str::to_string)).filter(|s| !s.is_empty()).unwrap_or_else(|| "download".into())
+}
+
+/// Builds a popup window for `opener` (a Browser-tab page). Its own window.open becomes tabs of the opener's browser.
+#[allow(clippy::too_many_arguments)]
+fn open_popup(
+    app: &AppHandle,
+    opener: ViewId,
+    url: &url::Url,
+    f: tauri::webview::NewWindowFeatures,
+    popups: &Arc<Mutex<Vec<String>>>,
+    guard: orbyte_web::views::UrlFilter,
+    sink: orbyte_web::views::EventSink,
+    user_agent: Option<&str>,
+    filter: Option<orbyte_web::views::UrlFilter>,
+) -> Option<tauri::WebviewWindow> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let label = format!("orbyte-popup-{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let (w, h) = popup_size(&f);
+    // The main window holds several webviews (it is not a WebviewWindow), so parent the popup by window handle.
+    let main = app.get_window("main")?;
+    let (s1, s2, s3) = (sink.clone(), sink.clone(), sink.clone());
+    let mut b = tauri::WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url.clone()))
+        .window_features(f)
+        .inner_size(w, h)
+        .minimizable(false)
+        .title("Sign in")
+        .on_navigation(move |u| {
+            let ok = guard(u.as_str());
+            if !ok {
+                s1(opener, ViewEvent::Blocked { url: u.to_string() });
+            }
+            ok
+        })
+        .on_new_window(move |u, _f| {
+            s2(opener, ViewEvent::NewWindow { url: u.to_string() });
+            NewWindowResponse::Deny
+        })
+        .on_download(move |_wv, e| {
+            if let DownloadEvent::Requested { url, .. } = e {
+                sink(opener, ViewEvent::DownloadBlocked { name: file_name(&url) });
+            }
+            false
+        })
+        .on_permission_request(|_wv, _kind| PermissionResponse::Deny)
+        .on_document_title_changed(|wv, title| {
+            let _ = wv.set_title(&title);
+        })
+        .disable_drag_drop_handler();
+    if let Some(ua) = user_agent {
+        b = b.user_agent(ua);
+    }
+    #[cfg(windows)]
+    let b = b.parent_raw(main.hwnd().ok()?);
+    #[cfg(not(windows))]
+    let b = b.parent(&main).ok()?;
+    let window = b.build().ok()?;
+    // The same request filter as the tab (no requests to blocked addresses); no CDP events.
+    #[cfg(windows)]
+    {
+        crate::webview2::attach(window.as_ref(), opener, filter, vec![], s3);
+        // A sign-in popup closes itself (window.close()) when it is done.
+        // Close after WebView2's callback returns (closing inside it breaks later events of the main window).
+        let w = window.clone();
+        crate::webview2::on_close_requested(window.as_ref(), move || {
+            let w = w.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = w.close();
+            });
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (filter, s3);
+    popups.lock().push(label.clone());
+    let popups = popups.clone();
+    window.on_window_event(move |e| {
+        if let WindowEvent::Destroyed = e {
+            popups.lock().retain(|l| l != &label);
+        }
+    });
+    Some(window)
 }
 
 #[async_trait::async_trait]
@@ -103,6 +194,10 @@ impl EmbeddedViews for TauriViews {
         let sink = spec.events.clone();
         let guard = spec.navigation_guard.clone();
         let (s1, s2, s3, s4) = (sink.clone(), sink.clone(), sink.clone(), sink.clone());
+        let popups: Arc<Mutex<Vec<String>>> = Arc::default();
+        // Browser-tab pages (children of the main window) may open sign-in popups; Live Preview pages may not.
+        let allow_popups = matches!(spec.host, Host::Main);
+        let (app, popups2, guard2, sink2, ua2, filter2) = (self.app.clone(), popups.clone(), guard.clone(), sink.clone(), spec.user_agent.clone(), spec.request_filter.clone());
         let mut b = WebviewBuilder::new(format!("orbyte-view-{id}"), WebviewUrl::External(url))
             .on_navigation(move |u| {
                 let ok = guard(u.as_str());
@@ -116,7 +211,17 @@ impl EmbeddedViews for TauriViews {
                 s2(id, if p.event() == PageLoadEvent::Started { ViewEvent::LoadStarted { url } } else { ViewEvent::LoadFinished { url } })
             })
             .on_document_title_changed(move |_wv, title| s3(id, ViewEvent::TitleChanged { title }))
-            .on_new_window(move |u, _f| {
+            .on_new_window(move |u, f| {
+                // window.open with a size ("popup,width=480,height=600") is a sign-in popup: a real child window linked
+                // to its opener (window.opener, postMessage, window.close work), same profile and guards as the tab.
+                // Links and plain window.open(url) become tabs (the browser handles NewWindow).
+                let web = matches!(u.scheme(), "http" | "https");
+                if allow_popups && web && f.size().is_some() && popups2.lock().len() < MAX_POPUPS {
+                    match open_popup(&app, id, &u, f, &popups2, guard2.clone(), sink2.clone(), ua2.as_deref(), filter2.clone()) {
+                        Some(window) => return NewWindowResponse::Create { window },
+                        None => return NewWindowResponse::Deny,
+                    }
+                }
                 s4(id, ViewEvent::NewWindow { url: u.to_string() });
                 NewWindowResponse::Deny
             })
@@ -140,7 +245,7 @@ impl EmbeddedViews for TauriViews {
         let _ = wv.hide();
         #[cfg(windows)]
         crate::webview2::attach(&wv, id, spec.request_filter.clone(), spec.cdp_events.clone(), spec.events.clone());
-        self.views.lock().insert(id, Entry { wv, profile: spec.profile });
+        self.views.lock().insert(id, Entry { wv, profile: spec.profile, popups });
         Ok(id)
     }
 
@@ -162,6 +267,11 @@ impl EmbeddedViews for TauriViews {
 
     fn close(&self, id: ViewId) {
         if let Some(e) = self.views.lock().remove(&id) {
+            for label in e.popups.lock().drain(..) {
+                if let Some(w) = self.app.get_webview_window(&label) {
+                    let _ = w.destroy();
+                }
+            }
             let _ = e.wv.close();
         }
     }

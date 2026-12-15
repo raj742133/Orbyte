@@ -138,6 +138,8 @@ impl Shell for TauriShell {
                 }
                 Ok(Value::Null)
             }
+            // The main window is frameless: the renderer draws minimize / maximize / close (`app:window`).
+            "controls" => Ok(Value::Bool(cfg!(windows))),
             "minimize" => Ok(main.map(|w| w.minimize().is_ok()).map(Value::Bool).unwrap_or(Value::Null)),
             "toggleMaximize" => Ok(main.map(|w| if w.is_maximized().unwrap_or(false) { w.unmaximize().is_ok() } else { w.maximize().is_ok() }).map(Value::Bool).unwrap_or(Value::Null)),
             "close" => Ok(main.map(|w| w.close().is_ok()).map(Value::Bool).unwrap_or(Value::Null)),

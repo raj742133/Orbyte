@@ -734,6 +734,15 @@ ${dirty.length ? `Uncommitted files are NOT in the workers' copy (${dirty.length
       return { ok: true };
     },
     // See-through window (Settings > Appearance): Windows 11 acrylic or macOS vibrancy behind a transparent page.
+    // Electron draws the window buttons itself (titleBarOverlay); this is here so the channel exists in both builds.
+    'app:window': ({ action }) => {
+      const w = mainWindow;
+      if (!w || w.isDestroyed()) return { ok: false };
+      if (action === 'minimize') w.minimize();
+      else if (action === 'toggleMaximize') (w.isMaximized() ? w.unmaximize() : w.maximize());
+      else w.close();
+      return { ok: true };
+    },
     'app:setTranslucent': ({ on }) => {
       const w = mainWindow;
       if (!w || w.isDestroyed()) return { applied: false };

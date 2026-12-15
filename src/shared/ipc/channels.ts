@@ -8,6 +8,7 @@ export const CHANNELS = [
   'app:toolStatus',
   'app:openDocs',
   'app:installUpdate',
+  'app:window',
   'projects:list',
   'projects:open',
   'projects:close',

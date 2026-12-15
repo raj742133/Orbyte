@@ -52,6 +52,7 @@ function makeMain(ctx) {
   const handlers = new Map();
   const pending = [];
   const later = (p) => pending.push(Promise.resolve(p).catch(() => undefined));
+  let inputs = Promise.resolve();
   const ipcMain = {
     handle(channel, fn) {
       handlers.set(channel, fn);
@@ -71,7 +72,12 @@ function makeMain(ctx) {
   async function snapshot() {
     const [wins, views] = await Promise.all([e2e('windows'), e2e('views')]);
     const fakeView = (v) => ({
-      webContents: { getURL: () => v.url, executeJavaScript: (code) => e2e('eval', { label: v.label, code }) },
+      webContents: {
+        getURL: () => v.url,
+        executeJavaScript: (code) => e2e('eval', { label: v.label, code }),
+        // In order: a press must reach the page before its release.
+        sendInputEvent: (ev) => later((inputs = inputs.then(() => e2e('mouse', { label: v.label, type: ev.type, x: ev.x, y: ev.y })))),
+      },
       getVisible: () => v.visible,
       getBounds: () => ({ x: v.x, y: v.y, width: v.width, height: v.height }),
     });
@@ -87,6 +93,7 @@ function makeMain(ctx) {
         focus: () => undefined,
         getBounds: () => ({ x: 0, y: 0, width: w.width, height: w.height }),
         setSize: (width, height) => later(e2e('setSize', { label: w.label, width, height })),
+        focus: () => later(e2e('focus', { label: w.label })),
         setContentSize: (width, height) => later(e2e('setSize', { label: w.label, width, height })),
         destroy: () => later(isMain ? ctx.app.close() : e2e('closeWindow', { label: w.label })),
         close: () => later(isMain ? ctx.app.close() : e2e('closeWindow', { label: w.label })),

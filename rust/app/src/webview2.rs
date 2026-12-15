@@ -99,3 +99,31 @@ pub fn attach(wv: &Webview, id: ViewId, filter: Option<UrlFilter>, events: Vec<S
         }
     });
 }
+
+/// Runs `f` when the page calls `window.close()` (WebView2's WindowCloseRequested; used by sign-in popups).
+pub fn on_close_requested(wv: &Webview, f: impl Fn() + Send + Sync + 'static) {
+    let f = Arc::new(f);
+    let _ = wv.with_webview(move |pw| unsafe {
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        let f = f.clone();
+        let handler = webview2_com::WindowCloseRequestedEventHandler::create(Box::new(move |_wv, _args| {
+            f();
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = core.add_WindowCloseRequested(&handler, &mut token);
+    });
+}
+
+/// Lets CSS `app-region: drag` move the window (WebView2 non-client regions): the frameless main window's top bar
+/// drags, double-click maximizes and Windows snap works, as with Electron's hidden title bar.
+pub fn enable_drag_regions(wv: &Webview) {
+    let _ = wv.with_webview(|pw| unsafe {
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        if let Ok(settings) = core.Settings() {
+            if let Ok(s9) = settings.cast::<ICoreWebView2Settings9>() {
+                let _ = s9.SetIsNonClientRegionSupportEnabled(true);
+            }
+        }
+    });
+}

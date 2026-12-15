@@ -98,6 +98,8 @@ export const CONTRACT = {
   'app:getInfo': { request: NoArgs, response: AppInfo, permission: 'read' },
   'app:attention': { request: z.object({ waiting: z.number().int().min(0).max(999), done: z.number().int().min(0).max(999), failed: z.number().int().min(0).max(999) }).strict(), response: z.object({ ok: z.boolean() }).strict(), permission: 'write' },
   'app:setTranslucent': { request: z.object({ on: z.boolean() }).strict(), response: z.object({ applied: z.boolean() }).strict(), permission: 'write' },
+  // Window buttons the app draws itself when the OS draws none (AppInfo.windowControls; the Tauri build).
+  'app:window': { request: z.object({ action: z.enum(['minimize', 'toggleMaximize', 'close']) }).strict(), response: z.object({ ok: z.boolean() }).strict(), permission: 'write' },
   'app:installUpdate': { request: NoArgs, response: z.object({ started: z.boolean(), note: z.string().max(300) }).strict(), permission: 'write' },
   'app:checkTools': { request: NoArgs, response: z.object({ claude: z.boolean(), agy: z.boolean(), git: z.boolean() }).strict(), permission: 'read' },
   // Onboarding: installed / version / signed in for claude and agy (fixed argv, read-only; no email or account data returned).

@@ -175,6 +175,12 @@ pub fn attach(services: &Arc<Services>, h: &AppServicesHandles) {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WindowReq {
+    action: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct OnReq {
     on: bool,
 }
@@ -230,6 +236,9 @@ struct AppInfo {
     startup_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     test_run: Option<bool>,
+    /// The window has no native buttons; the renderer draws them (`app:window`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    window_controls: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -295,7 +304,19 @@ fn register_app(r: &mut Router) {
             safe_mode_reason: public_reason(&ctx.services, &reason),
             startup_ms: Some(startup),
             test_run: test_run().then_some(true),
+            // The shell says whether the OS draws the window buttons (the Tauri window is frameless).
+            window_controls: matches!(ctx.services.shell().window("controls", Value::Null), Ok(Value::Bool(true))).then_some(true),
         })
+    });
+
+    // Minimize / maximize / close from the renderer's own window buttons (frameless window).
+    r.add("app:window", Perm::Write, |ctx: Ctx, req: WindowReq| async move {
+        let action = match req.action.as_str() {
+            "minimize" | "toggleMaximize" | "close" => req.action.as_str(),
+            _ => return Err(AppError::validation("Invalid request at action: expected minimize, toggleMaximize or close")),
+        };
+        let ok = ctx.services.shell().window(action, Value::Null).is_ok();
+        Ok(json!({ "ok": ok }))
     });
 
     // See-through window (Settings > Appearance): Windows 11 acrylic / macOS vibrancy, done by the app crate.

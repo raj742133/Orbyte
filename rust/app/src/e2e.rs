@@ -50,6 +50,24 @@ pub async fn e2e(app: AppHandle, webview: Webview, action: String, arg: Option<V
             let v = app.get_webview(&s("label")).ok_or("no such view")?;
             eval(&v, &s("code")).await
         }
+        // A real mouse event at page coordinates (CDP Input; Electron's sendInputEvent). WebView2 ignores a script
+        // .click() on a target=_blank link, so specs press the mouse instead.
+        "mouse" => {
+            let v = app.get_webview(&s("label")).ok_or("no such view")?;
+            let (x, y) = (arg.get("x").and_then(Value::as_f64).unwrap_or(0.0), arg.get("y").and_then(Value::as_f64).unwrap_or(0.0));
+            let t = match s("type").as_str() {
+                "mouseDown" => "mousePressed",
+                "mouseUp" => "mouseReleased",
+                _ => "mouseMoved",
+            };
+            crate::webview2::call(&v, "Input.dispatchMouseEvent", &json!({ "type": t, "x": x, "y": y, "button": "left", "clickCount": 1 })).await.map_err(|e| e.message)?;
+            Ok(Value::Null)
+        }
+        "focus" => {
+            let label = if s("label").is_empty() { "main".to_string() } else { s("label") };
+            app.get_window(&label).ok_or("no such window")?.set_focus().map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
         "setSize" => {
             let label = if s("label").is_empty() { "main".to_string() } else { s("label") };
             let w = app.get_window(&label).ok_or("no such window")?;

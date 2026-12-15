@@ -124,6 +124,9 @@ test('live Chrome: an unapproved external site is refused with a clear message a
 
 test('live Chrome: full screen toggles and Close Chrome ends it', async () => {
   const live = page.getByRole('region', { name: 'Live Chrome' });
+  // An earlier test leaves the Preview window in front; a page may only go full screen in the active window, and a
+  // real click on the button would focus it first.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.getParentWindow())?.focus());
   await live.getByRole('button', { name: 'Full screen' }).click();
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
   await page.evaluate(() => document.exitFullscreen());

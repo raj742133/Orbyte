@@ -61,6 +61,7 @@ function boot(dir = makeTempDir(join(tmpdir(), 'orbyte-int-')), enc = fakeEncryp
     'projects:close': () => ({ closed: false }),
     'app:getInfo': () => ({ version: '0.0.0', platform: 'test', safeMode: store.safeMode, safeModeReason: null, startupMs: null }),
     'app:setTranslucent': () => ({ applied: false }),
+    'app:window': () => ({ ok: true }),
     'app:attention': () => ({ ok: true }),
     'app:checkTools': () => ({ claude: false, agy: false, git: false }), 'app:toolStatus': () => ({ claude: { installed: false, version: null, signedIn: null }, agy: { installed: false, version: null, signedIn: null }, git: { installed: false, version: null } }), 'app:openDocs': () => ({ opened: false }), 'skills:toggles': () => ({ plugins: [], skillOverrides: {}, settingsExists: false }), 'skills:setToggles': () => ({ plugins: [], skillOverrides: {}, settingsExists: false, saved: false }), 'app:installUpdate': () => ({ started: false, note: '' }), 'app:checkUpdate': () => ({ current: '0.1.0', latest: null, newer: false, url: null, note: null }),
     'settings:get': () => settings.get(),

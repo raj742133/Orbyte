@@ -197,8 +197,14 @@ test('browser: a sign-in popup is a linked child window that closes itself; targ
     const iso = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getParentWindow())?.webContents.executeJavaScript('typeof require + "," + typeof process + "," + typeof window.orbyte'));
     expect(iso).toBe('undefined,undefined,undefined');
     await expect.poll(async () => (await windows()).length, { timeout: 10_000 }).toBe(1);
-    // A normal target=_blank link opens a tab, not a window.
-    await tabJs('document.getElementById("blank").click()');
+    // A normal target=_blank link opens a tab, not a window. Clicked with the mouse (WebView2 ignores a script click on it).
+    const [x, y] = (await tabJs('(() => { const b = document.getElementById("blank").getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]; })()')) as number[];
+    await app.evaluate(async ({ BrowserWindow }, p) => {
+      const kids = BrowserWindow.getAllWindows().find((w) => !w.getParentWindow())!.contentView.children as unknown as Array<{ webContents: { getURL(): string; sendInputEvent(e: object): void } }>;
+      const wc = kids.find((k) => k.webContents.getURL().endsWith('/'))!.webContents;
+      wc.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+    }, { x, y });
     await expect(page.getByRole('tab', { name: 'Second page' })).toBeVisible({ timeout: 15_000 });
     expect((await windows()).length).toBe(1);
   } finally {

@@ -108,6 +108,10 @@ fn main() {
             let mic_origins = origins;
             let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Orbyte")
+                // Frameless like Electron's hidden title bar: the top bar drags the window (CSS app-region, enabled
+                // in WebView2 below) and the renderer draws the window buttons (AppInfo.windowControls).
+                .decorations(!cfg!(windows))
+                .shadow(true)
                 .inner_size(window::WIDTH, window::HEIGHT)
                 .min_inner_size(window::MIN_WIDTH, window::MIN_HEIGHT)
                 .theme(Some(tauri::Theme::Dark))
@@ -128,6 +132,8 @@ fn main() {
                 None => main,
             };
             let main = main.build()?;
+            #[cfg(windows)]
+            webview2::enable_drag_regions(main.as_ref());
             let h2 = handle.clone();
             main.on_window_event(move |e| {
                 if let WindowEvent::Destroyed = e {
