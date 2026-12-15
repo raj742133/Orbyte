@@ -25,7 +25,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Test results (all run, output inspected)
 
-- **Rust:** `cargo test --workspace`: **482 passed, 0 failed, 3 ignored** (incl. the memory-hook test) (real Docker; two need network).
+- **Rust:** `cargo test --workspace`: **484 passed, 0 failed, 3 ignored** (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
   `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **100 passed, 2 failed**.
