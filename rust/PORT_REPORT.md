@@ -28,16 +28,15 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 - **Rust:** `cargo test --workspace`: **485 passed, 0 failed, 5 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
-  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **101 passed, 1 failed**.
+  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **102 passed, 0 failed**.
   - The harness stands in for Electron's main process: specs that replace an `ipcMain` handler, answer
     `dialog.showMessageBox`, send window events, run script in child pages, resize or zoom now drive the Tauri app
     through debug-only hooks (`rust/app/src/e2e.rs`, on only with `ORBYTE_E2E_HOOKS=1` in debug builds).
   - Four Electron-only shell checks (app://orbyte origin, webPreferences, a second BrowserWindow) are excluded in
     `playwright.tauri.config.ts`; `tests/e2e-tauri/shell-tauri.spec.ts` covers the same guarantees (4 passed).
-  - Failing (1): in the sign-in pop-up spec, a `target=_blank` link clicked (by simulated mouse input) after a
-    pop-up was opened from the same page does not open a tab: WebView2 raises no new-window request for it.
-    The same click works when no pop-up came first, and `window.open` works either way. Not reproduced with a real
-    hand click yet.
+  - The last failure (a `target=_blank` link that opened nothing) was not WebView2: `tauri-plugin-opener` injects a
+    script into every webview, browser tabs included, that cancels `_blank` / Ctrl / Shift link clicks and asks the
+    system browser to open them, which a tab page may not do. It is now built with `open_js_links_on_click(false)`.
 - **Electron regression:** the full Electron UI suite, 102 passed, after the shared UI and contract changes. Earlier: `tests/e2e/shell.spec.ts` on Electron, 10 passed (one test was made race-free:
   click a controlled radio, then wait for it to become checked).
 
@@ -72,7 +71,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
      `AppInfo.windowControls`; Electron keeps its native buttons).
    - Done: sign-in pop-ups (`window.open` with a size) open as a small child window linked to the page (opener,
      postMessage and self-close work), with the tab's profile, guards and request filter, and no app access.
-   - Open: the `target=_blank` case above; no translucency (acrylic) on Windows; DevTools open undocked; keyboard
+   - Open: no translucency (acrylic) on Windows; DevTools open undocked; keyboard
      shortcuts inside browser pages aren't intercepted; no Vite dev-server mode.
 5. **Voice:** on-device dictation now works in the Tauri app (sherpa-onnx 2.0.1 + Parakeet, the app's default `voice`
    feature). It links the DLLs npm already installs (`rust/scripts/sherpa-libs.sh` makes import libraries; nothing is

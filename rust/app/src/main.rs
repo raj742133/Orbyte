@@ -77,7 +77,10 @@ fn main() {
     let events: HashSet<String> = contract.events.into_iter().collect();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        // No link-click script: by default the plugin injects one into every webview, browser tabs included, that
+        // cancels target=_blank / Ctrl / Shift link clicks and asks the system browser to open them (which a tab page
+        // may not do), so such links did nothing. The app's own UI opens no new windows (same as Electron).
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .invoke_handler(tauri::generate_handler![ipc, e2e::e2e])
         .setup(move |app| {
             let handle = app.handle().clone();

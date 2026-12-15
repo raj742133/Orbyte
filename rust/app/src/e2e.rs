@@ -50,8 +50,7 @@ pub async fn e2e(app: AppHandle, webview: Webview, action: String, arg: Option<V
             let v = app.get_webview(&s("label")).ok_or("no such view")?;
             eval(&v, &s("code")).await
         }
-        // A real mouse event at page coordinates (CDP Input; Electron's sendInputEvent). WebView2 ignores a script
-        // .click() on a target=_blank link, so specs press the mouse instead.
+        // A real mouse event at page coordinates (CDP Input; Electron's sendInputEvent).
         "mouse" => {
             let v = app.get_webview(&s("label")).ok_or("no such view")?;
             let (x, y) = (arg.get("x").and_then(Value::as_f64).unwrap_or(0.0), arg.get("y").and_then(Value::as_f64).unwrap_or(0.0));
@@ -94,8 +93,12 @@ pub async fn e2e(app: AppHandle, webview: Webview, action: String, arg: Option<V
 async fn eval(v: &Webview, code: &str) -> Result<Value, String> {
     #[cfg(windows)]
     {
-        let r = crate::webview2::call(v, "Runtime.evaluate", &json!({ "expression": code, "awaitPromise": true, "returnByValue": true, "userGesture": true }))
+        // A page destroyed mid-call (a sign-in pop-up closing itself) never answers: give up instead of hanging the hook.
+        let params = json!({ "expression": code, "awaitPromise": true, "returnByValue": true, "userGesture": true });
+        let call = crate::webview2::call(v, "Runtime.evaluate", &params);
+        let r = tokio::time::timeout(std::time::Duration::from_secs(5), call)
             .await
+            .map_err(|_| "page did not answer".to_string())?
             .map_err(|e| e.message)?;
         if let Some(ex) = r.get("exceptionDetails") {
             return Err(ex.get("text").and_then(Value::as_str).unwrap_or("script failed").to_string());
