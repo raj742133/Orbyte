@@ -193,6 +193,7 @@ impl WebBrowser {
             navigation_guard: Arc::new(|u: &str| is_web_url(u) || u == "about:blank"),
             request_filter: Some(Arc::new(browser_request_allowed)),
             cdp_events: vec![],
+            debuggable: false,
             // Browser shortcuts while the page has focus (the page would get them otherwise), as in Electron.
             keys: Some(Arc::new(|i: &KeyInput| browser_key(i, cfg!(target_os = "macos")).is_some())),
             events: Arc::new(move |view, e| {

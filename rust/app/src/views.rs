@@ -48,6 +48,11 @@ impl TauriViews {
         };
         self.app.get_window(label).ok_or_else(|| AppError::not_found("The window is closed."))
     }
+    /// WebView2 environment folder of `debuggable` views (the Live Preview's pages).
+    fn debug_dir(&self) -> PathBuf {
+        self.user_data.join("webviews").join("preview-devtools")
+    }
+
     fn profile_dir(&self, p: &Profile) -> Option<PathBuf> {
         p.dir_name().map(|d| self.user_data.join("webviews").join(d))
     }
@@ -238,6 +243,12 @@ impl EmbeddedViews for TauriViews {
             b = b.user_agent(ua);
         }
         b = match self.profile_dir(&spec.profile) {
+            _ if spec.debuggable => b
+                // Its own environment (browser arguments are per environment), still in memory only, with a local
+                // DevTools port (port 0: Windows picks a free one, bound to 127.0.0.1) for docked DevTools.
+                .data_directory(self.debug_dir())
+                .incognito(true)
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=0"),
             Some(dir) => b.data_directory(dir),
             None => b.incognito(true),
         };
@@ -251,6 +262,16 @@ impl EmbeddedViews for TauriViews {
         }
         self.views.lock().insert(id, Entry { wv, profile: spec.profile, popups });
         Ok(id)
+    }
+
+    async fn devtools_frontend(&self, id: ViewId) -> AppResult<Option<String>> {
+        // The browser writes its DevTools port to DevToolsActivePort in its data folder ("<port>\n/devtools/browser/<id>").
+        let dir = self.debug_dir();
+        let text = ["EBWebView/DevToolsActivePort", "DevToolsActivePort"].iter().find_map(|f| std::fs::read_to_string(dir.join(f)).ok());
+        let Some(port) = text.and_then(|t| t.lines().next().and_then(|l| l.trim().parse::<u16>().ok())) else { return Ok(None) };
+        let info = self.cdp(id, "Target.getTargetInfo", serde_json::json!({})).await?;
+        let Some(target) = info.pointer("/targetInfo/targetId").and_then(serde_json::Value::as_str).filter(|t| t.chars().all(|c| c.is_ascii_alphanumeric())) else { return Ok(None) };
+        Ok(Some(format!("http://127.0.0.1:{port}/devtools/inspector.html?ws=127.0.0.1:{port}/devtools/page/{target}")))
     }
 
     fn focus_host(&self) {

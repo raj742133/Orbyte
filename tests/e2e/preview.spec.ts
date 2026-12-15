@@ -169,5 +169,36 @@ test('tabs and address bar: several pages of the same origin, capped, foreign ad
 // The Preview view (its tab strip, address bar, find and zoom) was removed from the UI; the built-in Browser covers it.
 // The dev-server IPC above stays, so these checks drive it directly.
 
+test('DevTools open docked under the page in the preview window and close again', async () => {
+  await boot(PORT + 5);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  const devtools = (action: 'open' | 'close') => page.evaluate((a) => (window as unknown as { orbyte: { preview: { devtools(x: object): Promise<{ ok: boolean; data: any }> } } }).orbyte.preview.devtools({ action: a }), action);
+  await api('start');
+  await expect.poll(async () => (await api('status')).data.state, { timeout: 45_000 }).toBe('ready');
+  const pageUrl = `http://127.0.0.1:${PORT + 5}/`;
+  /** The preview window's views: the page and (when docked) DevTools, with their heights and titles. */
+  const views = () =>
+    app.evaluate(async ({ BrowserWindow }, pageUrl) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.title === 'Orbyte Preview')!;
+      const kids = w.contentView.children as unknown as Array<{ getBounds(): { height: number }; webContents: { getURL(): string; executeJavaScript(s: string): Promise<string> } }>;
+      const all = await Promise.all(kids.map(async (k) => ({ page: k.webContents.getURL() === pageUrl, h: k.getBounds().height, title: await k.webContents.executeJavaScript('document.title').catch(() => '') })));
+      return { count: all.length, page: all.find((v) => v.page), tools: all.find((v) => !v.page) };
+    }, pageUrl);
+  await devtools('open');
+  await expect.poll(async () => (await api('status')).data.devtools, { timeout: 15_000 }).toBe(true);
+  // The page on top, DevTools under it, connected to the page (their title names it).
+  await expect.poll(async () => (await views()).count, { timeout: 15_000 }).toBe(2);
+  await expect.poll(async () => (await views()).tools?.title ?? '', { timeout: 30_000 }).toContain('DevTools');
+  const open = await views();
+  expect(open.tools!.h).toBeGreaterThan(100);
+  expect(open.page!.h).toBeLessThan(open.tools!.h * 2);
+  // Closed: the page fills the window again.
+  await devtools('close');
+  await expect.poll(async () => (await api('status')).data.devtools, { timeout: 10_000 }).toBe(false);
+  await expect.poll(async () => (await views()).count, { timeout: 10_000 }).toBe(1);
+  await api('stop');
+});
+
 // Remove this file's temp dirs (workspace, user data) after the app has closed.
 test.afterAll(() => cleanupTempDirs());

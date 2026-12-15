@@ -86,6 +86,9 @@ pub struct ViewSpec {
     pub cdp_events: Vec<String>,
     /// App shortcuts while the page has focus; None = the page gets every key.
     pub keys: Option<KeyFilter>,
+    /// Put the view in a browser environment with a local DevTools port (127.0.0.1 only), so its DevTools can be
+    /// docked in another view (`devtools_frontend`). Any local program can reach that port while the view lives.
+    pub debuggable: bool,
     pub events: EventSink,
 }
 
@@ -133,6 +136,11 @@ pub trait EmbeddedViews: Send + Sync {
     /// Deletes a profile's cookies, storage and cache.
     async fn clear_profile(&self, profile: &Profile) -> AppResult<()>;
     /// Zoom factor of the main window's UI (CSS px -> window px).
+    /// Address of a DevTools front end for `id` that another view can load (docked DevTools); None when only the
+    /// separate DevTools window is available (the view is not `debuggable`).
+    async fn devtools_frontend(&self, _id: ViewId) -> AppResult<Option<String>> {
+        Ok(None)
+    }
     /// Moves keyboard focus to the app's own UI (for example after Ctrl+L in a browser page).
     fn focus_host(&self) {}
     fn ui_zoom(&self) -> f64 {
@@ -168,6 +176,8 @@ pub struct FakeViews {
     /// Answers for `cdp` by method; missing methods answer `{}`.
     pub cdp_answers: Mutex<HashMap<String, Value>>,
     pub fail_create: Mutex<bool>,
+    /// What `devtools_frontend` answers.
+    pub frontend: Mutex<Option<String>>,
 }
 
 pub struct FakeView {
@@ -231,6 +241,10 @@ impl EmbeddedViews for FakeViews {
             _ => {}
         }
         Ok(e.0)
+    }
+    async fn devtools_frontend(&self, id: ViewId) -> AppResult<Option<String>> {
+        self.rec(format!("devtools frontend {id}"));
+        Ok(self.frontend.lock().clone())
     }
     fn focus_host(&self) {
         self.rec("focus host".into());

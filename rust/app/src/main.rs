@@ -72,6 +72,7 @@ async fn ipc(webview: tauri::Webview, state: tauri::State<'_, AppState>, channel
 }
 
 fn main() {
+    let e2e_port = e2e::take_cdp_port();
     let contract = shim::contract();
     let script = if e2e::enabled() { shim::init_script_e2e(&contract) } else { shim::init_script(&contract) };
     let events: HashSet<String> = contract.events.into_iter().collect();
@@ -133,6 +134,13 @@ fn main() {
             let main = match std::env::var_os("ORBYTE_USER_DATA_DIR") {
                 Some(_) => main.data_directory(user_data.join("webviews").join("main")),
                 None => main,
+            };
+            // UI tests drive the main window over its own DevTools port (debug builds; its own folder above).
+            let main = match e2e_port {
+                Some(p) if std::env::var_os("ORBYTE_USER_DATA_DIR").is_some() => {
+                    main.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={p}"))
+                }
+                _ => main,
             };
             let main = main.build()?;
             #[cfg(windows)]

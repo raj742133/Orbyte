@@ -67,6 +67,8 @@ struct Inner {
     last_find: String,
     find: Option<(i64, i64)>,
     generation: u64,
+    /// DevTools docked under the pages, in the same window; only one at a time (the active tab's).
+    dock: Option<ViewId>,
 }
 
 pub struct Preview {
@@ -170,6 +172,7 @@ impl Preview {
                         last_find: String::new(),
                         find: None,
                         generation: 0,
+                        dock: None,
                     }),
                 })
             })
@@ -247,7 +250,8 @@ impl Preview {
             Self::remember(&mut i);
             i.generation += 1;
             let w = i.window.take();
-            let v: Vec<ViewId> = i.tabs.drain(..).map(|t| t.view).collect();
+            let mut v: Vec<ViewId> = i.tabs.drain(..).map(|t| t.view).collect();
+            v.extend(i.dock.take());
             i.active = None;
             i.tab_origin = None;
             i.find = None;
@@ -270,19 +274,43 @@ impl Preview {
         }
     }
 
+    /// Pages fill the window; with DevTools docked they take the top 60% and DevTools the rest.
     fn layout(&self) {
         let Ok(v) = self.views() else { return };
-        let (tabs, w) = {
+        let (tabs, w, dock) = {
             let i = self.inner.lock();
-            (i.tabs.iter().map(|t| t.view).collect::<Vec<_>>(), i.win)
+            (i.tabs.iter().map(|t| t.view).collect::<Vec<_>>(), i.win, i.dock)
         };
+        let page_h = if dock.is_some() { (w.height * 0.6).round() } else { w.height };
         for view in tabs {
-            let _ = v.set_bounds(view, Rect { x: 0.0, y: 0.0, width: w.width, height: w.height });
+            let _ = v.set_bounds(view, Rect { x: 0.0, y: 0.0, width: w.width, height: page_h });
+        }
+        if let Some(d) = dock {
+            let _ = v.set_bounds(d, Rect { x: 0.0, y: page_h, width: w.width, height: w.height - page_h });
+        }
+    }
+
+    /// Closes docked DevTools (another tab was chosen, DevTools were closed, or the preview stops).
+    fn undock(&self) {
+        let d = {
+            let mut i = self.inner.lock();
+            for t in i.tabs.iter_mut() {
+                t.devtools = false;
+            }
+            i.dock.take()
+        };
+        if let (Some(d), Ok(v)) = (d, self.views()) {
+            v.close(d);
+            self.layout();
         }
     }
 
     fn select(&self, id: u64) {
         let Ok(v) = self.views() else { return };
+        let changed = self.inner.lock().active != Some(id);
+        if changed {
+            self.undock();
+        }
         let views: Vec<(u64, ViewId)> = {
             let mut i = self.inner.lock();
             if !i.tabs.iter().any(|t| t.id == id) {
@@ -329,6 +357,8 @@ impl Preview {
                     k.key_down && (k.key == "F11" || (k.key == "Escape" && me.upgrade().is_some_and(|p| p.inner.lock().win.fullscreen)))
                 })
             }),
+            // Docked DevTools need the page's environment to have a local DevTools port (the user chose this).
+            debuggable: true,
             cdp_events: ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFailed"].iter().map(|s| s.to_string()).collect(),
             events: Arc::new(move |view, e| {
                 if let Some(p) = me.upgrade() {
@@ -848,18 +878,77 @@ impl Preview {
     }
 
     /// DevTools for the active tab (WebView2 opens them in their own window).
-    pub fn devtools(&self, action: DevtoolsAction) -> PreviewStatus {
+    /// DevTools for the active tab, docked under the page in the preview window; a separate DevTools window when
+    /// the views cannot dock them.
+    pub async fn devtools(&self, action: DevtoolsAction) -> PreviewStatus {
         let open = action == DevtoolsAction::Open;
-        if let (Some(view), Ok(v)) = (self.view_of(None), self.views()) {
-            if v.devtools(view, open).is_ok() {
-                let mut i = self.inner.lock();
-                let a = i.active;
-                if let Some(t) = i.tabs.iter_mut().find(|t| Some(t.id) == a) {
-                    t.devtools = open;
+        let (Some(view), Ok(v)) = (self.view_of(None), self.views()) else { return self.status() };
+        if !open {
+            if self.inner.lock().dock.is_some() {
+                self.undock();
+            } else if v.devtools(view, false).is_ok() {
+                self.set_devtools(false);
+            }
+            return self.status();
+        }
+        let already = {
+            let i = self.inner.lock();
+            i.dock.is_some() || i.tabs.iter().any(|t| Some(t.id) == i.active && t.devtools)
+        };
+        if already {
+            return self.status();
+        }
+        match v.devtools_frontend(view).await {
+            Ok(Some(url)) => match self.dock_devtools(&*v, &url) {
+                Ok(()) => self.set_devtools(true),
+                Err(e) => self.inner.lock().diag.push(DiagKind::Blocked, &format!("Could not dock DevTools: {}", e.message)),
+            },
+            _ => {
+                if v.devtools(view, true).is_ok() {
+                    self.set_devtools(true);
                 }
             }
         }
         self.status()
+    }
+
+    fn set_devtools(&self, on: bool) {
+        let mut i = self.inner.lock();
+        let a = i.active;
+        if let Some(t) = i.tabs.iter_mut().find(|t| Some(t.id) == a) {
+            t.devtools = on;
+        }
+    }
+
+    /// Opens the DevTools front end at `url` (served by the page environment's local DevTools port) in a view under
+    /// the pages. That view may load only from the port's own address.
+    fn dock_devtools(&self, v: &dyn EmbeddedViews, url: &str) -> AppResult<()> {
+        let u = url::Url::parse(url).map_err(|_| AppError::internal("bad DevTools address"))?;
+        if u.scheme() != "http" || u.host_str() != Some("127.0.0.1") {
+            return Err(AppError::internal("DevTools must come from 127.0.0.1"));
+        }
+        let origin = format!("http://127.0.0.1:{}", u.port().unwrap_or(80));
+        let (host, key) = {
+            let i = self.inner.lock();
+            (i.window.clone().ok_or_else(|| AppError::not_found("The preview window is not open."))?, format!("orbyte-preview-devtools-{}-{}", self.project, i.generation))
+        };
+        let (o1, o2) = (origin.clone(), origin);
+        let view = v.create(ViewSpec {
+            host: Host::Window(host),
+            url: url.to_string(),
+            profile: Profile::Ephemeral(key),
+            user_agent: None,
+            navigation_guard: Arc::new(move |u: &str| is_allowed_request(u, &o1)),
+            request_filter: Some(Arc::new(move |u: &str| is_allowed_request(u, &o2))),
+            cdp_events: vec![],
+            keys: None,
+            debuggable: false,
+            events: Arc::new(|_, _| {}),
+        })?;
+        self.inner.lock().dock = Some(view);
+        self.layout();
+        let _ = v.set_visible(view, true);
+        Ok(())
     }
 
     /// PNG (or JPEG when large) of the active tab, scaled to at most SHOT_MAX_WIDTH, size-capped.
@@ -1124,7 +1213,7 @@ pub fn register(r: &mut Router) {
         }
         Ok(p(&ctx).find(req.action, req.text).await)
     });
-    r.add("preview:devtools", Perm::Read, |ctx: Ctx, req: DevtoolsReq| async move { Ok(p(&ctx).devtools(req.action)) });
+    r.add("preview:devtools", Perm::Read, |ctx: Ctx, req: DevtoolsReq| async move { Ok(p(&ctx).devtools(req.action).await) });
     r.add("preview:shot", Perm::Read, |ctx: Ctx, _: Empty| async move { p(&ctx).shot().await });
     r.add("preview:inspect", Perm::Write, |ctx: Ctx, req: InspectReq| async move {
         if let Some(s) = &req.selector {
@@ -1230,6 +1319,39 @@ mod tests {
         assert!(claims(&k("Escape")));
         fake.fire(1, ViewEvent::Key { input: k("Escape") });
         wait_for(|| !p.status().fullscreen).await;
+    }
+
+    #[tokio::test]
+    async fn devtools_dock_under_the_page_or_fall_back_to_their_own_window() {
+        let (s, r, fake) = attached().await;
+        let d = |v: Value| v["data"].clone();
+        assert!(fake.views.lock()[&1].spec.debuggable);
+        // No front end from the views: DevTools open in their own window.
+        let st = d(r.dispatch(&s, "preview:devtools", true, json!({ "action": "open", "projectId": "p1" })).await);
+        assert_eq!(st["devtools"], true);
+        assert!(fake.log().contains(&"devtools 1 true".to_string()));
+        r.dispatch(&s, "preview:devtools", true, json!({ "action": "close", "projectId": "p1" })).await;
+        assert!(fake.log().contains(&"devtools 1 false".to_string()));
+        // A front end on the local DevTools port: docked in a view under the page (60/40), limited to that address.
+        *fake.frontend.lock() = Some("http://127.0.0.1:9333/devtools/inspector.html?ws=127.0.0.1:9333/devtools/page/AB12".into());
+        let st = d(r.dispatch(&s, "preview:devtools", true, json!({ "action": "open", "projectId": "p1" })).await);
+        assert_eq!(st["devtools"], true);
+        let (page, dock) = {
+            let views = fake.views.lock();
+            let dock = views.iter().find(|(_, v)| v.spec.url.contains("/devtools/inspector.html")).map(|(id, v)| (*id, v.bounds, (v.spec.navigation_guard)("http://127.0.0.1:9333/x"), (v.spec.navigation_guard)("https://example.com/"))).unwrap();
+            (views[&1].bounds, dock)
+        };
+        assert!(dock.2 && !dock.3);
+        assert_eq!(page.height + dock.1.height, 720.0);
+        assert_eq!(page.height, 432.0);
+        // Another tab: the dock closes, as in Electron.
+        let st = d(r.dispatch(&s, "preview:tab", true, json!({ "action": "new", "projectId": "p1" })).await);
+        assert_eq!(st["devtools"], false);
+        assert!(!fake.ids().contains(&dock.0));
+        // A front end anywhere but 127.0.0.1 is refused.
+        *fake.frontend.lock() = Some("http://evil.example:9333/devtools/inspector.html".into());
+        let st = d(r.dispatch(&s, "preview:devtools", true, json!({ "action": "open", "projectId": "p1" })).await);
+        assert_eq!(st["devtools"], false);
     }
 
     #[tokio::test]

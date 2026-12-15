@@ -9,6 +9,18 @@ pub fn enabled() -> bool {
     cfg!(debug_assertions) && std::env::var("ORBYTE_E2E_HOOKS").as_deref() == Ok("1")
 }
 
+/// The UI tests' DevTools port for the main window only (debug builds). WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS would
+/// replace the arguments of every WebView2 environment, including the Live Preview's own DevTools port, so it is
+/// cleared here before any webview starts. Call first thing in `main`.
+pub fn take_cdp_port() -> Option<u16> {
+    if !enabled() {
+        return None;
+    }
+    let port = std::env::var("ORBYTE_E2E_CDP_PORT").ok()?.parse::<u16>().ok()?;
+    std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+    Some(port)
+}
+
 fn logical(w: &tauri::Window) -> (f64, f64) {
     let scale = w.scale_factor().unwrap_or(1.0);
     w.inner_size().map(|s| s.to_logical::<f64>(scale)).map(|s| (s.width, s.height)).unwrap_or((0.0, 0.0))

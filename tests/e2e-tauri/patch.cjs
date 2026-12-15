@@ -175,6 +175,8 @@ pw._electron.launch = async function launch(options = {}) {
   const port = await freePort();
   const env = { ...(options.env || process.env) };
   env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+  // Debug builds take the port for the main window only (the Live Preview opens its own); release builds use the variable.
+  env.ORBYTE_E2E_CDP_PORT = String(port);
   env.ORBYTE_E2E_HOOKS = '1';
   // WebView2 does not start with a different USERPROFILE: hand the test's home to the app as ORBYTE_E2E_HOME instead.
   if (env.USERPROFILE && env.USERPROFILE !== process.env.USERPROFILE) {
