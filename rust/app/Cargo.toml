@@ -51,4 +51,4 @@ voice = ["orbyte-tools/sherpa"]
 # Same versions wry 0.58 uses: CDP calls, request filtering and CDP events on the WebView2 behind each child webview.
 webview2-com = "0.39"
 # UI_Notifications + Data_Xml_Dom: Windows toast notifications (notify.rs), as Electron's Notification did.
-windows = { version = "0.62", features = ["Win32_System_Com", "UI_Notifications", "Data_Xml_Dom"] }
+windows = { version = "0.62", features = ["Win32_System_Com", "UI_Notifications", "Data_Xml_Dom", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

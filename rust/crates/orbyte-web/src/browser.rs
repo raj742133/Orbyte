@@ -4,7 +4,7 @@
 //!  - Web addresses only (http/https, no credentials); downloads and every permission except clipboard-write are
 //!    refused (the app's view implementation enforces downloads/permissions); links that open windows become tabs.
 //!  - The renderer sends intent plus the page rectangle; this module owns the views and reports tab state back.
-use crate::browser_policy::{browser_request_allowed, browser_user_agent, favicon_data_url, hostname, is_ad_host, is_web_url, origin, resolve_address, tab_label, valid_profile_name, MAX_FAVICON_BYTES};
+use crate::browser_policy::{browser_key, BrowserKeyAction, KeyInput, browser_request_allowed, browser_user_agent, favicon_data_url, hostname, is_ad_host, is_web_url, origin, resolve_address, tab_label, valid_profile_name, MAX_FAVICON_BYTES};
 use crate::views::{self, EmbeddedViews, Host, Profile, Rect, ViewEvent, ViewId, ViewSpec};
 use orbyte_core::{AppError, AppResult, Ctx, Empty, Perm, Router, Services};
 use parking_lot::Mutex;
@@ -193,6 +193,8 @@ impl WebBrowser {
             navigation_guard: Arc::new(|u: &str| is_web_url(u) || u == "about:blank"),
             request_filter: Some(Arc::new(browser_request_allowed)),
             cdp_events: vec![],
+            // Browser shortcuts while the page has focus (the page would get them otherwise), as in Electron.
+            keys: Some(Arc::new(|i: &KeyInput| browser_key(i, cfg!(target_os = "macos")).is_some())),
             events: Arc::new(move |view, e| {
                 if let Some(b) = me.upgrade() {
                     b.on_event(view, e);
@@ -302,7 +304,52 @@ impl WebBrowser {
                 self.emit();
             }
             ViewEvent::Cdp { .. } => {}
+            ViewEvent::Key { input } => {
+                let Some(action) = browser_key(&input, cfg!(target_os = "macos")) else { return };
+                let me = self.me.clone();
+                spawn(async move {
+                    if let Some(b) = me.upgrade() {
+                        b.on_key(id, view, action).await;
+                    }
+                });
+            }
         }
+    }
+
+    /// A browser shortcut pressed inside tab `id`'s page.
+    async fn on_key(&self, id: u64, view: ViewId, action: BrowserKeyAction) {
+        use BrowserKeyAction::*;
+        let Ok(v) = self.views() else { return };
+        let (private, profile) = self.state.lock().tabs.iter().find(|t| t.id == id).map(|t| (t.private, t.profile.clone())).unwrap_or((false, None));
+        let r = match action {
+            New => self.add_tab("about:blank", true, private, if private { None } else { profile }).map(|_| ()),
+            Private => self.add_tab("about:blank", true, true, None).map(|_| ()),
+            Close => {
+                self.close_tab(id);
+                Ok(())
+            }
+            Reload => history_step(&*v, view, NavAction::Reload).await,
+            Back => history_step(&*v, view, NavAction::Back).await,
+            Forward => history_step(&*v, view, NavAction::Forward).await,
+            Next | Prev => {
+                let mut st = self.state.lock();
+                let n = st.tabs.len();
+                if let (true, Some(i)) = (n > 1, st.tabs.iter().position(|t| t.id == id)) {
+                    st.active = Some(st.tabs[(i + if action == Next { 1 } else { n - 1 }) % n].id);
+                }
+                Ok(())
+            }
+            Address => {
+                self.state.lock().focus_address += 1;
+                v.focus_host();
+                Ok(())
+            }
+        };
+        if let Err(e) = r {
+            self.say(Some(&e.message));
+        }
+        self.layout();
+        self.emit();
     }
 
     /// Back/forward availability (and the favicon after a load), read from the view in a task.
@@ -682,6 +729,37 @@ mod tests {
         assert!(WebBrowser::get(&s).snapshot().notice.unwrap().contains("Downloads are blocked"));
         let events = recorded(&s);
         assert!(events.iter().any(|(n, _)| n == "web:state-changed"));
+    }
+
+    fn key(k: &str, control: bool, shift: bool, alt: bool) -> KeyInput {
+        KeyInput { key_down: true, key: k.into(), control, meta: false, alt, shift }
+    }
+
+    #[tokio::test]
+    async fn shortcuts_pressed_inside_a_page_act_on_the_browser() {
+        let (s, r, fake) = setup();
+        r.dispatch(&s, "web:go", true, json!({ "input": "https://a.com" })).await;
+        let b = WebBrowser::get(&s);
+        // The page keeps ordinary keys; browser shortcuts are taken from it.
+        let claims = fake.views.lock()[&1].spec.keys.clone().unwrap();
+        assert!(claims(&key("t", true, false, false)) && claims(&key("Tab", true, true, false)) && claims(&key("F5", false, false, false)));
+        assert!(!claims(&key("c", true, false, false)) && !claims(&key("a", false, false, false)));
+        // Ctrl+T: a new tab after it; Ctrl+Shift+Tab: back to the first; Ctrl+L: the address bar.
+        fake.fire(1, ViewEvent::Key { input: key("t", true, false, false) });
+        wait_for(|| b.snapshot().tabs.len() == 2).await;
+        let first = b.snapshot().tabs[0].id;
+        assert_ne!(b.snapshot().active_tab, Some(first));
+        fake.fire(2, ViewEvent::Key { input: key("Tab", true, true, false) });
+        wait_for(|| b.snapshot().active_tab == Some(first)).await;
+        fake.fire(1, ViewEvent::Key { input: key("l", true, false, false) });
+        wait_for(|| b.snapshot().focus_address == Some(1)).await;
+        assert!(fake.log().iter().any(|c| c == "focus host"));
+        // F5 reloads the page; Ctrl+W closes its tab.
+        fake.fire(1, ViewEvent::Key { input: key("F5", false, false, false) });
+        wait_for(|| fake.log().iter().any(|c| c.contains("Page.reload"))).await;
+        fake.fire(1, ViewEvent::Key { input: key("w", true, false, false) });
+        wait_for(|| b.snapshot().tabs.len() == 1).await;
+        assert_ne!(b.snapshot().tabs[0].id, first);
     }
 
     #[tokio::test]

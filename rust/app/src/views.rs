@@ -245,8 +245,18 @@ impl EmbeddedViews for TauriViews {
         let _ = wv.hide();
         #[cfg(windows)]
         crate::webview2::attach(&wv, id, spec.request_filter.clone(), spec.cdp_events.clone(), spec.events.clone());
+        #[cfg(windows)]
+        if let Some(keys) = spec.keys.clone() {
+            crate::webview2::on_keys(&wv, id, keys, spec.events.clone());
+        }
         self.views.lock().insert(id, Entry { wv, profile: spec.profile, popups });
         Ok(id)
+    }
+
+    fn focus_host(&self) {
+        if let Some(main) = self.app.get_webview("main") {
+            let _ = main.set_focus();
+        }
     }
 
     fn navigate(&self, id: ViewId, url: &str) -> AppResult<()> {

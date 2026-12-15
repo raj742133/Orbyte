@@ -1,6 +1,7 @@
 //! WebView2 calls behind a Tauri child webview: Chrome DevTools Protocol methods and events, and a request filter.
 use orbyte_core::{AppError, AppResult, ErrorCode};
-use orbyte_web::views::{EventSink, UrlFilter, ViewEvent, ViewId};
+use orbyte_web::browser_policy::KeyInput;
+use orbyte_web::views::{EventSink, KeyFilter, UrlFilter, ViewEvent, ViewId};
 use parking_lot::Mutex;
 use serde_json::Value;
 use std::sync::Arc;
@@ -126,4 +127,59 @@ pub fn enable_drag_regions(wv: &Webview) {
             }
         }
     });
+}
+
+/// App shortcuts pressed while the page has focus (Electron's `before-input-event`): WebView2 reports keys with
+/// Ctrl / Alt and function keys before the page sees them. A key the filter claims is kept from the page and sent
+/// as `ViewEvent::Key` (held-down repeats are kept from the page but not sent again).
+pub fn on_keys(wv: &Webview, id: ViewId, keys: KeyFilter, sink: EventSink) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_LWIN, VK_RWIN, VK_SHIFT};
+    let _ = wv.with_webview(move |pw| unsafe {
+        let handler = webview2_com::AcceleratorKeyPressedEventHandler::create(Box::new(move |_c, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+            args.KeyEventKind(&mut kind)?;
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                return Ok(());
+            }
+            let mut vk = 0u32;
+            args.VirtualKey(&mut vk)?;
+            let Some(key) = key_name(vk) else { return Ok(()) };
+            let mut st = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+            args.PhysicalKeyStatus(&mut st)?;
+            let down = |k: u16| GetKeyState(k as i32) < 0;
+            let input = KeyInput {
+                key_down: true,
+                key,
+                control: down(VK_CONTROL.0),
+                meta: down(VK_LWIN.0) || down(VK_RWIN.0),
+                alt: st.IsMenuKeyDown.as_bool(),
+                shift: down(VK_SHIFT.0),
+            };
+            if keys(&input) {
+                args.SetHandled(true)?;
+                if !st.WasKeyDown.as_bool() {
+                    sink(id, ViewEvent::Key { input });
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = pw.controller().add_AcceleratorKeyPressed(&handler, &mut token);
+    });
+}
+
+/// DOM `KeyboardEvent.key` names for the virtual keys app shortcuts use.
+fn key_name(vk: u32) -> Option<String> {
+    Some(match vk {
+        0x30..=0x39 | 0x41..=0x5A => char::from_u32(vk)?.to_ascii_lowercase().to_string(),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        0x09 => "Tab".into(),
+        0x1B => "Escape".into(),
+        0x21 => "PageUp".into(),
+        0x22 => "PageDown".into(),
+        0x25 => "ArrowLeft".into(),
+        0x27 => "ArrowRight".into(),
+        _ => return None,
+    })
 }

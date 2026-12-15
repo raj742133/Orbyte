@@ -119,5 +119,40 @@ test('Browser tab loads pages, isolates them, turns popups into tabs, blocks dow
   await expect(page.locator('.browser-notice')).toContainText('Downloads are blocked', { timeout: 10_000 });
 });
 
+/** Presses a key inside the page whose address starts with `prefix`, as the user would (the page has focus). */
+const pressInPage = (prefix: string, keyCode: string, modifiers: string[]) =>
+  app.evaluate(({ BrowserWindow }, [p, k, m]) => {
+    const c = (BrowserWindow.getAllWindows()[0]!.contentView.children as unknown as Array<{ webContents: { getURL(): string; focus(): void; sendInputEvent(e: object): void } }>).find((x) => x.webContents.getURL().startsWith(p as string))!;
+    c.webContents.focus();
+    c.webContents.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers: m });
+    c.webContents.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers: m });
+  }, [prefix, keyCode, modifiers] as const);
+const tabs = () =>
+  page.evaluate(async () => {
+    const r = await (window as unknown as { orbyte: { web: { state(a: object): Promise<{ ok: boolean; data?: { tabs: Array<{ url: string }> }; message?: string }> } } }).orbyte.web.state({});
+    return r.ok ? r.data!.tabs.map((t) => t.url) : [String(r.message)];
+  });
+
+test('browser shortcuts work while the page has focus', async () => {
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.getByRole('button', { name: 'Go to Browser' }).click();
+  const address = page.getByLabel('Browser address or search');
+  await address.fill(origin.replace('http://', ''));
+  await address.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Orbyte Browser Test' })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => (await views())[0]?.visible, { timeout: 10_000 }).toBe(true);
+  // Ctrl+L: back to the address bar.
+  await pressInPage(origin, 'L', ['control']);
+  await expect(address).toBeFocused({ timeout: 10_000 });
+  // Ctrl+T: a new tab.
+  await pressInPage(origin, 'T', ['control']);
+  await expect.poll(tabs, { timeout: 10_000 }).toEqual([origin + '/', 'about:blank']);
+  // Ctrl+W in the first page closes it.
+  await page.getByRole('tab', { name: 'Orbyte Browser Test' }).click();
+  await expect.poll(async () => (await views())[0]?.visible, { timeout: 10_000 }).toBe(true);
+  await pressInPage(origin, 'W', ['control']);
+  await expect.poll(tabs, { timeout: 10_000 }).toEqual(['about:blank']);
+});
+
 // Remove this file's temp dirs (workspace, user data) after the app has closed.
 test.afterAll(() => cleanupTempDirs());

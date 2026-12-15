@@ -62,6 +62,32 @@ pub async fn e2e(app: AppHandle, webview: Webview, action: String, arg: Option<V
             crate::webview2::call(&v, "Input.dispatchMouseEvent", &json!({ "type": t, "x": x, "y": y, "button": "left", "clickCount": 1 })).await.map_err(|e| e.message)?;
             Ok(Value::Null)
         }
+        // A key press in a child page (CDP Input, like Electron's sendInputEvent keyDown/keyUp): {label, key, vk, modifiers}.
+        // modifiers: CDP bits (1 Alt, 2 Ctrl, 4 Meta, 8 Shift).
+        "key" => {
+            let v = app.get_webview(&s("label")).ok_or("no such view")?;
+            let vk = arg.get("vk").and_then(Value::as_u64).unwrap_or(0);
+            let m = arg.get("modifiers").and_then(Value::as_u64).unwrap_or(0);
+            let _ = v.set_focus();
+            for t in ["rawKeyDown", "keyUp"] {
+                let p = json!({ "type": t, "key": s("key"), "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk, "modifiers": m });
+                crate::webview2::call(&v, "Input.dispatchKeyEvent", &p).await.map_err(|e| e.message)?;
+            }
+            Ok(Value::Null)
+        }
+        // Real keyboard input (Windows SendInput) into a child page, for keys the page must not see first:
+        // {label, vk, ctrl, shift, alt}. Sent only while this app's window is in front.
+        #[cfg(windows)]
+        "osKey" => {
+            let v = app.get_webview(&s("label")).ok_or("no such view")?;
+            let _ = v.window().set_focus();
+            let _ = v.set_focus();
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let b = |k: &str| arg.get(k).and_then(Value::as_bool).unwrap_or(false);
+            let vk = arg.get("vk").and_then(Value::as_u64).unwrap_or(0) as u16;
+            os_key(vk, b("ctrl"), b("shift"), b("alt"))?;
+            Ok(Value::Null)
+        }
         "focus" => {
             let label = if s("label").is_empty() { "main".to_string() } else { s("label") };
             app.get_window(&label).ok_or("no such window")?.set_focus().map_err(|e| e.to_string())?;
@@ -131,4 +157,29 @@ pub fn dialog_answer(arg: &Value) -> Option<i64> {
     s.read_to_string(&mut out).ok()?;
     let json = out.split("\r\n\r\n").nth(1)?;
     serde_json::from_str::<Value>(json).ok()?.get("response").and_then(Value::as_i64)
+}
+
+#[cfg(windows)]
+fn os_key(vk: u16, ctrl: bool, shift: bool, alt: bool) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    if pid != std::process::id() {
+        return Err("Orbyte is not the foreground window; no key sent".into());
+    }
+    let ev = |k: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: 0 } },
+    };
+    let mods: Vec<VIRTUAL_KEY> = [(ctrl, VK_CONTROL), (shift, VK_SHIFT), (alt, VK_MENU)].into_iter().filter(|m| m.0).map(|m| m.1).collect();
+    let mut seq: Vec<INPUT> = mods.iter().map(|m| ev(*m, false)).collect();
+    seq.push(ev(VIRTUAL_KEY(vk), false));
+    seq.push(ev(VIRTUAL_KEY(vk), true));
+    seq.extend(mods.iter().rev().map(|m| ev(*m, true)));
+    let sent = unsafe { SendInput(&seq, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != seq.len() {
+        return Err("SendInput refused the keys".into());
+    }
+    Ok(())
 }

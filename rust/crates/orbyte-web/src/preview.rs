@@ -322,6 +322,13 @@ impl Preview {
             user_agent: None,
             navigation_guard: Arc::new(move |u: &str| is_allowed_request(u, &o1)),
             request_filter: Some(Arc::new(move |u: &str| is_allowed_request(u, &o2))),
+            // F11 toggles the preview window's full screen and Escape leaves it while the page has focus, as in Electron.
+            keys: Some({
+                let me = self.me.clone();
+                Arc::new(move |k: &crate::browser_policy::KeyInput| {
+                    k.key_down && (k.key == "F11" || (k.key == "Escape" && me.upgrade().is_some_and(|p| p.inner.lock().win.fullscreen)))
+                })
+            }),
             cdp_events: ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFailed"].iter().map(|s| s.to_string()).collect(),
             events: Arc::new(move |view, e| {
                 if let Some(p) = me.upgrade() {
@@ -376,6 +383,16 @@ impl Preview {
                 i.diag.push(DiagKind::Crashed, &format!("Renderer gone: {reason}"));
             }
             ViewEvent::Cdp { method, params } => Self::on_cdp(&mut i, &method, &params),
+            ViewEvent::Key { input } => {
+                drop(i);
+                let on = if input.key == "F11" { None } else { Some(false) };
+                let me = self.me.clone();
+                crate::browser::spawn(async move {
+                    if let Some(p) = me.upgrade() {
+                        p.fullscreen(on);
+                    }
+                });
+            }
         }
     }
 
@@ -1198,6 +1215,21 @@ mod tests {
         r.dispatch(&s, "preview:open", true, json!({ "url": "localhost:5173", "projectId": "p1" })).await;
         let st = d(r.dispatch(&s, "preview:status", true, json!({ "projectId": "p1" })).await);
         assert_eq!(st["tabs"][0]["url"], "http://localhost:5173/");
+    }
+
+    #[tokio::test]
+    async fn f11_and_escape_inside_the_page_toggle_full_screen() {
+        let (s, _r, fake) = attached().await;
+        let p = Preview::for_project(&s, "p1");
+        let k = |key: &str| crate::browser_policy::KeyInput { key_down: true, key: key.into(), ..Default::default() };
+        let claims = fake.views.lock()[&1].spec.keys.clone().unwrap();
+        // Escape stays with the page unless the window is full screen.
+        assert!(claims(&k("F11")) && !claims(&k("Escape")) && !claims(&k("a")));
+        fake.fire(1, ViewEvent::Key { input: k("F11") });
+        wait_for(|| p.status().fullscreen).await;
+        assert!(claims(&k("Escape")));
+        fake.fire(1, ViewEvent::Key { input: k("Escape") });
+        wait_for(|| !p.status().fullscreen).await;
     }
 
     #[tokio::test]

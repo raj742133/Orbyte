@@ -25,7 +25,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Test results (all run, output inspected)
 
-- **Rust:** `cargo test --workspace`: **485 passed, 0 failed, 5 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
+- **Rust:** `cargo test --workspace`: **487 passed, 0 failed, 5 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
   `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **102 passed, 0 failed**.
@@ -71,8 +71,10 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
      `AppInfo.windowControls`; Electron keeps its native buttons).
    - Done: sign-in pop-ups (`window.open` with a size) open as a small child window linked to the page (opener,
      postMessage and self-close work), with the tab's profile, guards and request filter, and no app access.
-   - Open: no translucency (acrylic) on Windows; DevTools open undocked; keyboard
-     shortcuts inside browser pages aren't intercepted; no Vite dev-server mode.
+   - Done: browser shortcuts work while a page has focus, as in Electron: Ctrl+T / Ctrl+Shift+N / Ctrl+W,
+     Ctrl+R / F5, Alt+Left / Right, Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+L in the Browser tab; F11 / Escape for full screen
+     in the Preview window. WebView2's accelerator-key event takes them before the page (`ViewSpec.keys`).
+   - Open: no translucency (acrylic) on Windows; DevTools open undocked; no Vite dev-server mode.
 5. **Voice:** on-device dictation now works in the Tauri app (sherpa-onnx 2.0.1 + Parakeet, the app's default `voice`
    feature). It links the DLLs npm already installs (`rust/scripts/sherpa-libs.sh` makes import libraries; nothing is
    downloaded at build time). Checked with real speech: the app heard "Open the Settings panel and turn on Dark Mode."

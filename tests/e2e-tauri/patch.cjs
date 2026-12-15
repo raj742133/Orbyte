@@ -69,6 +69,13 @@ function makeMain(ctx) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || 'script failed');
     return r.result.value;
   };
+  // Electron keyCode names -> Windows virtual-key codes.
+  const vkOf = (k) => {
+    if (/^[A-Za-z0-9]$/.test(k)) return k.toUpperCase().charCodeAt(0);
+    const f = /^F(\d{1,2})$/.exec(k);
+    if (f) return 0x6f + Number(f[1]);
+    return { Tab: 0x09, Escape: 0x1b, Left: 0x25, Right: 0x27, PageUp: 0x21, PageDown: 0x22 }[k] ?? 0;
+  };
   async function snapshot() {
     const [wins, views] = await Promise.all([e2e('windows'), e2e('views')]);
     const fakeView = (v) => ({
@@ -76,7 +83,18 @@ function makeMain(ctx) {
         getURL: () => v.url,
         executeJavaScript: (code) => e2e('eval', { label: v.label, code }),
         // In order: a press must reach the page before its release.
-        sendInputEvent: (ev) => later((inputs = inputs.then(() => e2e('mouse', { label: v.label, type: ev.type, x: ev.x, y: ev.y })))),
+        // Keys go in as real keyboard input (the app takes its shortcuts before the page); keyUp is part of the press.
+        sendInputEvent: (ev) =>
+          later(
+            (inputs = inputs.then(() =>
+              ev.type === 'keyDown'
+                ? e2e('osKey', { label: v.label, vk: vkOf(ev.keyCode), ctrl: (ev.modifiers ?? []).includes('control'), shift: (ev.modifiers ?? []).includes('shift'), alt: (ev.modifiers ?? []).includes('alt') })
+                : ev.type === 'keyUp'
+                  ? undefined
+                  : e2e('mouse', { label: v.label, type: ev.type, x: ev.x, y: ev.y }),
+            )),
+          ),
+        focus: () => undefined,
       },
       getVisible: () => v.visible,
       getBounds: () => ({ x: v.x, y: v.y, width: v.width, height: v.height }),

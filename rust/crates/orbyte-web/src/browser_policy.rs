@@ -142,7 +142,7 @@ pub enum BrowserKeyAction {
     Private,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeyInput {
     pub key_down: bool,
     pub key: String,

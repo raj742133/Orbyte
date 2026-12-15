@@ -63,10 +63,14 @@ pub enum ViewEvent {
     /// A subscribed CDP event (`Runtime.consoleAPICalled`, `Network.responseReceived`, ...).
     Cdp { method: String, params: Value },
     Crashed { reason: String },
+    /// A key the view's `keys` filter claimed while the page had focus; the page did not get it.
+    Key { input: crate::browser_policy::KeyInput },
 }
 
 pub type EventSink = Arc<dyn Fn(ViewId, ViewEvent) + Send + Sync>;
 pub type UrlFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+/// Keys pressed in the page that the app handles (like Electron's `before-input-event`): true = take it from the page.
+pub type KeyFilter = Arc<dyn Fn(&crate::browser_policy::KeyInput) -> bool + Send + Sync>;
 
 #[derive(Clone)]
 pub struct ViewSpec {
@@ -80,6 +84,8 @@ pub struct ViewSpec {
     pub request_filter: Option<UrlFilter>,
     /// CDP events to forward as `ViewEvent::Cdp`, e.g. `["Runtime.consoleAPICalled"]`. The domains are enabled first.
     pub cdp_events: Vec<String>,
+    /// App shortcuts while the page has focus; None = the page gets every key.
+    pub keys: Option<KeyFilter>,
     pub events: EventSink,
 }
 
@@ -127,6 +133,8 @@ pub trait EmbeddedViews: Send + Sync {
     /// Deletes a profile's cookies, storage and cache.
     async fn clear_profile(&self, profile: &Profile) -> AppResult<()>;
     /// Zoom factor of the main window's UI (CSS px -> window px).
+    /// Moves keyboard focus to the app's own UI (for example after Ctrl+L in a browser page).
+    fn focus_host(&self) {}
     fn ui_zoom(&self) -> f64 {
         1.0
     }
@@ -223,6 +231,9 @@ impl EmbeddedViews for FakeViews {
             _ => {}
         }
         Ok(e.0)
+    }
+    fn focus_host(&self) {
+        self.rec("focus host".into());
     }
     fn create(&self, spec: ViewSpec) -> AppResult<ViewId> {
         if *self.fail_create.lock() {
