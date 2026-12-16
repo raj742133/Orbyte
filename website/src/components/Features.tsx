@@ -17,7 +17,7 @@ const cards: Card[] = [
     lede: 'Orbyte runs the Claude Code and Antigravity command-line tools on your PC, with their own sign-in. It never sees your password or token, and each run uses the plan or key that tool is signed in with.',
     body: 'Pick the agent, model and effort for each chat. Fork a chat from any answer, or ask a quick question in a side chat without losing your place.',
     href: '/features/#agents', more: 'About agents',
-    img: { src: 'crop-assistant', w: 745, h: 540, alt: 'The Assistant explaining its change in the sidebar, beside cart.ts in the editor', cap: 'The agent explains its change beside the file. Detail from a demo project; the reply is scripted.' },
+    img: { src: 'crop-assistant', w: 480, h: 580, alt: 'The Assistant explaining its change in the sidebar, beside cart.ts in the editor', cap: 'The agent explains its change beside the file. Detail from a demo project; the reply is scripted.' },
   },
   {
     id: 'patches', title: 'Approve it change by change',

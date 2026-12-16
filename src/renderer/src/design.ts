@@ -52,8 +52,8 @@ export function setDesign(d: Design): void {
   listeners.forEach((l) => l());
 }
 
-/** Orbyte puts the Assistant on the left and the Explorer on the right. */
-export const mirrorsSides = (d: Design): boolean => d === 'bento';
+/** The IDE layout reads like VS Code: Explorer on the left, Assistant on the right, so nothing is mirrored. */
+export const mirrorsSides = (_d: Design): boolean => false;
 
 export function subscribeDesign(l: Listener): () => void {
   listeners.add(l);

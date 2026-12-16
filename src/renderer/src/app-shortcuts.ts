@@ -85,6 +85,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Hold Ctrl+Alt+Space', does: 'Voice command: talk while holding, let go to run (Esc cancels; change the keys in Settings > Voice commands)', group: 'App' },
   { keys: 'F1', does: 'Help (this guide)', group: 'App' },
   { keys: 'Ctrl+Alt+L', does: 'Switch between the IDE and Agent layouts', group: 'Panes and layout' },
+  { keys: 'Ctrl+B', does: 'Hide or show the Explorer (IDE layout)', group: 'Panes and layout' },
+  { keys: 'Ctrl+Alt+B', does: 'Hide or show the Assistant (IDE layout)', group: 'Panes and layout' },
   { keys: 'Alt+1…7', does: 'Jump to a view (dock order: Code, Assistant, Terminal, Board, Browser, Notes, Extensions)', group: 'Panes and layout' },
   { keys: 'F6 / Shift+F6', does: 'Next / previous pane', group: 'Panes and layout' },
   { keys: 'Ctrl+`', does: 'Show or hide the terminal (in the Agent layout: under the editor in the Code pane)', group: 'Panes and layout' },

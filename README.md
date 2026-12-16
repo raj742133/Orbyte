@@ -150,8 +150,8 @@ message from your changes. It is only a draft: you press Commit.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/orbyte-agent.png" alt="The Agent layout: projects and chats, the Assistant and a Board"><br><sub><b>Two layouts.</b> <i>IDE</i> puts the editor first; <i>Agent</i> puts chats first, with projects down the side. <code>Ctrl+Alt+L</code> switches.</sub></td>
-<td width="50%"><img src="docs/images/orbyte-settings-light.png" alt="Settings, Appearance: theme, accent, background image, see-through window, updates"><br><sub><b>Settings.</b> A background image, a see-through window on Windows 11 (acrylic), and <b>Check for updates</b>.</sub></td>
+<td width="50%"><img src="docs/images/orbyte-agent.png" alt="The Agent layout: projects and chats, the Assistant and a Board"><br><sub><b>Two layouts.</b> <i>IDE</i> is Explorer on the left, editor in the middle, Assistant on the right, like VS Code; <i>Agent</i> puts chats first, with projects down the side. <code>Ctrl+Alt+L</code> switches.</sub></td>
+<td width="50%"><img src="docs/images/layout-focus.png" alt="The IDE layout with the Explorer hidden: editor and Assistant side by side"><br><sub><b>Hide what you do not need.</b> Two icons in the title bar (or <code>Ctrl+B</code> and <code>Ctrl+Alt+B</code>) hide the Explorer and the Assistant. They keep their state while hidden.</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/palette-dark.png" alt="The command palette, filtered to theme commands"><br><sub><b>Command palette.</b> Every action, by name.</sub></td>
@@ -170,6 +170,7 @@ message from your changes. It is only a draft: you press Commit.
 | `Ctrl+N` · `Ctrl+Y` | New chat · past chats |
 | `Ctrl+L` | Put the selected lines into the prompt as `@file#L1-5` |
 | `Ctrl+Alt+L` | Switch between the IDE and Agent layouts |
+| `Ctrl+B` · `Ctrl+Alt+B` | Hide or show the Explorer · the Assistant (IDE layout) |
 | ``Ctrl+` `` · `Ctrl+Shift+N` | Show the terminal · new terminal |
 | Hold `Ctrl+Alt+Space` | Voice command |
 | `F1` | Help, with every shortcut |

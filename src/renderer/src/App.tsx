@@ -76,14 +76,17 @@ type SidePanel = 'explorer' | 'scm';
 interface PanelPrefs {
   side: SidePanel;
   term: boolean;
+  /** IDE layout: the Explorer (left) and the Assistant (right) can each be hidden from the title bar. */
+  explorer: boolean;
+  assist: boolean;
 }
 const PANELS_KEY = 'orbyte:panels';
 function loadPanelPrefs(): PanelPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') as Record<string, unknown>;
-    return { side: raw['side'] === 'scm' ? 'scm' : 'explorer', term: raw['term'] === true };
+    return { side: raw['side'] === 'scm' ? 'scm' : 'explorer', term: raw['term'] === true, explorer: raw['explorer'] !== false, assist: raw['assist'] !== false };
   } catch {
-    return { side: 'explorer', term: false };
+    return { side: 'explorer', term: false, explorer: true, assist: true };
   }
 }
 function savePanelPrefs(p: PanelPrefs): void {
@@ -172,7 +175,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
   const setPanelPrefs = (p: Partial<PanelPrefs>) =>
     setPanelPrefsState((cur) => {
       const next = { ...cur, ...p };
-      if (next.side === cur.side && next.term === cur.term) return cur;
+      if (next.side === cur.side && next.term === cur.term && next.explorer === cur.explorer && next.assist === cur.assist) return cur;
       savePanelPrefs(next);
       return next;
     });
@@ -251,7 +254,8 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
       return;
     }
     markSeen(area);
-    if (area === 'explorer' || area === 'scm') setPanelPrefs({ side: area });
+    if (area === 'explorer' || area === 'scm') setPanelPrefs({ side: area, explorer: true });
+    if (area === 'assistant' && layout === 'ide') setPanelPrefs({ assist: true });
     if (area === 'terminal') setPanelPrefs({ term: true });
     setView(viewOf(area));
     setActive(area);
@@ -345,6 +349,11 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
       if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         flip();
+      } else if (layout === 'ide' && e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === 'KeyB') {
+        // Ctrl+B hides or shows the Explorer; Ctrl+Alt+B the Assistant (VS Code's side bar and secondary side bar).
+        e.preventDefault();
+        e.stopPropagation();
+        setPanelPrefs(e.altKey ? { assist: !panelPrefs.assist } : { explorer: !panelPrefs.explorer });
       } else if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.code === 'Backquote') {
         // Ctrl+`: show or hide the terminal (capture phase, so it also works while the terminal has focus).
         e.preventDefault();
@@ -447,6 +456,8 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
       data-codetree={layout === 'chat' && side === 'code' ? (treeShown ? 'shown' : 'hidden') : undefined}
       data-changestab={layout === 'chat' && side === 'session' ? changesTab : undefined}
       data-term={panelPrefs.term ? 'open' : 'closed'}
+      data-explorer={layout === 'ide' && !panelPrefs.explorer ? 'closed' : undefined}
+      data-assist={layout === 'ide' && !panelPrefs.assist ? 'closed' : undefined}
       data-boardlive={layout === 'ide' && view === 'draw' && boardLive ? '' : undefined}
       data-resizing={dragging ? '' : undefined}
       style={sizeStyle as CSSProperties}
@@ -524,6 +535,16 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
                   </ul>
                 ) : null}
               </div>
+            </div>
+          )}
+          {layout === 'ide' && (
+            <div className="panel-toggles" role="group" aria-label="Show or hide panels">
+              <button type="button" className="icon-btn ghost" data-point="toggle-explorer" aria-pressed={panelPrefs.explorer} aria-label={panelPrefs.explorer ? 'Hide Explorer' : 'Show Explorer'} title={panelPrefs.explorer ? 'Hide Explorer (Ctrl+B)' : 'Show Explorer (Ctrl+B)'} onClick={() => setPanelPrefs({ explorer: !panelPrefs.explorer })}>
+                <Icon name="sidebar" />
+              </button>
+              <button type="button" className="icon-btn ghost" data-point="toggle-assistant" aria-pressed={panelPrefs.assist} aria-label={panelPrefs.assist ? 'Hide Assistant' : 'Show Assistant'} title={panelPrefs.assist ? 'Hide Assistant (Ctrl+Alt+B)' : 'Show Assistant (Ctrl+Alt+B)'} onClick={() => setPanelPrefs({ assist: !panelPrefs.assist })}>
+                <Icon name="sidebarRight" />
+              </button>
             </div>
           )}
           <div className="layout-toggle" data-point="layout-toggle" role="group" aria-label="Layout" title="Switch layout (Ctrl+Alt+L)">

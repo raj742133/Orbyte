@@ -556,15 +556,15 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
 [data-design='bento'] .project-view { background: var(--bento-field); font-family: var(--font-ui); }
 [data-design='bento'] :is(code, pre, kbd, .mono, .code) { font-family: var(--font-mono); }
 
-/* ── Layout: status ribbon / title / [assistant | editor+terminal | explorer] / dock ── */
+/* ── Layout: status ribbon / title / [explorer | editor+terminal | assistant] / dock ── */
 @media (min-width: 601px) {
   [data-design='bento'] .workbench {
-    grid-template-columns: min(var(--dock-width), 36vw) minmax(0, 1fr) min(var(--sidebar-width), 30vw);
+    grid-template-columns: min(var(--sidebar-width), 30vw) minmax(0, 1fr) min(var(--dock-width), 36vw);
     grid-template-rows: var(--titlebar-height) minmax(0, 1fr) min(var(--bottom-panel-height), 60vh) auto var(--bento-status-h);
     grid-template-areas:
       'top top top'
-      'assistant editor explorer'
-      'assistant terminal scm'
+      'explorer editor assistant'
+      'scm terminal assistant'
       'rail rail rail'
       'status status status';
     padding: 0 12px 0;
@@ -595,33 +595,32 @@ body { font-size: var(--text-sm); letter-spacing: 0; }
     grid-template-rows: var(--titlebar-height) minmax(0, 1fr) auto var(--bento-status-h);
     grid-template-areas: 'top' 'assistant' 'rail' 'status';
   }
-  /* Splitters sit on the mirrored edges (App flips their drag sign for this design). */
-  [data-design='bento'] .split-sidebar { grid-column: 3; grid-row: 2 / 4; justify-self: start; margin-right: 0; margin-left: calc(var(--gap) * -1); }
-  [data-design='bento'] .split-dock { grid-area: assistant; justify-self: end; margin-left: 0; margin-right: calc(var(--gap) * -1); }
+  /* Splitters: the Explorer's on its right edge, the Assistant's on its left edge. No rail column in this design. */
+  [data-design='bento'] .split-sidebar { grid-column: 1; grid-row: 2 / 4; justify-self: end; }
 }
 /* Focus bento: the assistant is one tall tile; the editor is a wide hero over a bottom row of terminal + explorer. */
 @media (min-width: 1101px) {
   [data-design='bento'] .workbench[data-view='workspace'] {
-    grid-template-columns: min(var(--dock-width), 32vw) minmax(0, 1fr) min(var(--sidebar-width), 26vw);
+    grid-template-columns: min(var(--sidebar-width), 26vw) minmax(0, 1fr) min(var(--dock-width), 32vw);
     grid-template-rows: var(--titlebar-height) minmax(0, 1fr) min(calc(var(--bottom-panel-height) + 10px), 34vh) auto var(--bento-status-h);
     grid-template-areas:
       'top top top'
-      'assistant editor explorer'
-      'assistant terminal scm'
+      'explorer editor assistant'
+      'scm terminal assistant'
       'rail rail rail'
       'status status status';
   }
-  [data-design='bento'] .split-sidebar { grid-column: 3; grid-row: 2 / 4; align-self: stretch; }
+  [data-design='bento'] .split-sidebar { grid-column: 1; grid-row: 2 / 4; align-self: stretch; }
   [data-design='bento'] .area-editor { background: var(--panel-bg); }
   [data-design='bento'] .area-explorer, [data-design='bento'] .area-scm { background: var(--surface-1); }
   [data-design='bento'] .area-terminal { background: color-mix(in srgb, var(--surface-0) 92%, #000); }
 }
 @media (min-width: 601px) and (max-width: 1100px) {
   [data-design='bento'] .workbench[data-view='workspace'] {
-    grid-template-columns: minmax(0, 1fr) min(var(--sidebar-width), 34vw);
-    grid-template-areas: 'top top' 'editor explorer' 'terminal scm' 'rail rail' 'status status';
+    grid-template-columns: min(var(--sidebar-width), 34vw) minmax(0, 1fr);
+    grid-template-areas: 'top top' 'explorer editor' 'scm terminal' 'rail rail' 'status status';
   }
-  [data-design='bento'] .split-sidebar { grid-column: 2; }
+  [data-design='bento'] .split-sidebar { grid-column: 1; }
 }
 
 /* ── Status ribbon (bottom, below the dock, like the other designs) ── */
@@ -2756,3 +2755,26 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 @container help-pane (max-width: 520px) { .help-section > :not(.help-h) { margin-inline-start: 0; } }
 .cmdbar-confirm-actions kbd { opacity: 1; }
 [data-design='bento'] .statusbar .branch-chip { color: color-mix(in srgb, var(--accent-solid) 70%, var(--text-primary)); }
+
+/* Hide or show the Explorer and the Assistant from the title bar, like VS Code's side bars. A hidden panel stays mounted
+   (Monaco and the chat keep their state); only its column goes. */
+@media (min-width: 1101px) {
+  [data-design='bento'] .workbench[data-view='workspace'][data-explorer='closed'] {
+    grid-template-columns: minmax(0, 1fr) min(var(--dock-width), 32vw);
+    grid-template-areas: 'top top' 'editor assistant' 'terminal assistant' 'rail rail' 'status status';
+  }
+  [data-design='bento'] .workbench[data-view='workspace'][data-assist='closed'] {
+    grid-template-columns: min(var(--sidebar-width), 26vw) minmax(0, 1fr);
+    grid-template-areas: 'top top' 'explorer editor' 'scm terminal' 'rail rail' 'status status';
+  }
+  [data-design='bento'] .workbench[data-view='workspace'][data-explorer='closed'][data-assist='closed'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'top' 'editor' 'terminal' 'rail' 'status';
+  }
+  [data-design='bento'] .workbench[data-view='workspace'][data-explorer='closed'] > :is(.area-explorer, .area-scm, .split-sidebar),
+  [data-design='bento'] .workbench[data-view='workspace'][data-assist='closed'] > :is(.area-assistant, .split-dock) { display: none; }
+}
+
+/* Title bar: the two panel toggles sit just left of the IDE / Agent switch. A hidden panel's icon is dimmed. */
+.panel-toggles { display: flex; align-items: center; gap: 2px; margin-right: 8px; }
+.panel-toggles .icon-btn[aria-pressed='false'] { opacity: 0.55; }
