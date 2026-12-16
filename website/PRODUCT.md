@@ -35,7 +35,7 @@ Visitors read on desktop and phone (reel traffic is mostly phone). The product i
 - Light, dark, system; eight accents; optional see-through window (Windows 11 acrylic).
 - Windows only for now. Not code-signed. Licence not chosen (do not claim free or open source). No pricing exists.
 - Runs use the plan or key the user's own Claude Code or Antigravity CLI is signed in with (the in-app provider notice says so); Orbyte never sees the sign-in.
-- Release: v0.1.0, published 2026-12-16 (the GitHub release this team created), `Orbyte-Setup.exe`, 30.8 MB, SHA-256 3e8cdc725571af83e3d317266f1e0d6a2556f832e196f29cdd549c2a3af058e2, https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe
+- Release: v0.1.1 (new app icon), published 2026-12-16; v0.1.0 was the first release the same day. `Orbyte-Setup.exe`, 30.9 MB, SHA-256 c05c3a34d6f01c800317e5f7bb57d628c91f452268beb318658b3226e5069715, https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe
 
 ## Brand Commitments
 
