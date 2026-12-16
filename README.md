@@ -6,6 +6,8 @@
 
 <a href="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe"><img src="docs/images/download.svg" width="400" alt="Download the Orbyte installer for Windows"></a>
 <br>
+<a href="https://orbyte-pi.vercel.app"><b>orbyte-pi.vercel.app</b></a> · <a href="https://orbyte-pi.vercel.app/features/">Features</a> · <a href="https://orbyte-pi.vercel.app/changelog/">Changelog</a>
+<br>
 <sub>Windows 10/11, 64-bit · 31 MB · installs for your user, no admin prompt · unsigned, so SmartScreen may ask: <b>More info → Run anyway</b></sub>
 
 <br><br>
