@@ -17,7 +17,7 @@ export default function SiteNav({ active }: { active: string }) {
           { label: 'GitHub', href: 'https://github.com/raj742133/Orbyte' },
         ]}
         theme="dark"
-        surface="glass"
+        surface="none"
         layout="joined"
         size="md"
         hoverEffect="glide"
