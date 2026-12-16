@@ -8,3 +8,12 @@ release/
 *.sqlite-*
 test-results/
 playwright-report/
+
+# Orbyte website
+website/.astro/
+website/dist/
+website/.vercel/
+website/.impeccable/review/
+website/.impeccable/mocks/
+website/.impeccable/hook.cache.json
+website/.impeccable/live/

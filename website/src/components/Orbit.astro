@@ -1,0 +1,98 @@
+---
+// The hero's signature: a field of dashes orbiting the headline, pushed gently away from the pointer.
+---
+<canvas id="orbit" aria-hidden="true"></canvas>
+<script>
+  const canvas = document.getElementById('orbit') as HTMLCanvasElement | null;
+  if (canvas) {
+    const ctx = canvas.getContext('2d')!;
+    const hero = canvas.parentElement as HTMLElement;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const COLORS = ['#2a6fe0', '#185bc5', '#6a5cff', '#12a9d8', '#8fb0f2', '#b7c9f5'];
+    type Dash = { a: number; r: number; w: number; len: number; lw: number; al: number; c: string; ox: number; oy: number };
+    let W = 0, H = 0, dpr = 1, tilt = -0.14, rx0 = 1, ry0 = 1, hx = 0, hy = 0;
+    let dashes: Dash[] = [];
+    let raf = 0, last = 0, born = 0, visible = true;
+    const ptr = { x: -9999, y: -9999 };
+    const inner = hero.querySelector('.inner') as HTMLElement | null;
+    const h1 = hero.querySelector('h1') as HTMLElement | null;
+    const acts = hero.querySelector('.actions') as HTMLElement | null;
+
+    const build = () => {
+      const r = hero.getBoundingClientRect();
+      W = r.width; H = r.height;
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // The field is an annulus of orbits that fills the hero; dashes fade out where they pass behind the headline block.
+      rx0 = W * 0.52; ry0 = H * 0.52;
+      hx = Math.max(h1?.offsetWidth ?? 0, acts?.offsetWidth ?? 0, 260) / 2 + 44;
+      hy = (inner?.offsetHeight ?? 360) / 2 + 30;
+      const n = Math.round(Math.min(1100, Math.max(280, (W * H) / 1050)));
+      dashes = Array.from({ length: n }, () => {
+        const t = 0.26 + 0.86 * Math.sqrt(Math.random());
+        return {
+          a: Math.random() * Math.PI * 2, r: t,
+          w: (0.05 + Math.random() * 0.025) / Math.sqrt(t),
+          len: 6 + Math.random() * 10, lw: 1.8 + Math.random() * 1.4,
+          al: 0.5 + Math.random() * 0.5, c: COLORS[Math.floor(Math.random() * COLORS.length)]!, ox: 0, oy: 0,
+        };
+      });
+    };
+
+    const place = (d: Dash, grow: number) => {
+      const ex = Math.cos(d.a) * d.r * rx0 * grow, ey = Math.sin(d.a) * d.r * ry0 * grow;
+      const ct = Math.cos(tilt), st = Math.sin(tilt);
+      return { x: W / 2 + ex * ct - ey * st, y: H / 2 + ex * st + ey * ct };
+    };
+
+    const draw = (dt: number, t: number) => {
+      ctx.clearRect(0, 0, W, H);
+      const age = Math.min(1, (t - born) / 1600);
+      const e = 1 - Math.pow(1 - age, 3);
+      const grow = 0.86 + 0.14 * e;
+      ctx.lineCap = 'round';
+      const ct = Math.cos(tilt), st = Math.sin(tilt);
+      for (const d of dashes) {
+        d.a += d.w * dt;
+        const p = place(d, grow);
+        // Fade behind the headline block so the words stay clean.
+        const gx = Math.max(Math.abs(p.x - W / 2) - hx, 0), gy = Math.max(Math.abs(p.y - H / 2) - hy, 0);
+        const fade = Math.min(1, Math.hypot(gx, gy) / 70);
+        if (fade <= 0.01) continue;
+        const dx = p.x - ptr.x, dy = p.y - ptr.y, dist = Math.hypot(dx, dy);
+        let tx = 0, ty = 0;
+        if (dist < 150) { const f = (1 - dist / 150) ** 2 * 44; tx = (dx / (dist || 1)) * f; ty = (dy / (dist || 1)) * f; }
+        d.ox += (tx - d.ox) * 0.1; d.oy += (ty - d.oy) * 0.1;
+        // Tangent of the ellipse at this angle, rotated by the tilt.
+        const tx0 = -Math.sin(d.a) * rx0, ty0 = Math.cos(d.a) * ry0;
+        let vx = tx0 * ct - ty0 * st, vy = tx0 * st + ty0 * ct;
+        const vl = Math.hypot(vx, vy) || 1; vx /= vl; vy /= vl;
+        const x = p.x + d.ox, y = p.y + d.oy, h = d.len / 2;
+        ctx.globalAlpha = d.al * e * fade;
+        ctx.strokeStyle = d.c; ctx.lineWidth = d.lw;
+        ctx.beginPath(); ctx.moveTo(x - vx * h, y - vy * h); ctx.lineTo(x + vx * h, y + vy * h); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    const loop = (t: number) => {
+      if (!visible || document.hidden) { raf = 0; return; }
+      const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+      draw(dt, t);
+      raf = requestAnimationFrame(loop);
+    };
+    const start = () => { if (!raf && !reduce) { last = 0; raf = requestAnimationFrame(loop); } };
+
+    build();
+    born = performance.now();
+    if (reduce) { born = -9999; draw(0, 0); } else start();
+
+    hero.addEventListener('pointermove', (e) => { const r = hero.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; });
+    hero.addEventListener('pointerleave', () => { ptr.x = ptr.y = -9999; });
+    let rt = 0;
+    addEventListener('resize', () => { clearTimeout(rt); rt = window.setTimeout(() => { build(); if (reduce) { born = -9999; draw(0, 0); } }, 150); });
+    new IntersectionObserver((es) => { visible = !!es[0]?.isIntersecting; if (visible) start(); }).observe(hero);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) start(); });
+  }
+</script>

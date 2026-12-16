@@ -1,0 +1,92 @@
+{
+  "note": "Screenshots of the real Orbyte app (Rust/Tauri build, v0.1.0) running on a staged demo shop project; the agent reply is scripted, no model was called. Captured with Playwright via tests/e2e-tauri/patch.cjs.",
+  "sources": {
+    "app-assistant": "docs/images/hero-dark.png",
+    "app-review": "docs/images/review-dark.png",
+    "app-preview": "docs/images/preview-devtools.png",
+    "app-board": "docs/images/board-light.png",
+    "app-palette": "docs/images/palette-dark.png",
+    "app-extensions": "docs/images/orbyte-extensions-dark.png",
+    "app-agent-layout": "docs/images/orbyte-agent-light.png",
+    "app-settings": "docs/images/orbyte-settings-light.png",
+    "tour-code": "rust/target/showcase/frames/tour/000.png",
+    "tour-assistant": "rust/target/showcase/frames/tour/001.png",
+    "tour-board": "rust/target/showcase/frames/tour/002.png",
+    "tour-extensions": "rust/target/showcase/frames/tour/003.png",
+    "tour-notes": "rust/target/showcase/frames/tour/004.png",
+    "tour-agent": "rust/target/showcase/frames/tour/006.png",
+    "theme-light-blue": "rust/target/showcase/frames/themes/007.png",
+    "theme-light-teal": "rust/target/showcase/frames/themes/008.png",
+    "theme-dark-purple": "rust/target/showcase/frames/themes/010.png",
+    "theme-dark-amber": "rust/target/showcase/frames/themes/011.png",
+    "theme-dark-pink": "rust/target/showcase/frames/themes/012.png",
+    "theme-dark-blue": "rust/target/showcase/frames/themes/013.png"
+  },
+  "crops": {
+    "crop-assistant": {
+      "source": "docs/images/hero-dark.png",
+      "box_left_top_right_bottom": [
+        15,
+        60,
+        760,
+        600
+      ],
+      "size": [
+        745,
+        540
+      ]
+    },
+    "crop-review": {
+      "source": "docs/images/review-dark.png",
+      "box_left_top_right_bottom": [
+        505,
+        60,
+        1255,
+        700
+      ],
+      "size": [
+        750,
+        640
+      ]
+    },
+    "crop-board": {
+      "source": "docs/images/board-light.png",
+      "box_left_top_right_bottom": [
+        160,
+        350,
+        1440,
+        650
+      ],
+      "size": [
+        1280,
+        300
+      ]
+    },
+    "crop-palette": {
+      "source": "docs/images/palette-dark.png",
+      "box_left_top_right_bottom": [
+        400,
+        120,
+        1200,
+        740
+      ],
+      "size": [
+        800,
+        620
+      ]
+    },
+    "crop-preview": {
+      "source": "docs/images/preview-devtools.png",
+      "box_left_top_right_bottom": [
+        0,
+        40,
+        900,
+        790
+      ],
+      "size": [
+        900,
+        750
+      ]
+    }
+  }
+}

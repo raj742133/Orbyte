@@ -1,0 +1,424 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T05:38:16.177502Z",
+  "title": "Design System: Orbyte Website",
+  "extensions": {
+    "colorMeta": {
+      "orbit-blue": {
+        "role": "primary",
+        "displayName": "Orbit Blue",
+        "canonical": "#185bc5",
+        "tonalRamp": [
+          "#0b2552",
+          "#0f3d8a",
+          "#144a9e",
+          "#185bc5",
+          "#4a82d6",
+          "#7fa6e3",
+          "#b7cdf0",
+          "#e6eefb"
+        ]
+      },
+      "link-blue": {
+        "role": "primary",
+        "displayName": "Link Blue",
+        "canonical": "#1450b0",
+        "tonalRamp": [
+          "#0a2a5c",
+          "#0e3c85",
+          "#1450b0",
+          "#2f69c2",
+          "#5c8bd3",
+          "#8fb0e2",
+          "#c3d5f0",
+          "#e8eff9"
+        ]
+      },
+      "drift-blue": {
+        "role": "secondary",
+        "displayName": "Drift Blue",
+        "canonical": "#2a6fe0",
+        "tonalRamp": [
+          "#0f2a5a",
+          "#173f8c",
+          "#1f55bd",
+          "#2a6fe0",
+          "#5a8fe8",
+          "#8bb0ef",
+          "#bcd0f6",
+          "#e8effc"
+        ]
+      },
+      "drift-violet": {
+        "role": "secondary",
+        "displayName": "Drift Violet",
+        "canonical": "#6a5cff",
+        "tonalRamp": [
+          "#1e1a5c",
+          "#322a9c",
+          "#4a3fd6",
+          "#6a5cff",
+          "#8c82ff",
+          "#aea7ff",
+          "#d0ccff",
+          "#eeedff"
+        ]
+      },
+      "drift-cyan": {
+        "role": "secondary",
+        "displayName": "Drift Cyan",
+        "canonical": "#12a9d8",
+        "tonalRamp": [
+          "#06384a",
+          "#0a5a78",
+          "#0d7fa3",
+          "#12a9d8",
+          "#4cc0e3",
+          "#85d3ec",
+          "#bde7f4",
+          "#e8f6fb"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#0c1424",
+        "tonalRamp": [
+          "#0c1424",
+          "#1f2a40",
+          "#343f58",
+          "#46506a",
+          "#5b6680",
+          "#8a93a8",
+          "#c4cad6",
+          "#f3f6fb"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2",
+        "canonical": "#46506a",
+        "tonalRamp": [
+          "#0c1424",
+          "#1f2a40",
+          "#2f3a52",
+          "#46506a",
+          "#5f6a84",
+          "#8590a8",
+          "#b9c1d2",
+          "#e6eaf2"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Ink 3",
+        "canonical": "#5b6680",
+        "tonalRamp": [
+          "#0c1424",
+          "#25304a",
+          "#3f4a64",
+          "#5b6680",
+          "#76809a",
+          "#98a1b6",
+          "#c5cbd9",
+          "#eceff5"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0c1424",
+          "#46506a",
+          "#8a93a8",
+          "#c4cad6",
+          "#e1e7f0",
+          "#f3f6fb",
+          "#f9fbfd",
+          "#ffffff"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Soft",
+        "canonical": "#f3f6fb",
+        "tonalRamp": [
+          "#46506a",
+          "#8a93a8",
+          "#b6c4dc",
+          "#d3ddee",
+          "#e6edf8",
+          "#eef2f9",
+          "#f3f6fb",
+          "#f9fbfd"
+        ]
+      },
+      "soft-2": {
+        "role": "neutral",
+        "displayName": "Soft 2",
+        "canonical": "#e6edf8",
+        "tonalRamp": [
+          "#46506a",
+          "#8a93a8",
+          "#b6c4dc",
+          "#cfdaee",
+          "#dbe4f3",
+          "#e6edf8",
+          "#eff3fa",
+          "#f7f9fd"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#e1e7f0",
+        "tonalRamp": [
+          "#46506a",
+          "#8a93a8",
+          "#b6c4dc",
+          "#cdd6e6",
+          "#d8dfeb",
+          "#e1e7f0",
+          "#eef2f7",
+          "#f7f9fc"
+        ]
+      },
+      "orbit-blue-deep": {
+        "role": "primary",
+        "displayName": "Orbit Blue Deep",
+        "canonical": "#0f3d8a",
+        "tonalRamp": [
+          "#071f47",
+          "#0a2b66",
+          "#0f3d8a",
+          "#1550b0",
+          "#3d74c8",
+          "#7099dc",
+          "#a8c0ec",
+          "#e0eaf8"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Home hero h1 only, Barlow 800."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section h2."
+      },
+      "statement": {
+        "displayName": "Statement",
+        "purpose": "Word-reveal paragraph."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "h3, step titles, wordmark."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "Paragraph under each headline, Ink 2."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running copy, 65ch max."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Buttons, tabs, chips."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Code, hashes, commands, key caps."
+      }
+    },
+    "shadows": [
+      {
+        "name": "window",
+        "value": "0 0 0 1px rgb(12 20 36 / 0.08), 0 2px 4px rgb(12 20 36 / 0.04), 0 24px 48px -20px rgb(12 20 36 / 0.32)",
+        "purpose": "Screenshot window frames."
+      },
+      {
+        "name": "button-lift",
+        "value": "0 12px 24px -12px rgb(12 20 36 / 0.6)",
+        "purpose": "Dark button hover."
+      },
+      {
+        "name": "mark-glow",
+        "value": "0 10px 24px -10px rgb(24 91 197 / 0.6)",
+        "purpose": "Hero logo tile."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Buttons, reveals, tour cross-fade, clip-path reveal."
+      },
+      {
+        "name": "tour-fade",
+        "value": "opacity 0.7s var(--ease)",
+        "purpose": "Tour stage image cross-fade."
+      },
+      {
+        "name": "tour-progress",
+        "value": "3.4s linear scaleX fill",
+        "purpose": "Active tab progress bar before auto-advance."
+      },
+      {
+        "name": "reveal-up",
+        "value": "opacity+translateY(18px) 0.7s var(--ease), stagger 0.08s",
+        "purpose": "Feature copy reveal."
+      },
+      {
+        "name": "media-clip",
+        "value": "clip-path inset(10% 5% 0 5% round 14px) to inset(0 round 14px), 1s var(--ease)",
+        "purpose": "Feature screenshot reveal."
+      },
+      {
+        "name": "statement-word",
+        "value": "opacity 0.16 to 1, 0.35s ease, driven by scroll",
+        "purpose": "Word-reveal statement."
+      },
+      {
+        "name": "grad-shift",
+        "value": "background-position 200% 0, 9s linear infinite",
+        "purpose": "Gradient headline word."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "all of the above disabled; content static and visible",
+        "purpose": "prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "md",
+        "value": "860px"
+      },
+      {
+        "name": "sm",
+        "value": "520px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Dark Button",
+      "kind": "button",
+      "refersTo": "button-dark",
+      "description": "Primary action, ink pill.",
+      "html": "<a class=\"ds-btn-dark\" href=\"#\">Download for Windows</a>",
+      "css": ".ds-btn-dark{display:inline-flex;align-items:center;justify-content:center;height:50px;padding:0 24px;border-radius:999px;background:var(--text,#0c1424);color:#fff;font:600 1.0625rem/1 var(--sans,Barlow,system-ui,sans-serif);text-decoration:none;transition:transform .2s cubic-bezier(.16,1,.3,1),box-shadow .2s}.ds-btn-dark:hover{transform:translateY(-2px);box-shadow:0 12px 24px -12px rgb(12 20 36/.6)}.ds-btn-dark:focus-visible{outline:2px solid #185bc5;outline-offset:3px}.ds-btn-dark:active{transform:scale(.97)}"
+    },
+    {
+      "name": "Soft Button",
+      "kind": "button",
+      "refersTo": "button-soft",
+      "description": "Secondary pill.",
+      "html": "<a class=\"ds-btn-soft\" href=\"#\">See features</a>",
+      "css": ".ds-btn-soft{display:inline-flex;align-items:center;justify-content:center;height:50px;padding:0 24px;border-radius:999px;background:#f3f6fb;color:#0c1424;font:600 1.0625rem/1 Barlow,system-ui,sans-serif;text-decoration:none;transition:background .2s}.ds-btn-soft:hover{background:#e6edf8}.ds-btn-soft:focus-visible{outline:2px solid #185bc5;outline-offset:3px}.ds-btn-soft:active{transform:scale(.97)}"
+    },
+    {
+      "name": "Tour Tabs",
+      "kind": "chip",
+      "refersTo": "tab",
+      "description": "Pill tabs under the tour stage; selected is ink with a cyan progress bar.",
+      "html": "<div class=\"ds-tabs\"><button class=\"ds-tab\" aria-selected=\"true\">Code</button><button class=\"ds-tab\" aria-selected=\"false\">Assistant</button></div>",
+      "css": ".ds-tabs{display:flex;gap:8px}.ds-tab{position:relative;overflow:hidden;border:0;height:38px;padding:0 18px;border-radius:999px;background:#f3f6fb;color:#46506a;font:600 .9375rem/1 Barlow,system-ui,sans-serif;cursor:pointer}.ds-tab:hover{background:#e6edf8;color:#0c1424}.ds-tab:focus-visible{outline:2px solid #185bc5;outline-offset:3px}.ds-tab[aria-selected=true]{background:#0c1424;color:#fff}.ds-tab[aria-selected=true]::after{content:\"\";position:absolute;left:0;bottom:0;height:3px;width:100%;background:#12a9d8}"
+    },
+    {
+      "name": "Look Chip",
+      "kind": "chip",
+      "refersTo": "swatch-chip",
+      "description": "Theme and accent picker chip.",
+      "html": "<button class=\"ds-sw\" aria-pressed=\"true\"><i style=\"background:#2a6fe0\"></i>Light · blue</button>",
+      "css": ".ds-sw{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 10px;border-radius:999px;border:1px solid #e1e7f0;background:#fff;color:#0c1424;font:600 .9375rem/1 Barlow,system-ui,sans-serif;cursor:pointer}.ds-sw i{width:20px;height:20px;border-radius:50%;border:2px solid rgb(12 20 36/.12)}.ds-sw:hover{background:#f3f6fb}.ds-sw:focus-visible{outline:2px solid #185bc5;outline-offset:3px}.ds-sw[aria-pressed=true]{border-color:#0c1424;background:#f3f6fb}"
+    },
+    {
+      "name": "Product Window",
+      "kind": "card",
+      "refersTo": "",
+      "description": "Screenshot frame with layered window shadow.",
+      "html": "<div class=\"ds-win\"><div class=\"ds-win-body\">Screenshot</div></div>",
+      "css": ".ds-win{border-radius:12px;overflow:hidden;background:#111;box-shadow:0 0 0 1px rgb(12 20 36/.08),0 2px 4px rgb(12 20 36/.04),0 24px 48px -20px rgb(12 20 36/.32)}.ds-win-body{aspect-ratio:1400/875;display:grid;place-items:center;color:#8a93a8;font:400 .9375rem Barlow,sans-serif}"
+    },
+    {
+      "name": "CTA Panel with Checksum",
+      "kind": "card",
+      "refersTo": "cta-panel",
+      "description": "Closing download panel with the SHA-256 row.",
+      "html": "<div class=\"ds-cta\"><h2>Download Orbyte</h2><div class=\"ds-hash\"><span>SHA-256</span><code>3e8cdc72...58e2</code><button class=\"ds-copy\">Copy</button></div></div>",
+      "css": ".ds-cta{border-radius:28px;background:#f3f6fb;border:1px solid #e1e7f0;padding:48px 32px;text-align:center;font-family:Barlow,system-ui,sans-serif;color:#0c1424}.ds-cta h2{margin:0 0 14px;font-size:2rem;font-weight:700;letter-spacing:-.025em}.ds-hash{display:flex;gap:10px;justify-content:center;align-items:center;color:#5b6680;font-size:.9375rem}.ds-hash code{background:#fff;border:1px solid #e1e7f0;border-radius:10px;padding:8px 12px;color:#46506a;font:400 .8125rem JetBrains Mono,monospace}.ds-copy{border:1px solid #e1e7f0;background:#fff;border-radius:999px;height:34px;padding:0 14px;font:600 .875rem Barlow,sans-serif;color:#0c1424;cursor:pointer}.ds-copy:hover{background:#e6edf8}.ds-copy:focus-visible{outline:2px solid #185bc5;outline-offset:3px}"
+    },
+    {
+      "name": "Dark Code Block",
+      "kind": "custom",
+      "refersTo": "code-block",
+      "description": "Ink command block.",
+      "html": "<pre class=\"ds-cmd\">git clone https://github.com/raj742133/Orbyte</pre>",
+      "css": ".ds-cmd{margin:0;background:#0c1424;color:#e6edf8;border-radius:14px;padding:18px 20px;overflow-x:auto;font:400 .9rem/1.7 JetBrains Mono,ui-monospace,monospace}"
+    },
+    {
+      "name": "Key Cap",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Keyboard shortcut cap.",
+      "html": "<kbd class=\"ds-kbd\">Ctrl</kbd>+<kbd class=\"ds-kbd\">Shift</kbd>+<kbd class=\"ds-kbd\">P</kbd>",
+      "css": ".ds-kbd{font:600 .82em/1 JetBrains Mono,monospace;background:#f3f6fb;border:1px solid #e1e7f0;border-bottom-width:2px;border-radius:6px;padding:3px 6px;color:#0c1424;white-space:nowrap}"
+    },
+    {
+      "name": "Gradient Word Headline",
+      "kind": "custom",
+      "refersTo": "display",
+      "description": "Hero headline with the single animated gradient word.",
+      "html": "<h1 class=\"ds-h1\">Agents propose.<br><span class=\"ds-grad\">You decide.</span></h1>",
+      "css": ".ds-h1{margin:0;font:800 3.5rem/.98 Barlow,system-ui,sans-serif;letter-spacing:-.03em;color:#0c1424}.ds-grad{background:linear-gradient(90deg,#2a6fe0,#6a5cff,#12a9d8,#2a6fe0);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Orbit Chart",
+    "overview": "A pale technical chart on which one blue planet and its orbit are the only drawn things. The page is a calm white field, divided by hairlines, with real product screenshots as the evidence. Colour is rationed: ink for text and actions, Orbyte blue for emphasis, and a blue-violet-cyan gradient reserved for a single word and the hero's orbiting dashes. The site follows Drift's structure; the identity layer (blue, Barlow, the orbit canvas) is Orbyte's own.",
+    "keyCharacteristics": [
+      "White ground, hairline #e1e7f0 section dividers, no card shadows except around product windows.",
+      "Black (ink) pill buttons; soft-blue pills for secondary actions.",
+      "Barlow 800 display at tight tracking; JetBrains Mono only for code, hashes and key caps.",
+      "Product screenshots in a \"window\" frame (12px radius, layered shadow) carry the proof.",
+      "Motion is reveal and cross-fade only, all gated by prefers-reduced-motion."
+    ],
+    "rules": [
+      {
+        "name": "The One Gradient Rule",
+        "body": "The gradient appears on one word per page headline (animated shift, 9s) and in the hero canvas dashes. It does not fill buttons, panels, borders or backgrounds.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Action Rule",
+        "body": "The primary action is always an ink pill; blue is for emphasis and focus, never for the main button.",
+        "section": "colors"
+      },
+      {
+        "name": "The Window-Only Shadow Rule",
+        "body": "Shadows belong to screenshots and the lifted main button. Cards, panels and chips are bordered, not shadowed.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the main action an ink (#0c1424) pill, 50px tall, with Soft pill as the secondary.",
+      "Do separate sections with 1px #e1e7f0 hairlines on the white ground.",
+      "Do frame every product screenshot in the .win window shadow and pair it with an honest caption.",
+      "Do gate every reveal, cross-fade, gradient shift and canvas animation behind prefers-reduced-motion and keep content visible without JS.",
+      "Do use Ink 3 (#5b6680) as the lightest text colour on white.",
+      "Do keep copy plain and concrete, and claim only what PRODUCT.md supports."
+    ],
+    "donts": [
+      "Don't spread the gradient beyond one headline word and the hero dashes.",
+      "Don't add shadows to cards, chips or panels; use a border.",
+      "Don't introduce a second display face or system-font headlines.",
+      "Don't add icons as glyph characters; only inline stroked SVG.",
+      "Don't animate layout properties; reveals use opacity, transform, clip-path only."
+    ]
+  }
+}

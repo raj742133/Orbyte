@@ -1,0 +1,72 @@
+---
+import Base from '../layouts/Base.astro';
+
+const DOWNLOAD = 'https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe';
+const SHA = '3e8cdc725571af83e3d317266f1e0d6a2556f832e196f29cdd549c2a3af058e2';
+---
+<Base
+  title="Download Orbyte for Windows"
+  description="Download the Orbyte installer for Windows 10 and 11 (31 MB, per-user, no admin prompt), with the SHA-256 checksum and install notes."
+  path="/download/"
+>
+  <div class="wrap">
+    <header class="page-head">
+      <h1>Download <span class="grad">Orbyte</span></h1>
+      <p class="lede">One installer for Windows 10 and 11. It installs for your user only, so there is no admin prompt.</p>
+      <div class="actions" style="justify-content:flex-start;margin-top:28px">
+        <a class="btn btn-dark" href={DOWNLOAD}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+          Download Orbyte-Setup.exe
+        </a>
+        <a class="btn btn-soft" href="https://github.com/raj742133/Orbyte/releases">All versions</a>
+      </div>
+    </header>
+
+    <div class="facts">
+      <dl class="rows">
+        <div><dt>Version</dt><dd>0.1.0, released 16 December 2026</dd></div>
+        <div><dt>Size</dt><dd>30.8 MB</dd></div>
+        <div><dt>System</dt><dd>Windows 10 or 11, 64-bit. The window uses Microsoft WebView2, which is part of Windows 11; the installer tells you if an older Windows 10 is missing it.</dd></div>
+        <div><dt>SHA-256</dt><dd><span class="hash" style="justify-content:flex-start;margin:0"><code>{SHA}</code><button type="button" class="copy-btn" data-copy={SHA}>Copy</button></span></dd></div>
+        <div><dt>Signed</dt><dd>Not yet. Windows SmartScreen may say “unknown publisher”.</dd></div>
+      </dl>
+    </div>
+
+    <section class="group" style="margin-top:56px" id="install">
+      <h2>Install<small>Three steps, about a minute.</small></h2>
+      <ol class="steps">
+        <li><div><h3>Run the installer</h3><p class="muted">Open <code>Orbyte-Setup.exe</code>. It installs into <code>%LOCALAPPDATA%\Programs\Orbyte</code> and adds a Start menu shortcut and an uninstall entry.</p></div></li>
+        <li><div><h3>Get past SmartScreen</h3><p class="muted">If Windows says it protected your PC, choose <strong>More info</strong>, then <strong>Run anyway</strong>. The checksum above lets you confirm the file first: run <code>Get-FileHash .\Orbyte-Setup.exe</code> in PowerShell and compare.</p></div></li>
+        <li><div><h3>Connect an agent</h3><p class="muted">Install <a href="https://docs.anthropic.com/en/docs/claude-code">Claude Code</a> or the Antigravity CLI and sign in to it. Orbyte finds the tool by itself; press <strong>Connect</strong> in the Assistant.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="group" id="data">
+      <h2>Your data<small>Kept on your PC.</small></h2>
+      <dl class="rows">
+        <div><dt>Where</dt><dd>Settings, chats and project memory live in <code>%APPDATA%\orbyte-ide</code>. Secrets are encrypted with Windows DPAPI.</dd></div>
+        <div><dt>Uninstalling</dt><dd>Removes the program and shortcut and keeps that folder, so a reinstall picks up where you left off.</dd></div>
+        <div><dt>Updates</dt><dd>Settings, then <strong>Check for updates</strong>, asks GitHub for a newer release. <strong>Install</strong> downloads it, asks once more and runs it. Nothing happens until you press the button.</dd></div>
+        <div><dt>Agents</dt><dd>Orbyte sends your prompts and the context you choose to the agent you picked, through its own tool. Nothing else leaves your PC.</dd></div>
+      </dl>
+    </section>
+
+    <section class="group" id="source">
+      <h2>Build from source<small>Windows, Node 24 and Rust.</small></h2>
+      <pre class="cmd">git clone https://github.com/raj742133/Orbyte
+cd Orbyte
+npm ci
+bash rust/scripts/sherpa-libs.sh
+npm run dev</pre>
+    </section>
+
+    <section class="group" id="later">
+      <h2>Not there yet<small>So you are not surprised.</small></h2>
+      <dl class="rows">
+        <div><dt>Windows only</dt><dd>No macOS or Linux builds for now.</dd></div>
+        <div><dt>No code signing</dt><dd>That is why SmartScreen asks.</dd></div>
+        <div><dt>Providers</dt><dd>Claude Code and Antigravity work today. Codex and Hugging Face are planned.</dd></div>
+      </dl>
+    </section>
+  </div>
+</Base>

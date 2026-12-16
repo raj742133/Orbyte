@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base
+  title="Changelog: Orbyte"
+  description="What changed in each Orbyte release."
+  path="/changelog/"
+>
+  <div class="wrap">
+    <header class="page-head">
+      <h1>Changelog</h1>
+      <p class="lede">What changed in each release. Newest first.</p>
+    </header>
+
+    <section class="rel" id="v0-1-0">
+      <div>
+        <time datetime="2026-12-16">16 December 2026</time>
+        <span class="tag">0.1.0</span>
+      </div>
+      <div>
+        <h2 style="font-size:clamp(1.75rem,3vw,2.25rem)">The first release as a native Windows app</h2>
+        <p class="lede" style="margin-top:12px">Orbyte now runs on Tauri 2 with a Rust backend instead of Electron. The interface and the features are the ones you would expect; what changed is underneath.</p>
+        <ul>
+          <li><strong>One installer.</strong> A 31 MB per-user installer with a Start menu shortcut and an uninstall entry. No admin prompt.</li>
+          <li><strong>Agents.</strong> Claude Code and Antigravity on your own sign-in, with patches you approve change by change, Missions in Git worktrees, the Flight Recorder, Proof Mode, project memory and skills.</li>
+          <li><strong>Live Preview.</strong> Your dev server in a private window that cannot reach Orbyte, with DevTools docked underneath.</li>
+          <li><strong>Frameless window.</strong> A custom title bar with its own minimise, maximise and close buttons, and a see-through option on Windows 11.</li>
+          <li><strong>Voice.</strong> Dictation and voice commands run on your PC with Parakeet.</li>
+          <li><strong>Deleting goes to the Recycle Bin</strong>, including removing a project’s memory.</li>
+          <li><strong>Fixed.</strong> Pressing + quickly could reuse a project that was still opening instead of making a new one.</li>
+          <li><strong>Tested.</strong> 488 Rust tests, and 105 interface tests that drive the real app. The installer was installed, launched and uninstalled cleanly before release.</li>
+        </ul>
+        <p class="muted" style="margin-top:18px">Not yet: code signing, macOS and Linux builds, Codex and Hugging Face providers, background updates.</p>
+        <p style="margin-top:22px"><a class="btn btn-dark btn-sm" href="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe">Download 0.1.0</a></p>
+      </div>
+    </section>
+  </div>
+</Base>

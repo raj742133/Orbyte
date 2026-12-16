@@ -1,0 +1,177 @@
+---
+import Base from '../layouts/Base.astro';
+import Orbit from '../components/Orbit.astro';
+
+const DOWNLOAD = 'https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe';
+
+const statement = 'Orbyte is a Windows workspace where agents propose and you decide. Every edit is a patch you approve, every run is recorded, and the editor, terminal, preview and boards sit in one window.';
+const hl = new Set(['propose', 'decide.']);
+const words = statement.split(' ');
+
+// The stage opens on the promise: the patch waiting for approval.
+const tour = [
+  { src: 'app-review', label: 'Approve', cap: 'Three changes to cart.ts, each one yours to keep or drop. Nothing is written until you approve.' },
+  { src: 'tour-code', label: 'Code', cap: 'The editor, with the agent’s answer beside the file it changed.' },
+  { src: 'tour-assistant', label: 'Assistant', cap: 'The Assistant view: the conversation, the project’s context and past chats.' },
+  { src: 'tour-board', label: 'Board', cap: 'Boards: diagrams saved as files in your project.' },
+  { src: 'tour-extensions', label: 'Extensions', cap: 'Extensions: 27 editor tools, each one a switch.' },
+  { src: 'tour-agent', label: 'Agent layout', cap: 'The Agent layout puts chats first and projects down the side.' },
+];
+
+const looks = [
+  { id: 'light-blue', label: 'Light · blue', dot: '#2a6fe0' },
+  { id: 'light-teal', label: 'Light · teal', dot: '#1fb7a6' },
+  { id: 'dark-purple', label: 'Dark · purple', dot: '#8b5cf6' },
+  { id: 'dark-amber', label: 'Dark · amber', dot: '#f0b429' },
+  { id: 'dark-pink', label: 'Dark · pink', dot: '#ec5b8f' },
+  { id: 'dark-blue', label: 'Dark · blue', dot: '#4d8dff' },
+];
+const arrow = '<svg class="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
+---
+<Base
+  title="Orbyte: an AI coding workspace for Windows"
+  description="Orbyte is a Windows coding workspace where AI agents propose and you decide: patches you approve change by change, your own Claude Code and Antigravity sign-in, an isolated live preview, boards and voice, in one window."
+  path="/"
+>
+  <section class="hero">
+    <Orbit />
+    <div class="wrap inner">
+      <img class="mark" src="/icon.png" width="64" height="64" alt="" />
+      <h1>Agents propose.<br /><span class="grad">You decide.</span></h1>
+      <div class="actions">
+        <a class="btn btn-soft" href="/features/">See features</a>
+        <a class="btn btn-dark" href={DOWNLOAD}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+          Download for Windows
+        </a>
+      </div>
+      <small>Windows 10 or 11, 64-bit. Not code-signed yet. Bring your own Claude Code or Antigravity <span class="nw">sign-in.</span></small>
+    </div>
+  </section>
+
+  <section class="stage" id="tour" aria-label="Orbyte, a tour of the app">
+    <div class="wrap">
+      <figure class="win tour">
+        {tour.map((t, i) => <img src={`/img/${t.src}.webp`} width="1400" height="875" alt={`Orbyte, ${t.label} view`} loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : undefined} class={i === 0 ? 'on' : ''} aria-hidden={i === 0 ? 'false' : 'true'} />)}
+      </figure>
+      <div class="tabs" role="group" aria-label="Views">
+        {tour.map((t, i) => <button class="tab" type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-cap={t.cap}>{t.label}</button>)}
+        <button class="pause" type="button" aria-label="Pause the tour">
+          <svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          <svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>
+        </button>
+      </div>
+      <p class="cap" id="tour-cap">{tour[0]!.cap}</p>
+    </div>
+  </section>
+
+  <section class="statement" aria-label="What Orbyte is">
+    <div class="wrap">
+      <p>{words.map((w, i) => <><span class:list={['w', { hl: hl.has(w) }]}>{w}</span>{i < words.length - 1 ? ' ' : ''}</>)}</p>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <section class="feat" id="agents">
+      <div class="copy">
+        <h2>Bring the agent you already use</h2>
+        <p class="lede">Orbyte runs the Claude Code and Antigravity command-line tools on your PC, with their own sign-in. It never sees your password or token, and each run uses the plan or key that tool is signed in with.</p>
+        <p>Pick the agent, model and effort for each chat. Fork a chat from any answer, or ask a quick question in a side chat without losing your place.</p>
+        <a class="more" href="/features/#agents">About agents <Fragment set:html={arrow} /></a>
+      </div>
+      <figure class="media rv">
+        <div class="win"><img src="/img/crop-assistant.webp" width="745" height="540" loading="lazy" alt="The Assistant explaining its change in the sidebar, beside cart.ts in the editor" /></div>
+        <figcaption>The agent explains its change beside the file. Detail from a demo project; the reply is scripted.</figcaption>
+      </figure>
+    </section>
+
+    <section class="feat flip" id="patches">
+      <div class="copy">
+        <h2>Approve it change by change</h2>
+        <p class="lede">Every edit opens as a side-by-side diff with a checkbox for each change. Keep what you want, then Approve. Reject throws the patch away.</p>
+        <p>Files are checked again before anything is written, so an edit you made meanwhile is never overwritten. Approving a diff approves that diff only: not a command, not network access, not a push.</p>
+        <a class="more" href="/features/#patches">About patches <Fragment set:html={arrow} /></a>
+      </div>
+      <figure class="media rv">
+        <div class="win"><img src="/img/crop-review.webp" width="750" height="640" loading="lazy" alt="A proposed edit to src/cart.ts: three changes, each with a checkbox, and Approve and Reject buttons" /></div>
+        <figcaption>Three changes to cart.ts, each one yours to keep or drop.</figcaption>
+      </figure>
+    </section>
+
+    <section class="feat" id="preview">
+      <div class="copy">
+        <h2>See it run, safely</h2>
+        <p class="lede">Live Preview starts your dev server and opens the page in its own private window, one that cannot reach Orbyte or its data.</p>
+        <p>DevTools dock underneath, console errors are collected for the agent, and closing the window stops the server. There is also a built-in browser with real tabs.</p>
+        <a class="more" href="/features/#preview">About preview <Fragment set:html={arrow} /></a>
+      </div>
+      <figure class="media rv">
+        <div class="win"><img src="/img/crop-preview.webp" width="900" height="750" loading="lazy" alt="A demo shop in the Orbyte Preview window with DevTools docked below" /></div>
+        <figcaption>The demo shop in Live Preview, DevTools docked below. Detail of the window.</figcaption>
+      </figure>
+    </section>
+
+    <section class="feat flip" id="boards">
+      <div class="copy">
+        <h2>Ask it to draw the flow</h2>
+        <p class="lede">Boards are Excalidraw diagrams saved as files in your project, so they travel with your code and your Git history.</p>
+        <p>Agents can draw a flow on a board for you to edit. Next to them sit notes, a Today list and a to-do list for each project.</p>
+        <a class="more" href="/features/#voice">About boards and notes <Fragment set:html={arrow} /></a>
+      </div>
+      <figure class="media rv">
+        <div class="win"><img src="/img/crop-board.webp" width="1280" height="300" loading="lazy" alt="A checkout flow on a Board: Browse, Add to cart, Over $100, 10% off or Full price, Checkout" /></div>
+        <figcaption>A checkout flow on a Board, saved in the project’s drawings folder.</figcaption>
+      </figure>
+    </section>
+
+    <section class="feat" id="keys">
+      <div class="copy">
+        <h2>Everything by name, or by voice</h2>
+        <p class="lede"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> runs any command. <kbd>Alt</kbd>+<kbd>Space</kbd> takes plain words. Hold <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>, say what you want, let go.</p>
+        <p>Voice runs on your PC with the Parakeet model. No audio leaves the computer.</p>
+        <a class="more" href="/features/#voice">About voice <Fragment set:html={arrow} /></a>
+      </div>
+      <figure class="media rv">
+        <div class="win"><img src="/img/crop-palette.webp" width="800" height="620" loading="lazy" alt="The command palette listing File, View, Go to and Search commands with their shortcuts" /></div>
+        <figcaption>The command palette, filtered as you type.</figcaption>
+      </figure>
+    </section>
+
+    <section class="feat flip" id="look">
+      <div class="copy">
+        <h2>Light, dark, and your colour</h2>
+        <p class="lede">Two layouts, light or dark or system, eight accent colours, a background image, and a see-through window on Windows 11.</p>
+        <div class="swatches" role="group" aria-label="Theme and accent">
+          {looks.map((l, i) => <button type="button" class="sw" aria-pressed={i === 0 ? 'true' : 'false'}><i style={`background:${l.dot}`}></i>{l.label}</button>)}
+        </div>
+      </div>
+      <figure class="media rv">
+        <div class="win look" id="look-shots">
+          {looks.map((l, i) => <img src={`/img/theme-${l.id}.webp`} width="1400" height="875" loading="lazy" alt={`Orbyte in the ${l.label.replace(' · ', ' theme, ')} accent`} class={i === 0 ? 'on' : ''} />)}
+        </div>
+        <figcaption>Real screenshots: pick a theme and accent.</figcaption>
+      </figure>
+    </section>
+  </div>
+
+  <section class="cta">
+    <div class="wrap">
+      <div class="panel">
+        <h2>Download Orbyte</h2>
+        <p class="lede">A 31 MB installer for Windows 10 and 11. It installs for your user, with no admin prompt.</p>
+        <div class="actions">
+          <a class="btn btn-dark" href={DOWNLOAD}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+            Download for Windows
+          </a>
+          <a class="btn btn-soft" href="/download/">Checksum and install notes</a>
+        </div>
+        <p class="muted" style="margin:22px auto 0">Not code-signed yet, so Windows SmartScreen may ask: choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style is:global>
+  kbd { font: 600 0.82em/1 var(--mono); background: var(--soft); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 3px 6px; color: var(--text); white-space: nowrap; }
+</style>

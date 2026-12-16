@@ -1,0 +1,182 @@
+---
+import '../styles/site.css';
+
+interface Props { title: string; description: string; path?: string; }
+const { title, description, path = '/' } = Astro.props;
+const site = (Astro.site ?? new URL('https://orbyte.vercel.app')).toString().replace(/\/$/, '');
+const url = site + path;
+const here = path.replace(/\/$/, '');
+const nav = [
+  { href: '/features/', label: 'Features' },
+  { href: '/download/', label: 'Download' },
+  { href: '/changelog/', label: 'Changelog' },
+];
+const VERSION = '0.1.0';
+---
+<!doctype html>
+<html lang="en" data-v={VERSION}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="canonical" href={url} />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={site + '/og.png'} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" href="/fonts/barlow-400-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/barlow-800-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script is:inline>
+      document.documentElement.classList.add('js');
+      try { if (localStorage.getItem('orbyte.announce') === document.documentElement.dataset.v) document.documentElement.classList.add('no-announce'); } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <div class="announce">
+      <div class="wrap">
+        <p>New: Orbyte {VERSION}, the first release of the Windows app. <a href="/changelog/">Read the changelog<svg class="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></p>
+        <button type="button" id="announce-x" aria-label="Dismiss this announcement"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </div>
+    <header class="site" id="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Orbyte, home"><img src="/icon.png" width="30" height="30" alt="" />Orbyte</a>
+        <nav id="nav" aria-label="Main">
+          {nav.map((n) => <a href={n.href} aria-current={here === n.href.replace(/\/$/, '') ? 'page' : undefined}>{n.label}</a>)}
+          <a href="https://github.com/raj742133/Orbyte">GitHub</a>
+        </nav>
+        <a class="btn btn-dark btn-sm" href="/download/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+          Download
+        </a>
+        <button class="menu-btn" id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </header>
+    <main id="content"><slot /></main>
+    <footer class="site">
+      <div class="wrap">
+        <div class="row">
+          <a class="brand" href="/"><img src="/icon.png" width="30" height="30" alt="" />Orbyte</a>
+          <a href="/features/">Features</a>
+          <a href="/download/">Download</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="https://github.com/raj742133/Orbyte">Source on GitHub</a>
+          <a href="https://github.com/raj742133/Orbyte/releases">All releases</a>
+        </div>
+        <p>Orbyte is an independent project. Claude Code is a product of Anthropic and Antigravity is a product of Google; Orbyte runs the command-line tools you have installed and never sees your sign-in.</p>
+      </div>
+    </footer>
+    <script>
+      const $ = (s: string, r: ParentNode = document) => r.querySelector(s);
+      const $$ = (s: string, r: ParentNode = document) => Array.from(r.querySelectorAll(s));
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // Announcement: dismissed per version.
+      $('#announce-x')?.addEventListener('click', () => {
+        document.documentElement.classList.add('no-announce');
+        try { localStorage.setItem('orbyte.announce', document.documentElement.dataset.v ?? ''); } catch {}
+      });
+
+      // Header border once scrolled; phone menu.
+      const head = $('header.site')!;
+      const onScroll = () => head.classList.toggle('scrolled', scrollY > 8);
+      addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+      const menu = $('#menu') as HTMLButtonElement | null;
+      const nav = $('#nav')!;
+      menu?.addEventListener('click', () => {
+        const open = nav.classList.toggle('open');
+        menu.setAttribute('aria-expanded', String(open));
+      });
+      nav.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) { nav.classList.remove('open'); menu?.setAttribute('aria-expanded', 'false'); } });
+      addEventListener('keydown', (e) => { if (e.key === 'Escape') { nav.classList.remove('open'); menu?.setAttribute('aria-expanded', 'false'); } });
+
+      // One reveal per element, staggered inside a row.
+      const rv = $$('.rv');
+      if (/[?&]static=1/.test(location.search) || !('IntersectionObserver' in window)) rv.forEach((el) => el.classList.add('in'));
+      else if (rv.length) {
+        const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+        rv.forEach((el) => io.observe(el));
+      }
+
+      // Statement: words light up as the section scrolls through the viewport.
+      const words = $$('.statement .w');
+      if (words.length && !reduce && !/[?&]static=1/.test(location.search)) {
+        const sec = $('.statement')!;
+        const paint = () => {
+          const r = sec.getBoundingClientRect();
+          const p = Math.min(1, Math.max(0, (innerHeight * 0.85 - r.top) / (r.height * 0.8 + innerHeight * 0.15)));
+          const n = Math.round(p * words.length);
+          words.forEach((w, i) => w.classList.toggle('on', i < n));
+        };
+        addEventListener('scroll', paint, { passive: true });
+        addEventListener('resize', paint);
+        paint();
+      } else words.forEach((w) => w.classList.add('on'));
+
+      // Stage tour: cross-fades real app screens. Plain buttons (aria-pressed); hidden frames leave the accessibility
+      // tree; hover, focus or the Pause button stops it; reduced motion starts stopped.
+      const tour = $('#tour');
+      if (tour) {
+        const imgs = $$('.tour img', tour) as HTMLImageElement[];
+        const tabs = $$('.tab', tour) as HTMLButtonElement[];
+        const pause = $('.pause', tour) as HTMLButtonElement | null;
+        const ms = 3400;
+        let i = 0, timer = 0;
+        const show = (n: number) => {
+          i = (n + imgs.length) % imgs.length;
+          imgs.forEach((im, k) => { im.classList.toggle('on', k === i); im.setAttribute('aria-hidden', String(k !== i)); });
+          tabs.forEach((t, k) => { t.setAttribute('aria-pressed', String(k === i)); if (k === i) { t.style.animation = 'none'; void t.offsetWidth; t.style.animation = ''; } });
+          const cap = $('#tour-cap'); if (cap) cap.textContent = tabs[i]?.dataset.cap ?? '';
+        };
+        const stop = () => { clearInterval(timer); tour.classList.add('paused'); };
+        const go = () => { clearInterval(timer); tour.classList.remove('paused'); if (!reduce) timer = window.setInterval(() => show(i + 1), ms); };
+        const setPaused = (on: boolean) => { tour.classList.toggle('still', on); pause?.setAttribute('aria-label', on ? 'Play the tour' : 'Pause the tour'); on ? stop() : go(); };
+        tabs.forEach((t, k) => t.addEventListener('click', () => { show(k); setPaused(true); }));
+        pause?.addEventListener('click', () => setPaused(!tour.classList.contains('still')));
+        tour.addEventListener('mouseenter', stop);
+        tour.addEventListener('mouseleave', () => { if (!tour.classList.contains('still')) go(); });
+        tour.addEventListener('focusin', stop);
+        if (reduce) setPaused(true);
+        const vis = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { if (!tour.classList.contains('still')) go(); } else clearInterval(timer); }), { threshold: 0.25 });
+        vis.observe(tour);
+        show(0);
+      }
+
+      // Look picker: real screenshots of each theme and accent.
+      const look = $('#look');
+      if (look) {
+        const imgs = $$('.look img', look) as HTMLImageElement[];
+        const sws = $$('.sw', look) as HTMLButtonElement[];
+        imgs.forEach((im, k) => im.setAttribute('aria-hidden', String(k !== 0)));
+        sws.forEach((s, k) => s.addEventListener('click', () => {
+          imgs.forEach((im, j) => { im.classList.toggle('on', j === k); im.setAttribute('aria-hidden', String(j !== k)); });
+          sws.forEach((o, j) => o.setAttribute('aria-pressed', String(j === k)));
+        }));
+      }
+
+      // Copy the checksum.
+      $$('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+        const btn = b as HTMLButtonElement;
+        const text = btn.dataset.copy ?? '';
+        const t = btn.textContent;
+        const done = (ok: boolean) => { btn.textContent = ok ? 'Copied' : 'Press Ctrl+C'; setTimeout(() => (btn.textContent = t), 1800); };
+        try { await navigator.clipboard.writeText(text); return done(true); } catch { /* fall back below */ }
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+        document.body.append(ta); ta.select();
+        let ok = false; try { ok = document.execCommand('copy'); } catch {}
+        ta.remove(); done(ok);
+      }));
+    </script>
+  </body>
+</html>

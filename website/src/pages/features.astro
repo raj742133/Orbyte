@@ -1,0 +1,126 @@
+---
+import Base from '../layouts/Base.astro';
+
+const DOWNLOAD = 'https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe';
+
+type Row = [string, string];
+const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
+  {
+    id: 'agents', title: 'Agents', blurb: 'Your agents, on your sign-in, with every run on the record.',
+    rows: [
+      ['Claude Code and Antigravity', 'Each runs as its own command-line tool with its own sign-in. “Sign in” opens their login in a terminal and “Connect” adds them. Orbyte never installs them and never reads their credentials.'],
+      ['Ask or Auto', 'Ask, the default, waits for your approval on every patch. Auto is opt-in for each run, bounded by time and tool calls, and offers “Undo this run” afterwards.'],
+      ['Chats that branch', '“Fork from here” on any answer starts a new chat from that point. “Ask in side chat” opens a drawer for a quick question without derailing the main one.'],
+      ['Missions', 'A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout.'],
+      ['Flight Recorder', 'Every run keeps a timeline of what was read, proposed, approved and run, with secrets redacted.'],
+      ['Proof Mode', 'Runs the project’s checks and marks a change passed, failed, skipped or unverified, with the evidence.'],
+      ['Project memory', 'Decisions and facts you approve are stored with the project and given to every run.'],
+      ['Skills', 'Agent Skills from GitHub are inspected without running anything, installed switched off, and enabled after you review them. A skill can never grant itself permissions.'],
+      ['Claude Code link', 'A Claude Code session in the terminal sees your open file and selection. Ctrl+Alt+K mentions the file to it.'],
+    ],
+  },
+  {
+    id: 'patches', title: 'Patches and Git', blurb: 'Nothing is written until you say so.',
+    rows: [
+      ['A diff for every edit', 'Edits open side by side, with a checkbox for each change. Keep what you want and Approve, or Reject the lot.'],
+      ['Checked before writing', 'Files are compared again first, so an edit you made meanwhile is never overwritten. Writes are atomic and keep your line endings.'],
+      ['Approval means one thing', 'Approving a diff approves that diff only. It does not allow a command, network access, a credential or a push.'],
+      ['Git', 'Diffs, staging, commit, amend, undo last commit, branches, publish, and a graph of the history.'],
+      ['Drafted commit messages', 'Orbyte can draft a message from your changes. It is only a draft: you press Commit.'],
+    ],
+  },
+  {
+    id: 'editing', title: 'Editing', blurb: 'A real editor, a real terminal.',
+    rows: [
+      ['Monaco editor', 'Tabs, Markdown preview, inline suggestions, go to line, word wrap and reopen-closed-tab.'],
+      ['Find anything', 'Ctrl+P goes to a file, Ctrl+Shift+F searches every file and Ctrl+Shift+P runs any command. Alt+Space takes plain words.'],
+      ['27 extensions', 'Orbyte’s own versions of Prettier, ESLint, ES7 React snippets, Auto Rename Tag, Path IntelliSense, Error Lens, a REST client, SQL tools and more. Each one is a switch.'],
+      ['Terminal', 'Real Windows terminals (ConPTY), PowerShell by default, several at once, with find and clickable links.'],
+      ['Problems', 'ESLint and TypeScript problems appear inline and in one list.'],
+    ],
+  },
+  {
+    id: 'preview', title: 'Preview and browser', blurb: 'See what the agent built without trusting it.',
+    rows: [
+      ['Live Preview', 'Starts your dev server and opens the page in its own private window with no access to Orbyte. DevTools dock underneath, console errors are collected for the agent, and closing the window stops the server.'],
+      ['Browser', 'A built-in browser with real tabs, history, and Ctrl+T, Ctrl+W and Ctrl+L, also while a page has focus.'],
+      ['Live Chrome', 'A real Chrome running in the background, streamed into Orbyte with your mouse and keys passed through, for pages that need a full browser. External sites are refused unless you allow them.'],
+    ],
+  },
+  {
+    id: 'voice', title: 'Voice, boards and notes', blurb: 'Think out loud, draw it, keep the notes.',
+    rows: [
+      ['Voice commands', 'Hold Ctrl+Alt+Space, say “open the Settings panel and turn on dark mode”, and let go. The Parakeet model runs on your PC; no audio leaves it.'],
+      ['Dictation', 'Dictate into the chat or your notes, with live partial text.'],
+      ['Boards', 'Excalidraw diagrams saved as .excalidraw files in your project. Agents can draw a flow on one for you to edit.'],
+      ['Notes', 'A notepad for every project, plus Today and a to-do list.'],
+    ],
+  },
+  {
+    id: 'yours', title: 'Make it yours', blurb: 'Two layouts, your colours.',
+    rows: [
+      ['IDE and Agent layouts', 'IDE puts the editor first. Agent puts chats first, with your projects down the side. Ctrl+Alt+L switches.'],
+      ['Themes', 'Light, dark or system, with eight accent colours: blue, red, green, purple, amber, pink, teal and mono.'],
+      ['Background and glass', 'A background image kept on your PC, and a see-through window on Windows 11.'],
+      ['Several projects', 'Open as many as you like, each in its own tab with its own colour. Ctrl+1 to Ctrl+9 switch.'],
+      ['Notifications', 'A Windows notification when a run finishes or an agent needs you, only while Orbyte is in the background.'],
+    ],
+  },
+  {
+    id: 'security', title: 'Under the hood', blurb: 'How Orbyte is built, and what it protects.',
+    rows: [
+      ['Rust and Tauri 2', 'The backend is Rust and the window is WebView2. The interface is React. The first versions ran on Electron; Orbyte now ships only the Rust app.'],
+      ['A small bridge', 'The interface has no Node or file access. It reaches the backend through one checked command that knows which view is calling and from where. Requests are validated on both sides.'],
+      ['Secrets', 'Stored with Windows DPAPI. That is encryption tied to your Windows account; it does not protect against other programs running as you.'],
+      ['Worktrees are not sandboxes', 'A Git worktree keeps changes apart from your checkout. It is not an operating-system sandbox, and Orbyte does not call it one.'],
+      ['Tested on the real app', '488 Rust tests, plus 105 interface tests that drive the real app with Playwright.'],
+    ],
+  },
+  {
+    id: 'later', title: 'Not there yet', blurb: 'What is missing today, stated plainly.',
+    rows: [
+      ['Code signing', 'The installer is not signed, so Windows SmartScreen asks before it runs.'],
+      ['Windows only', 'The code is cross-platform Rust, but only Windows builds are made and tested.'],
+      ['More providers', 'Codex and Hugging Face models are planned. Gradio and ZeroGPU providers are recognised but cannot run tasks yet.'],
+      ['Background updates', 'Updates are checked only when you press “Check for updates”.'],
+    ],
+  },
+];
+---
+<Base
+  title="Features: Orbyte, an AI coding workspace for Windows"
+  description="Everything Orbyte does: agents on your own sign-in, patches you approve change by change, Git, an editor and terminal, an isolated live preview, voice, boards and notes."
+  path="/features/"
+>
+  <div class="wrap">
+    <header class="page-head">
+      <h1>Features</h1>
+      <p class="lede">Everything in the 0.1.0 release, in plain words. Screenshots of the same features are on the <a href="/">home page</a>.</p>
+    </header>
+
+    {groups.map((g) => (
+      <section class="group" id={g.id}>
+        <h2>{g.title}<small>{g.blurb}</small></h2>
+        <dl class="rows">
+          {g.rows.map(([t, d]) => <div><dt>{t}</dt><dd>{d}</dd></div>)}
+        </dl>
+      </section>
+    ))}
+  </div>
+
+  <section class="cta">
+    <div class="wrap">
+      <div class="panel">
+        <h2>Try it on a real project</h2>
+        <p class="lede">The installer is 31 MB. Install it for your user, open a folder, and connect an agent.</p>
+        <div class="actions">
+          <a class="btn btn-dark" href={DOWNLOAD}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+            Download for Windows
+          </a>
+          <a class="btn btn-soft" href="/download/">Install notes</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>
