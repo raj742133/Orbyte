@@ -351,11 +351,19 @@ pub struct ContextService {
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Where `remove` moves `.orbyte/context` (recoverable), instead of the OS trash.
     trash_dir: PathBuf,
+    /// Try the Recycle Bin first (the app; tests keep to `trash_dir` so they never touch the real one).
+    os_trash: bool,
 }
 
 impl ContextService {
+    /// Deletes go to the Recycle Bin when possible, else to `trash_dir`.
+    pub fn with_os_trash(mut self) -> Self {
+        self.os_trash = true;
+        self
+    }
+
     pub fn new(db: Db, trash_dir: PathBuf, now: Option<Box<dyn Fn() -> i64 + Send + Sync>>) -> Self {
-        Self { db, now: now.unwrap_or_else(|| Box::new(crate::now_ms)), locks: Mutex::new(HashMap::new()), trash_dir }
+        Self { db, now: now.unwrap_or_else(|| Box::new(crate::now_ms)), locks: Mutex::new(HashMap::new()), trash_dir, os_trash: false }
     }
 
     fn now(&self) -> i64 {
@@ -980,7 +988,8 @@ impl ContextService {
         })
     }
 
-    /// Moves `.orbyte/context` out of the project (recoverable, into Orbyte's own trash folder), then drops the records.
+    /// Moves `.orbyte/context` to the Recycle Bin (as Electron), or into Orbyte's own trash folder when that is not
+    /// possible (a drive without one), then drops the records. Either way it can be recovered.
     pub fn remove(&self, ws: &Workspace) -> AppResult<()> {
         self.locked(ws, || {
             let m = Self::load_manifest(ws);
@@ -991,11 +1000,13 @@ impl ContextService {
             if !exists {
                 return Err(AppError::not_found("The item no longer exists."));
             }
-            std::fs::create_dir_all(&self.trash_dir)?;
-            let dest = self.trash_dir.join(format!("context-{}-{}", self.now(), &uuid::Uuid::new_v4().simple().to_string()[..8]));
-            if std::fs::rename(&abs, &dest).is_err() {
-                copy_tree(&abs, &dest)?;
-                std::fs::remove_dir_all(&abs)?;
+            if !(self.os_trash && orbyte_core::trash::to_trash(&abs).is_ok()) {
+                std::fs::create_dir_all(&self.trash_dir)?;
+                let dest = self.trash_dir.join(format!("context-{}-{}", self.now(), &uuid::Uuid::new_v4().simple().to_string()[..8]));
+                if std::fs::rename(&abs, &dest).is_err() {
+                    copy_tree(&abs, &dest)?;
+                    std::fs::remove_dir_all(&abs)?;
+                }
             }
             if let Loaded::Ok(m) = m {
                 let c = self.db.lock();

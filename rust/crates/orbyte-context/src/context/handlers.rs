@@ -20,7 +20,7 @@ pub fn service(services: &Services) -> AppResult<Arc<ContextService>> {
     if let Some(s) = g.as_ref() {
         return Ok(s.clone());
     }
-    let s = Arc::new(ContextService::new(crate::db(services)?, services.user_data.join("trash"), None));
+    let s = Arc::new(ContextService::new(crate::db(services)?, services.user_data.join("trash"), None).with_os_trash());
     *g = Some(s.clone());
     Ok(s)
 }

@@ -322,23 +322,10 @@ impl Workspace {
     }
 }
 
-/// Windows: the Recycle Bin through .NET (the path goes in an environment variable, never into the script text).
-#[cfg(windows)]
+/// The Recycle Bin (Shell API, off the async threads); refuses rather than delete for good.
 pub async fn trash(abs: &Path) -> AppResult<()> {
-    use orbyte_core::process::{run, RunOpts};
-    let script = "Add-Type -AssemblyName Microsoft.VisualBasic; $p = $env:ORBYTE_TRASH_PATH; if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') } else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }";
-    let opts = RunOpts { env: vec![("ORBYTE_TRASH_PATH".into(), abs.to_string_lossy().into_owned())], timeout: std::time::Duration::from_secs(30), ..Default::default() };
-    let out = run("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], &opts, None).await.map_err(AppError::internal)?;
-    if out.success() && !abs.exists() {
-        Ok(())
-    } else {
-        Err(AppError::internal(format!("trash failed: {}", out.stderr.trim())))
-    }
-}
-
-#[cfg(not(windows))]
-pub async fn trash(_abs: &Path) -> AppResult<()> {
-    Err(AppError::new(ErrorCode::ProviderFailed, "Deleting is not available here."))
+    let abs = abs.to_path_buf();
+    tokio::task::spawn_blocking(move || orbyte_core::trash::to_trash(&abs)).await.map_err(AppError::internal)?
 }
 
 #[cfg(test)]

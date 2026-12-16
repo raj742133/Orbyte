@@ -10,6 +10,7 @@ pub mod process;
 pub mod redact;
 pub mod router;
 pub mod services;
+pub mod trash;
 
 pub use error::{AppError, AppResult, ErrorCode};
 pub use router::{Ctx, Empty, Perm, Router};

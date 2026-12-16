@@ -15,3 +15,6 @@ parking_lot.workspace = true
 futures.workspace = true
 async-trait.workspace = true
 tokio-util = { version = "0.7" }
+# Recycle Bin deletes (trash.rs), the same crate the Explorer delete in orbyte-workspace uses.
+trash = "5"
+

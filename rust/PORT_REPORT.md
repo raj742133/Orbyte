@@ -25,7 +25,7 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 
 ## Test results (all run, output inspected)
 
-- **Rust:** `cargo test --workspace`: **488 passed, 0 failed, 5 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
+- **Rust:** `cargo test --workspace`: **488 passed, 0 failed, 6 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
   `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **104 passed, 0 failed**.
@@ -103,8 +103,10 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
    word for word, with live partial text. A release must ship `sherpa-onnx-c-api.dll`, `onnxruntime.dll` and
    `onnxruntime_providers_shared.dll` beside `orbyte.exe`: Windows 11 has its own older onnxruntime.dll in System32,
    and the app now refuses it with a clear message instead of crashing. Gradio job runner not ported (it was JS-only).
-6. `context:delete` moves to `<userData>/trash` rather than the Recycle Bin; skills downloads use `ureq` while other
-   crates use `reqwest` (could be unified to shrink the build).
+6. `context:delete` now sends `.orbyte/context` to the Recycle Bin as Electron does (`orbyte-core::trash`, the same
+   `trash` crate as the Explorer's delete), falling back to `<userData>/trash` where there is none. Skills downloads
+   use `ureq` while other crates use `reqwest` (could be unified to shrink the build). The Gradio job runner needs no
+   port: Electron never calls it either (only its own tests do), and Gradio providers fail clearly in both.
 7. **Release build and installer:** `cargo build --release -p orbyte` (48 MB exe), then `bash rust/installer/build.sh`
    makes `rust/target/Orbyte-<version>-setup.exe` (32 MB) with plain NSIS: a per-user install (no admin prompt) of
    the exe and speech DLLs, a Start menu shortcut, an uninstall entry and the app id Windows needs for notifications.
