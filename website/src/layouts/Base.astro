@@ -3,7 +3,7 @@ import '../styles/site.css';
 
 interface Props { title: string; description: string; path?: string; }
 const { title, description, path = '/' } = Astro.props;
-const site = (Astro.site ?? new URL('https://orbyte.vercel.app')).toString().replace(/\/$/, '');
+const site = (Astro.site ?? new URL('https://orbyte-pi.vercel.app')).toString().replace(/\/$/, '');
 const url = site + path;
 const here = path.replace(/\/$/, '');
 const nav = [
