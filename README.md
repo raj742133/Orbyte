@@ -1,24 +1,25 @@
 <div align="center">
 
-<img src="rust/app/icons/icon.png" width="96" alt="Orbyte logo: a planet with an orbit and a moon">
+<img src="docs/images/banner.svg" width="880" alt="Orbyte: agents propose, you decide">
 
-# Orbyte
-
-**An AI coding workspace for Windows where agents propose and you decide.**
+<br>
 
 <a href="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe"><img src="docs/images/download.svg" width="400" alt="Download the Orbyte installer for Windows"></a>
 <br>
-<sub>Windows 10/11, 64-bit · installs for your user, no admin prompt · unsigned, so SmartScreen may ask: <b>More info → Run anyway</b></sub>
+<sub>Windows 10/11, 64-bit · 31 MB · installs for your user, no admin prompt · unsigned, so SmartScreen may ask: <b>More info → Run anyway</b></sub>
+
+<br><br>
 
 ![Rust](https://img.shields.io/badge/Rust-Tauri%202%20%2B%20tokio-b7410e?logo=rust&logoColor=white)
 ![Platform](https://img.shields.io/badge/app-Windows%2010%20%C2%B7%2011-0078d4)
 ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Antigravity-185bc5)
 ![Voice](https://img.shields.io/badge/voice-on%20device-238a4f)
 ![Checks](https://img.shields.io/badge/Rust%20checks-488%20passing-2e7d32)
+![UI tests](https://img.shields.io/badge/UI%20tests-Playwright%20on%20the%20real%20app-6f42c1)
 
-<img src="docs/images/orbyte-code-dark.png" alt="Orbyte in the IDE layout, dark theme: the AI Assistant, a TypeScript file in the editor and the Explorer" width="880">
+<img src="docs/images/tour.gif" width="880" alt="A tour of Orbyte: the editor with an agent's answer, the Assistant, a Board, Extensions, Notes and the Agent layout">
 
-<sub>Real UI from the running app: the AI Assistant, the editor and the Explorer, in the dark theme.</sub>
+<sub>Real UI, recorded from the running app on a demo shop project: Code, Assistant, Board, Extensions, Notes and the Agent layout.</sub>
 
 </div>
 
@@ -26,73 +27,150 @@
 
 ## What it is
 
-Orbyte is a desktop coding environment with AI agents built in, for people who want the help without handing
-over the keys. Open a folder and you get an editor, a terminal, Git, a live preview and an AI Assistant in one window.
+Orbyte is a desktop code editor for Windows with AI agents built in. You open a folder, ask for a change in plain
+words, and an agent writes it. Then **you** decide what lands.
 
-**The agents are yours.** Orbyte runs the Claude Code and Antigravity command-line tools already installed on your
-PC, with their own sign-in. It never sees your password or token, and your plan's quota is the only quota.
+- 🔑 **Your agents, your sign-in.** Orbyte drives the **Claude Code** and **Antigravity** CLIs already on your PC.
+  Your plan pays for the runs. Orbyte never sees a password or token.
+- ✅ **Nothing is written until you approve it.** Every edit comes back as a diff with a checkbox per change.
+  Approving a diff approves that diff only: not a command, not network access, not a push.
+- 🎥 **Every run is on the record.** A redacted timeline of what the agent read, proposed and ran.
+- 🖥️ **Everything in one window.** Editor, terminal, Git, an isolated live preview, a browser, boards and notes.
 
-**Nothing changes without you.** An agent's edits come back as a patch. You read it, approve it hunk by hunk, or
-throw it away. Approving a patch approves that patch only: not a command, not network access, not a push.
+One 31 MB installer. The backend is Rust (Tauri 2) and the interface is React.
 
-**Everything is recorded.** Each run keeps a timeline of what the agent read, proposed and ran, with secrets
-redacted, so you can see exactly how a change came about.
+## A change, start to finish
 
-It is one app, written in Rust (Tauri 2) with a React interface. Nothing is uploaded except what you send to the
-agents you chose.
+The screenshots below are the real app working on a small demo shop. The agent's reply is staged, so no model was
+called to make them.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/orbyte-agent-light.png" alt="The Agent layout in the light theme: projects and chats, the AI Assistant and a Board"><br><sub><b>Agent layout:</b> projects and chats, the Assistant, and a Board side by side.</sub></td>
-<td width="50%"><img src="docs/images/orbyte-extensions-dark.png" alt="The Extensions view in the dark theme: Prettier, ESLint, snippets, Error Lens and more"><br><sub><b>Extensions:</b> Orbyte's own versions of popular editor tools, each one a switch.</sub></td>
+<td width="50%" valign="top">
+
+**1 · Ask**
+
+*"Add a 10% discount for orders of $100 or more, and make checkout use it."* The agent reads the project, explains
+what it will change, and shows the key code. `Ctrl+L` puts the lines you selected in the editor into the prompt.
+
+</td>
+<td width="50%"><img src="docs/images/hero-dark.png" alt="The Assistant's answer beside cart.ts in the editor"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/review-dark.png" alt="The proposed edit to src/cart.ts: three changes with checkboxes, Approve and Reject"></td>
+<td width="50%" valign="top">
+
+**2 · Review the patch**
+
+The edit opens as a side-by-side diff. Each change has its own checkbox (*Change 1 · L11–14 · +4 −0*), so you keep
+the parts you want. **Approve** writes them. Files are re-checked first, so an edit you made meanwhile is never
+overwritten. **Reject** throws the patch away.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**3 · See it running**
+
+**Live Preview** starts your `npm run dev` and opens the page in its own locked-down window, an InPrivate WebView2
+with no access to Orbyte. DevTools dock underneath, and console errors are collected for the agent.
+
+</td>
+<td width="50%"><img src="docs/images/preview-devtools.png" alt="The demo shop in the Orbyte Preview window with DevTools docked below"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/board-light.png" alt="A Board with the checkout flow drawn as a diagram"></td>
+<td width="50%" valign="top">
+
+**4 · Sketch, commit, move on**
+
+Draw the flow on a **Board** (Excalidraw, saved as a file in your project). **Source Control** drafts the commit
+message from your changes. It is only a draft: you press Commit.
+
+</td>
 </tr>
 </table>
 
-## How it works
-
-```mermaid
-sequenceDiagram
-    participant You
-    participant O as Orbyte
-    participant A as Agent CLI (Claude Code / Antigravity)
-    You->>O: Ask for a change in the Assistant
-    O->>A: Run it with your sign-in, in the project (or its own Git worktree)
-    A-->>O: Proposed edits
-    O->>O: Turn them into a patch, record the run, redact secrets
-    O-->>You: The patch, hunk by hunk
-    You->>O: Approve (or reject)
-    O->>O: Re-check the files, write them atomically
-    O-->>You: Proof Mode: tests and checks, passed / failed / unverified
-```
-
 ## Features
+
+### 🤖 Agents
 
 | | |
 |---|---|
-| **Two agents, your sign-in** | Claude Code and Antigravity run as their own CLIs. Connect, sign in in their own window, and pick one per chat. Orbyte never installs them and never reads their credentials. |
-| **Patches you approve** | Every edit arrives as a diff. Approve or reject each hunk. Files are re-checked before writing, so a file you changed meanwhile is never overwritten. |
-| **Flight Recorder** | A timeline of every run: what was read, proposed, approved and run, with secrets redacted. |
-| **Missions** | Multi-step jobs where each step is its own recorded agent run in its own Git worktree, apart from your checkout. |
+| **Claude Code and Antigravity** | Each runs as its own CLI with its own sign-in. **Sign in** opens their login in a terminal; **Connect** adds them. Pick the agent, model and effort per chat. |
+| **Ask or Auto** | *Ask* (the default) waits for your approval on every patch. *Auto* is opt-in per run, bounded by time and tool calls, and offers **Undo this run** afterwards. |
+| **Chats that branch** | **Fork from here** on any answer starts a new chat from that point. **Ask in side chat** opens a drawer for a quick question without derailing the main one. |
+| **Missions** | A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. |
+| **Flight Recorder** | Every run keeps a timeline of what was read, proposed, approved and run, with secrets redacted. |
 | **Proof Mode** | Runs the project's checks and marks a change `passed`, `failed`, `skipped` or `unverified`, with the evidence. |
-| **Project memory** | Decisions and facts you approve are kept with the project and given to every run, so you stop repeating yourself. |
-| **Skills from GitHub** | Inspected without running anything, installed switched off, and enabled only after you review them. |
-| **A real editor** | Monaco with tabs, Markdown preview, inline suggestions, Find in files and a command palette. Prettier, ESLint, snippets, Error Lens and more in **Extensions**. |
-| **Terminal** | Real Windows terminals (ConPTY), PowerShell by default, several at once. |
-| **Git** | Diffs, Source Control, a Git graph and commit messages drafted from your changes. A draft is only a draft: nothing is committed for you. |
-| **Live Preview** | Your dev server in a locked-down private view with no access to the app, and DevTools docked underneath. |
-| **Browser and Live Chrome** | A built-in browser with real tabs, and a live Chrome view for pages that need a full browser. |
-| **Voice** | Dictation and voice commands with Parakeet, running on your PC. No audio leaves the computer. |
-| **Boards and notes** | Excalidraw boards and a notepad beside your code. |
-| **Several projects** | Open as many as you like, each in its own tab with its own colour, and switch with `Ctrl+1`…`9`. |
-| **Your look** | Light, dark or system theme, eight accent colours, a background image, and a see-through window on Windows 11. |
-| **Notifications** | Windows notifications when a run finishes or an agent needs you, only while Orbyte is in the background. |
-| **Updates** | **Check for updates** asks GitHub for a newer release; **Install** downloads this repository's installer, asks once more, and runs it. Nothing happens until you press the button. |
+| **Project memory** | Decisions and facts you approve are stored with the project and given to every run. |
+| **Skills** | Agent Skills from GitHub are inspected without running anything, installed switched off, and enabled after review. |
+| **Claude Code IDE link** | A Claude Code session in the terminal sees your open file and selection. `Ctrl+Alt+K` mentions the file to it. |
+
+### ✍️ Editing
+
+| | |
+|---|---|
+| **Monaco editor** | Tabs, Markdown preview, inline suggestions, go to line, word wrap, reopen closed tab. |
+| **Find anything** | `Ctrl+P` goes to a file, `Ctrl+Shift+F` searches every file, `Ctrl+Shift+P` runs any command. |
+| **Extensions** | Orbyte's own versions of Prettier, ESLint, ES7 React snippets, Auto Rename Tag, Path IntelliSense, Error Lens, a REST client, SQL tools and more (27 in all), each one a switch. |
+| **Terminal** | Real Windows terminals (ConPTY), PowerShell by default, several tabs, find, and clickable links. |
+| **Git** | Diffs, staging, commit, amend, undo last commit, branches, publish, a Git graph, and drafted commit messages. |
+| **Problems** | ESLint and TypeScript problems inline (Error Lens) and in one list. |
+
+### 🔍 Preview and browser
+
+| | |
+|---|---|
+| **Live Preview** | Starts your dev server, opens it isolated, docks DevTools, captures console errors, and stops the server when you close it. |
+| **Browser** | A built-in browser with real tabs, history and `Ctrl+T` / `Ctrl+W` / `Ctrl+L`, also while a page has focus. |
+| **Live Chrome** | A real Chrome running in the background, streamed into Orbyte with mouse and keys passed through, for pages that need a full browser. External sites are refused unless you allow them. |
+
+### 🎙️ Voice, boards, notes
+
+| | |
+|---|---|
+| **Voice commands** | Hold `Ctrl+Alt+Space`, say *"open the Settings panel and turn on dark mode"*, let go. Parakeet runs on your PC; no audio leaves it. |
+| **Dictation** | Dictate into the chat or your notes, with live partial text. |
+| **Boards** | Excalidraw boards saved as `.excalidraw` files in your project. Agents can draw diagrams on them. |
+| **Notes** | A notepad per project, plus Today and To-do lists. |
+
+## Make it yours
 
 <div align="center">
-<img src="docs/images/orbyte-settings-light.png" width="880" alt="Settings, Appearance: theme, accent colours, background image, see-through window and updates">
+<img src="docs/images/themes.gif" width="880" alt="The same screen cycling through light and dark themes with blue, teal, purple, amber and pink accents">
 <br>
-<sub>Settings: theme, accent, background image, the see-through window and updates.</sub>
+<sub>Light, dark or system theme, and eight accent colours: blue, red, green, purple, amber, pink, teal and mono.</sub>
 </div>
+
+<br>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/orbyte-agent-light.png" alt="The Agent layout: projects and chats, the Assistant and a Board"><br><sub><b>Two layouts.</b> <i>IDE</i> puts the editor first; <i>Agent</i> puts chats first, with projects down the side. <code>Ctrl+Alt+L</code> switches.</sub></td>
+<td width="50%"><img src="docs/images/orbyte-settings-light.png" alt="Settings, Appearance: theme, accent, background image, see-through window, updates"><br><sub><b>Settings.</b> A background image, a see-through window on Windows 11 (acrylic), and <b>Check for updates</b>.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/palette-dark.png" alt="The command palette, filtered to theme commands"><br><sub><b>Command palette.</b> Every action, by name.</sub></td>
+<td width="50%"><img src="docs/images/orbyte-extensions-dark.png" alt="The Extensions view"><br><sub><b>Extensions.</b> Turn on only what you use.</sub></td>
+</tr>
+</table>
+
+### Keyboard
+
+| Keys | Does |
+|---|---|
+| `Ctrl+P` · `Ctrl+Shift+F` · `Ctrl+Shift+P` | Go to file · find in files · command palette |
+| `Alt+Space` | Command bar: type what you want in plain words |
+| `Ctrl+1…9` · `Ctrl+Tab` | Switch project |
+| `Alt+1…7` | Jump to Code, Assistant, Terminal, Board, Browser, Notes, Extensions |
+| `Ctrl+N` · `Ctrl+Y` | New chat · past chats |
+| `Ctrl+L` | Put the selected lines into the prompt as `@file#L1-5` |
+| `Ctrl+Alt+L` | Switch between the IDE and Agent layouts |
+| ``Ctrl+` `` · `Ctrl+Shift+N` | Show the terminal · new terminal |
+| Hold `Ctrl+Alt+Space` | Voice command |
+| `F1` | Help, with every shortcut |
 
 ## Download
 
@@ -102,14 +180,21 @@ sequenceDiagram
 
 </div>
 
-**Windows 10 or 11, 64-bit.** Run `Orbyte-Setup.exe`. It installs for your user only (no admin prompt) into
-`%LOCALAPPDATA%\Programs\Orbyte`, adds a Start menu shortcut and an uninstall entry, and keeps your settings when you
-uninstall. It is not code-signed yet, so SmartScreen may say "unknown publisher": choose **More info**, then
-**Run anyway**.
+| | |
+|---|---|
+| **System** | Windows 10 or 11, 64-bit. The window uses Microsoft WebView2, which is part of Windows 11; on an older Windows 10 the installer says if it is missing. |
+| **Install** | Run `Orbyte-Setup.exe` (31 MB). It installs for your user into `%LOCALAPPDATA%\Programs\Orbyte`, with a Start menu shortcut and an uninstall entry. No admin prompt. |
+| **SmartScreen** | Not code-signed yet, so Windows may say *unknown publisher*: **More info → Run anyway**. The SHA-256 is in the [release notes](https://github.com/raj742133/Orbyte/releases/latest). |
+| **Agents** | Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and/or the Antigravity CLI and sign in to them. Orbyte finds them by itself. |
+| **Your data** | Settings, chats and project memory live in `%APPDATA%\orbyte-ide` on your PC. Secrets are encrypted with Windows DPAPI. Uninstalling keeps them. |
+| **Updates** | **Settings → Check for updates** asks GitHub for a newer release; **Install** downloads it, asks once more, and runs it. Nothing happens until you press the button. |
 
-Orbyte's window uses Microsoft's WebView2, which is part of Windows 11. On an older Windows 10 the installer tells
-you if it is missing. To use the agents, install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or
-the Antigravity CLI and sign in to it; Orbyte finds them by itself.
+### Not there yet
+
+- **Code signing:** the installer is unsigned, hence the SmartScreen prompt.
+- **Windows only:** the code is cross-platform Rust, but only Windows builds are made and tested.
+- **Codex and Hugging Face models:** planned. Gradio/ZeroGPU providers are recognised but cannot run tasks yet.
+- **Background updates:** updates are checked only when you press the button.
 
 ## Build from source
 
@@ -126,8 +211,8 @@ npm run dev                        # the app, with hot reload
 | `npm run dev` | Runs the app with the UI on the Vite dev server (hot reload). |
 | `npm run build` | Builds the UI into `out/renderer`; the app embeds it. |
 | `cargo build -p orbyte` *(in `rust/`)* | The debug app, `rust/target/debug/orbyte.exe`. |
-| `npm test` · `npm run test:rust` | UI unit tests (Vitest) · backend tests (`cargo test`). |
-| `npm run test:e2e` | Builds everything, then drives the real app with Playwright. |
+| `npm test` · `npm run test:rust` | UI unit tests (Vitest) · backend tests (488, `cargo test`). |
+| `npm run test:e2e` | Builds everything, then drives the real app with Playwright (105 UI tests). |
 | `npm run dist` | The release app and installer, `rust/target/Orbyte-<version>-setup.exe`. |
 
 ## Architecture
@@ -158,9 +243,9 @@ flowchart LR
 ```
 
 The interface has no Node or file access. It reaches the backend only through a narrow typed bridge
-([`rust/app/src/shim.rs`](rust/app/src/shim.rs)) to one IPC command that checks which view is calling and from where,
-and every request is validated on both sides. Orbyte was first built on Electron; how it moved to Rust, and how that
-was tested, is in [`rust/PORT_REPORT.md`](rust/PORT_REPORT.md).
+([`rust/app/src/shim.rs`](rust/app/src/shim.rs)) to one IPC command that checks which view is calling and from where;
+every request is validated on both sides. Orbyte was first built on Electron; how it moved to Rust and how that was
+tested is in [`rust/PORT_REPORT.md`](rust/PORT_REPORT.md).
 
 <details>
 <summary><b>Stack</b></summary>
