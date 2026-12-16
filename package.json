@@ -1,6 +1,6 @@
 {
   "name": "orbyte-ide",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Windows-first AI coding workspace (Tauri app in rust/, React UI in src/renderer)",
   "engines": {
