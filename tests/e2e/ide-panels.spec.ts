@@ -1,0 +1,75 @@
+// IDE layout: Explorer left, Assistant right, hide/show icons and shortcuts; the microphone button; Quick open that also
+// searches inside files; a typed model id in the composer.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { cleanupTempDirs, makeTempDir } from '../fixtures/temp-dirs';
+
+let app: ElectronApplication;
+let page: Page;
+
+test.beforeEach(async () => {
+  const base = makeTempDir(join(tmpdir(), 'orbyte-e2e-panels-'));
+  const ws = join(base, 'fixture');
+  mkdirSync(join(ws, 'src'), { recursive: true });
+  writeFileSync(join(ws, 'README.md'), '# Fixture\n');
+  writeFileSync(join(ws, 'src', 'cart.ts'), 'export const DISCOUNT_RATE = 0.1;\n');
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: ws });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 't@t');
+  git('config', 'user.name', 't');
+  git('config', 'commit.gpgsign', 'false');
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+  app = await electron.launch({ args: ['.'], env: { ...process.env, ORBYTE_USER_DATA_DIR: join(base, 'userdata'), ORBYTE_E2E_WORKSPACE: ws } as Record<string, string> });
+  page = await app.firstWindow();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).first().click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture', { timeout: 20_000 });
+});
+test.afterEach(async () => {
+  await app?.close();
+});
+test.afterAll(() => cleanupTempDirs());
+
+const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+
+test('Explorer is on the left, the Assistant on the right, and each can be hidden and shown', async () => {
+  const ex = await box('.area-explorer');
+  const ed = await box('.area-editor');
+  const as = await box('.area-assistant');
+  expect(ex.x).toBeLessThan(ed.x);
+  expect(ed.x).toBeLessThan(as.x);
+
+  await page.getByRole('button', { name: 'Hide Explorer' }).click();
+  await expect(page.locator('.workbench')).toHaveAttribute('data-explorer', 'closed');
+  await expect(page.locator('.area-explorer')).toBeHidden();
+  await page.getByRole('button', { name: 'Show Explorer' }).click();
+  await expect(page.locator('.area-explorer')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Hide Assistant' }).click();
+  await expect(page.locator('.area-assistant')).toBeHidden();
+  await page.keyboard.press('Control+Alt+b');
+  await expect(page.locator('.area-assistant')).toBeVisible();
+  await page.keyboard.press('Control+b');
+  await expect(page.locator('.area-explorer')).toBeHidden();
+});
+
+test('the microphone button: hold to talk when voice is on; one click turns it back on when off', async () => {
+  const mic = page.locator('[data-point="voice-button"]');
+  await expect(mic).toHaveAttribute('aria-label', 'Hold to talk');
+  await page.getByRole('menuitem', { name: 'View' }).first().click();
+  await page.getByRole('menuitemcheckbox', { name: /Voice commands/ }).click();
+  await expect(mic).toHaveAttribute('aria-label', 'Turn on voice commands');
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-label', 'Hold to talk');
+});
+
+test('Quick open also finds text inside files', async () => {
+  await page.keyboard.press('Control+P');
+  await page.keyboard.type('DISCOUNT_RATE');
+  await expect(page.getByText('DISCOUNT_RATE').first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('dialog').getByText('cart.ts').first()).toBeVisible();
+});

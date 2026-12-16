@@ -41,6 +41,13 @@ const cards: Card[] = [
     img: { src: 'crop-board', w: 1280, h: 300, alt: 'A checkout flow on a Board: Browse, Add to cart, Over $100, 10% off or Full price, Checkout', cap: 'A checkout flow on a Board, saved in the project’s drawings folder.' },
   },
   {
+    id: 'notes', title: 'Notes that live with the project',
+    lede: 'Every project gets its own notepad, a Today list and a to-do list, in the same window as the code.',
+    body: 'Dictate into them: speak and the text appears, with the speech model running on your PC. Nothing is uploaded.',
+    href: '/features/#voice', more: 'About notes and voice',
+    img: { src: 'tour-notes', w: 1400, h: 875, alt: 'The Notes view: a project notepad with a Today list and a to-do list', cap: 'Notes, Today and a to-do list for the demo project.' },
+  },
+  {
     id: 'keys', title: 'Everything by name, or by voice',
     lede: (
       <>

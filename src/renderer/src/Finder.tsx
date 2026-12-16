@@ -86,6 +86,26 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
     };
   }, [mode, query, projects]);
 
+  // Quick open also looks inside the files (3+ characters), so one box finds files, chats, what was said and text in code.
+  const [inFiles, setInFiles] = useState<Hit[]>([]);
+  useEffect(() => {
+    const q = query.trim();
+    if (mode !== 'files' || q.length < 3) {
+      setInFiles([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      void api.workspace.search({ query: q, caseSensitive: false }).then((r) => {
+        if (live && r.ok) setInFiles(r.data.matches.slice(0, 15));
+      });
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [mode, query, api]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -167,8 +187,8 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
       .filter((x) => x.s >= 0)
       .sort((a, b) => b.s - a.s || a.path.localeCompare(b.path))
       .slice(0, 50)
-      .map((x) => ({ path: x.path })));
-  }, [mode, all, found, query, projects, said, openTabs, closedTabs, activePath]);
+      .map((x) => ({ path: x.path })), inFiles);
+  }, [mode, all, found, query, projects, said, inFiles, openTabs, closedTabs, activePath]);
 
   const close = () => {
     seq.current++;
@@ -204,7 +224,7 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
             aria-expanded="true"
             aria-controls="finder-list"
             aria-label={mode === 'files' ? 'Go to file' : 'Search text'}
-            placeholder={mode === 'files' ? 'Go to file or chat by name' : 'Search in files'}
+            placeholder={mode === 'files' ? 'Search files, chats and code' : 'Search in files'}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

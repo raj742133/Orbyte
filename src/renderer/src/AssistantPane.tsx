@@ -89,6 +89,7 @@ const took = (summary: string) => {
   return m ? (m[1] === 'ok' ? `Took ${m[2]}s` : `${m[1]} after ${m[2]}s`) : summary;
 };
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+const OTHER_MODEL = '__other';
 
 /** Adds an Antigravity CLI provider. Only the mode and model are chosen here; the command is always `agy`. */
 function ConnectCli({ api, onAdded, onCancel, initialMode = 'login' }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void; initialMode?: 'login' | 'adc' | 'claude' }) {
@@ -514,6 +515,22 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   });
   const [optsOpen, setOptsOpen] = useState(false);
   const [runModel, setRunModel] = useState('');
+  // A model the CLI supports that this list does not know yet (a newer release): typed once, remembered.
+  const [customModel, setCustomModelState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('orbyte:custom-model') ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const setCustomModel = (v: string) => {
+    setCustomModelState(v);
+    try {
+      localStorage.setItem('orbyte:custom-model', v);
+    } catch {
+      /* a convenience */
+    }
+  };
   const [runEffort, setRunEffort] = useState('');
   const [autonomous, setAutonomous] = useState(false);
   // Include open file (default on): the editor's open file / selection goes with each message as quoted context.
@@ -763,7 +780,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   })();
   // A model picked for another provider (e.g. a Claude ID left over after switching to Antigravity) must not be sent.
   const modelList: ReadonlyArray<readonly [string, string]> = selected?.kind === 'claude-code' ? CLAUDE_MODELS : MODELS;
-  const model = modelList.some(([v]) => v === runModel) ? runModel : '';
+  const customOk = /^[A-Za-z0-9][A-Za-z0-9._:\-[\]]{0,99}$/.test(customModel.trim());
+  const model = modelList.some(([v]) => v === runModel) ? runModel : runModel === OTHER_MODEL && customOk ? customModel.trim() : '';
   // Fixed-effort slugs (gemini-4-hydrogen-low/-medium/-high/-xhigh) already carry the effort; --effort would conflict.
   const effortFixed = selected?.kind !== 'claude-code' && slugHasEffort(model);
   const effortList: readonly string[] = selected?.kind === 'claude-code' ? EFFORTS : AGY_EFFORTS;
@@ -1651,14 +1669,28 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               <>
                 <label className="pill-select model-pill" title={`Model for this run: ${model ? (modelList.find(([v]) => v === model)?.[1] ?? model) : 'the CLI default'}`}>
                 <Icon name="sparkles" />
-                <select aria-label="Model" value={model} onChange={(e) => setRunModel(e.target.value)}>
+                <select aria-label="Model" value={runModel === OTHER_MODEL ? OTHER_MODEL : model} onChange={(e) => setRunModel(e.target.value)}>
                   <option value="">Default model</option>
                   {modelList.map(([v, l]) => (
                     <option key={v} value={v}>{l}</option>
                   ))}
+                  <option value={OTHER_MODEL}>Other model…</option>
                 </select>
                 <Icon name="chevronDown" />
                 </label>
+                {runModel === OTHER_MODEL && (
+                  <input
+                    className="pill-select model-custom"
+                    aria-label="Custom model id"
+                    aria-invalid={customModel.trim() !== '' && !customOk}
+                    placeholder="model id, e.g. claude-opus-6"
+                    title="A model id the CLI supports. Until it is valid, the CLI default is used."
+                    value={customModel}
+                    spellCheck={false}
+                    maxLength={100}
+                    onChange={(e) => setCustomModel(e.target.value)}
+                  />
+                )}
               </>
             )}
             {showSignIn && (

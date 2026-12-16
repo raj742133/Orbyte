@@ -3,6 +3,7 @@ import { useApi, useIsActive, useProjectId } from './project-api';
 import { setPendingReveal } from './board-reveal';
 import { SIGN_IN_EVENT } from './AssistantPane';
 import { Icon, type IconName } from './icons';
+import { VOICE_BUTTON_EVENT } from './voice-hold';
 import { getDesign, mirrorsSides, subscribeDesign } from './design';
 import { GO_PANE_EVENT } from './app-shortcuts';
 import { type LayoutMode, type SideArea, TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
@@ -537,6 +538,26 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
               </div>
             </div>
           )}
+          <button
+            type="button"
+            className="icon-btn ghost voice-btn"
+            data-point="voice-button"
+            aria-pressed={settings.voiceCommands}
+            aria-label={settings.voiceCommands ? 'Hold to talk' : 'Turn on voice commands'}
+            title={settings.voiceCommands ? `Hold to talk (or hold ${settings.voiceKey})` : 'Turn on voice commands'}
+            onPointerDown={(e) => {
+              if (!settings.voiceCommands || e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              window.dispatchEvent(new CustomEvent(VOICE_BUTTON_EVENT, { detail: 'down' }));
+            }}
+            onPointerUp={() => settings.voiceCommands && window.dispatchEvent(new CustomEvent(VOICE_BUTTON_EVENT, { detail: 'up' }))}
+            onPointerCancel={() => settings.voiceCommands && window.dispatchEvent(new CustomEvent(VOICE_BUTTON_EVENT, { detail: 'up' }))}
+            onClick={() => {
+              if (!settings.voiceCommands) void useStore.getState().update({ voiceCommands: true });
+            }}
+          >
+            <Icon name="mic" />
+          </button>
           {layout === 'ide' && (
             <div className="panel-toggles" role="group" aria-label="Show or hide panels">
               <button type="button" className="icon-btn ghost" data-point="toggle-explorer" aria-pressed={panelPrefs.explorer} aria-label={panelPrefs.explorer ? 'Hide Explorer' : 'Show Explorer'} title={panelPrefs.explorer ? 'Hide Explorer (Ctrl+B)' : 'Show Explorer (Ctrl+B)'} onClick={() => setPanelPrefs({ explorer: !panelPrefs.explorer })}>

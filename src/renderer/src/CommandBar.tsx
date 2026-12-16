@@ -16,6 +16,7 @@ import { insertIntoPrompt, openChat, useProjects } from './projects-context';
 import { answerAppQuestion, type Answer, type AppSnapshot } from './app-answers';
 import { pointAt } from './point-registry';
 import { lineItems, loadSeen } from './status-line';
+import { VOICE_BUTTON_EVENT } from './voice-hold';
 import { createAltGrGuard, createConfirmGate, holdStep, isVoiceDown, isVoiceUp, parseVoiceKey, spokenAnswer, DEFAULT_VOICE_KEY, type HoldEvent, type HoldState } from './voice-hold';
 import { ensureSpeechModel, isMicDenied, MIC_DENIED, openMic, type DownloadView, type Mic } from './dictation';
 import { requestRunCommand } from './sign-in';
@@ -394,10 +395,18 @@ export function CommandBar({ useStore }: { useStore?: AppStore }) {
       altGr.reset();
       if (hold.current.kind === 'listening') step({ type: 'up', at: performance.now() });
     };
+    // The title-bar microphone button presses and releases the same hold as the shortcut does.
+    const onButton = (e: Event) => {
+      const d = (e as CustomEvent<'down' | 'up'>).detail;
+      if (d === 'down' && live.current.voiceOn) step({ type: 'down', at: performance.now() });
+      else if (d === 'up' && hold.current.kind === 'listening') step({ type: 'up', at: performance.now() });
+    };
+    window.addEventListener(VOICE_BUTTON_EVENT, onButton);
     window.addEventListener('keydown', onDown, true);
     window.addEventListener('keyup', onUp, true);
     window.addEventListener('blur', onBlur);
     return () => {
+      window.removeEventListener(VOICE_BUTTON_EVENT, onButton);
       window.removeEventListener('keydown', onDown, true);
       window.removeEventListener('keyup', onUp, true);
       window.removeEventListener('blur', onBlur);

@@ -25,9 +25,9 @@ export default function Hero({ download }: { download: string }) {
         ) : null}
       </div>
       <div className="hero-copy">
-        <h1 className="sr-only">Agents propose. You decide.</h1>
+        <h1 className="sr-only">Agents show their work. You decide.</h1>
         <div className="h-display" aria-hidden="true">
-          <BlurText text="Agents propose." className="h-line" delay={70} animateBy="words" direction="bottom" />
+          <BlurText text="Agents show their work." className="h-line" delay={70} animateBy="words" direction="bottom" />
           <BlurText text="You decide." className="h-line dawn" delay={90} animateBy="words" direction="bottom" />
         </div>
         <div className="hero-actions">

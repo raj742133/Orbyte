@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" width="880" alt="Orbyte: agents propose, you decide">
+<img src="docs/images/banner.svg" width="880" alt="Orbyte: agents show their work, you decide">
 
 <br>
 
@@ -100,7 +100,7 @@ message from your changes. It is only a draft: you press Commit.
 
 | | |
 |---|---|
-| **Claude Code and Antigravity** | Each runs as its own CLI with its own sign-in. **Sign in** opens their login in a terminal; **Connect** adds them. Pick the agent, model and effort per chat. |
+| **Claude Code and Antigravity** | Each runs as its own CLI with its own sign-in. **Sign in** opens their login in a terminal; **Connect** adds them. Pick the agent, model and effort per chat. A newer model than the list? Choose **Other model…** and type its id; the CLI decides whether it exists. |
 | **Ask or Auto** | *Ask* (the default) waits for your approval on every patch. *Auto* is opt-in per run, bounded by time and tool calls, and offers **Undo this run** afterwards. |
 | **Chats that branch** | **Fork from here** on any answer starts a new chat from that point. **Ask in side chat** opens a drawer for a quick question without derailing the main one. |
 | **Missions** | A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. |
@@ -115,7 +115,7 @@ message from your changes. It is only a draft: you press Commit.
 | | |
 |---|---|
 | **Monaco editor** | Tabs, Markdown preview, inline suggestions, go to line, word wrap, reopen closed tab. |
-| **Find anything** | `Ctrl+P` goes to a file, `Ctrl+Shift+F` searches every file, `Ctrl+Shift+P` runs any command. |
+| **Search everything** | `Ctrl+P` is one box for files, chats, what was said in them and text inside your code. `Ctrl+Shift+F` searches every file, `Ctrl+Shift+P` runs any command. |
 | **Extensions** | Orbyte's own versions of Prettier, ESLint, ES7 React snippets, Auto Rename Tag, Path IntelliSense, Error Lens, a REST client, SQL tools and more (27 in all), each one a switch. |
 | **Terminal** | Real Windows terminals (ConPTY), PowerShell by default, several tabs, find, and clickable links. |
 | **Git** | Diffs, staging, commit, amend, undo last commit, branches, publish, a Git graph, and drafted commit messages. |
@@ -133,7 +133,7 @@ message from your changes. It is only a draft: you press Commit.
 
 | | |
 |---|---|
-| **Voice commands** | Hold `Ctrl+Alt+Space`, say *"open the Settings panel and turn on dark mode"*, let go. Parakeet runs on your PC; no audio leaves it. |
+| **Voice commands** | Hold the microphone in the title bar, or hold `Ctrl+Alt+Space`, say *"open the Settings panel and turn on dark mode"*, let go. Parakeet runs on your PC; no audio leaves it. |
 | **Dictation** | Dictate into the chat or your notes, with live partial text. |
 | **Boards** | Excalidraw boards saved as `.excalidraw` files in your project. Agents can draw diagrams on them. |
 | **Notes** | A notepad per project, plus Today and To-do lists. |

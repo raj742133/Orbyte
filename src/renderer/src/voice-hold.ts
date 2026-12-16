@@ -7,6 +7,8 @@
 
 export const DEFAULT_VOICE_KEY = 'Ctrl+Alt+Space';
 export const MIN_HOLD_MS = 250;
+/** The title-bar microphone button sends this window event with detail 'down' or 'up', the same hold as the keys. */
+export const VOICE_BUTTON_EVENT = 'orbyte:voice-button';
 
 export interface KeySpec {
   ctrl: boolean;

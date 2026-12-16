@@ -10,6 +10,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
     id: 'agents', title: 'Agents', blurb: 'Your agents, on your sign-in, with every run on the record.',
     rows: [
       ['Claude Code and Antigravity', 'Each runs as its own command-line tool with its own sign-in. “Sign in” opens their login in a terminal and “Connect” adds them. Orbyte never installs them and never reads their credentials.'],
+      ['Any model the CLI has', 'Pick a model from the list, or choose “Other model…” and type the id of a newer one. Orbyte passes it to the CLI, which decides whether it exists. Leave it on Default and you get whatever the CLI currently defaults to.'],
       ['Ask or Auto', 'Ask, the default, waits for your approval on every patch. Auto is opt-in for each run, bounded by time and tool calls, and offers “Undo this run” afterwards.'],
       ['Chats that branch', '“Fork from here” on any answer starts a new chat from that point. “Ask in side chat” opens a drawer for a quick question without derailing the main one.'],
       ['Missions', 'A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout.'],
@@ -34,7 +35,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
     id: 'editing', title: 'Editing', blurb: 'A real editor, a real terminal.',
     rows: [
       ['Monaco editor', 'Tabs, Markdown preview, inline suggestions, go to line, word wrap and reopen-closed-tab.'],
-      ['Find anything', 'Ctrl+P goes to a file, Ctrl+Shift+F searches every file and Ctrl+Shift+P runs any command. Alt+Space takes plain words.'],
+      ['Search everything', 'Ctrl+P is one box for files, chats, what was said in them and text inside your code. Ctrl+Shift+F searches every file and Ctrl+Shift+P runs any command. Alt+Space takes plain words.'],
       ['27 extensions', 'Orbyte’s own versions of Prettier, ESLint, ES7 React snippets, Auto Rename Tag, Path IntelliSense, Error Lens, a REST client, SQL tools and more. Each one is a switch.'],
       ['Terminal', 'Real Windows terminals (ConPTY), PowerShell by default, several at once, with find and clickable links.'],
       ['Problems', 'ESLint and TypeScript problems appear inline and in one list.'],
@@ -51,7 +52,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
   {
     id: 'voice', title: 'Voice, boards and notes', blurb: 'Think out loud, draw it, keep the notes.',
     rows: [
-      ['Voice commands', 'Hold Ctrl+Alt+Space, say “open the Settings panel and turn on dark mode”, and let go. The Parakeet model runs on your PC; no audio leaves it.'],
+      ['Voice commands', 'Hold the microphone in the title bar, or hold Ctrl+Alt+Space, say “open the Settings panel and turn on dark mode”, and let go. The Parakeet model runs on your PC; no audio leaves it.'],
       ['Dictation', 'Dictate into the chat or your notes, with live partial text.'],
       ['Boards', 'Excalidraw diagrams saved as .excalidraw files in your project. Agents can draw a flow on one for you to edit.'],
       ['Notes', 'A notepad for every project, plus Today and a to-do list.'],
