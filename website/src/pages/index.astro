@@ -38,7 +38,7 @@ const tour = [
   <section class="band band-night stage" id="tour" aria-label="Orbyte, a tour of the app">
     <div class="wrap">
       <figure class="slab tour">
-        {tour.map((t, i) => <img src={`/img/${t.src}.webp`} width="1400" height="875" alt={`Orbyte, ${t.label} view`} loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : undefined} class={i === 0 ? 'on' : ''} aria-hidden={i === 0 ? 'false' : 'true'} />)}
+        {tour.map((t, i) => <img src={`/img/${t.src}.webp?v=2`} width="1400" height="875" alt={`Orbyte, ${t.label} view`} loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : undefined} class={i === 0 ? 'on' : ''} aria-hidden={i === 0 ? 'false' : 'true'} />)}
       </figure>
       <div class="tabs" role="group" aria-label="Views">
         {tour.map((t, i) => <button class="tab" type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-cap={t.cap}>{t.label}</button>)}

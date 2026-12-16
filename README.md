@@ -148,7 +148,7 @@ message from your changes. It is only a draft: you press Commit.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/orbyte-agent-light.png" alt="The Agent layout: projects and chats, the Assistant and a Board"><br><sub><b>Two layouts.</b> <i>IDE</i> puts the editor first; <i>Agent</i> puts chats first, with projects down the side. <code>Ctrl+Alt+L</code> switches.</sub></td>
+<td width="50%"><img src="docs/images/orbyte-agent.png" alt="The Agent layout: projects and chats, the Assistant and a Board"><br><sub><b>Two layouts.</b> <i>IDE</i> puts the editor first; <i>Agent</i> puts chats first, with projects down the side. <code>Ctrl+Alt+L</code> switches.</sub></td>
 <td width="50%"><img src="docs/images/orbyte-settings-light.png" alt="Settings, Appearance: theme, accent, background image, see-through window, updates"><br><sub><b>Settings.</b> A background image, a see-through window on Windows 11 (acrylic), and <b>Check for updates</b>.</sub></td>
 </tr>
 <tr>

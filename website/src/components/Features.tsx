@@ -17,7 +17,7 @@ function Look() {
     <div className="feat-media">
       <div className="slab look-slab">
         {looks.map((l, k) => (
-          <img key={l.id} src={`/img/theme-${l.id}.webp`} width={1400} height={875} loading="lazy" className={k === i ? 'on' : ''} aria-hidden={k === i ? 'false' : 'true'} alt={`Orbyte in the ${l.label.replace(' · ', ' theme, ')} accent`} />
+          <img key={l.id} src={`/img/theme-${l.id}.webp?v=2`} width={1400} height={875} loading="lazy" className={k === i ? 'on' : ''} aria-hidden={k === i ? 'false' : 'true'} alt={`Orbyte in the ${l.label.replace(' · ', ' theme, ')} accent`} />
         ))}
       </div>
       <div className="swatches" role="group" aria-label="Theme and accent">
@@ -100,7 +100,7 @@ function CardBody({ c }: { c: Card }) {
       {c.img ? (
         <figure className="feat-media">
           <div className="slab">
-            <img src={`/img/${c.img.src}.webp`} width={c.img.w} height={c.img.h} loading="lazy" alt={c.img.alt} />
+            <img src={`/img/${c.img.src}.webp?v=2`} width={c.img.w} height={c.img.h} loading="lazy" alt={c.img.alt} />
           </div>
           <figcaption>{c.img.cap}</figcaption>
         </figure>

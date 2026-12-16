@@ -134,9 +134,8 @@ const ICONS = {
   ),
   logo: (
     <>
-      <circle cx="12" cy="12" r="5.5" />
-      <path d="M3.5 15.5C2 12 6.5 6.5 12.5 4.5s9.6.2 8 3.8" />
-      <circle cx="20.5" cy="8.5" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="8" strokeWidth="3.4" />
+      <circle cx="18.6" cy="5.4" r="1.9" fill="#ffb27a" stroke="none" />
     </>
   ),
   fileText: <><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5M10 9H8m8 4H8m8 4H8"/></>,
