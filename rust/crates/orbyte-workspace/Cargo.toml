@@ -1,0 +1,35 @@
+[package]
+name = "orbyte-workspace"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+orbyte-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+uuid.workspace = true
+# Canonical paths without the \\?\ prefix (Node's realpath.native shape); expands junctions and 8.3 names.
+dunce = "1"
+# Recursive workspace watcher (fs.watch in TS).
+notify = { version = "8", default-features = false }
+# Delete to the OS trash (Electron's shell.trashItem).
+trash = "5"
+# ConPTY terminals (node-pty in TS).
+portable-pty = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+# Process table / liveness / terminate for the terminal kill sweep (TS process.ts killTree).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+async-trait.workspace = true

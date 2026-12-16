@@ -1,0 +1,54 @@
+[package]
+name = "orbyte"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Orbyte IDE (Tauri shell over the Rust backend)"
+
+[[bin]]
+name = "orbyte"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+orbyte-core.workspace = true
+orbyte-web = { path = "../crates/orbyte-web" }
+orbyte-app-services = { path = "../crates/orbyte-app-services" }
+orbyte-workspace = { path = "../crates/orbyte-workspace" }
+orbyte-git = { path = "../crates/orbyte-git" }
+orbyte-agents = { path = "../crates/orbyte-agents" }
+orbyte-context = { path = "../crates/orbyte-context" }
+orbyte-tools = { path = "../crates/orbyte-tools" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+once_cell.workspace = true
+regex.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+url = "2"
+# `unstable`: multiple webviews in one window (the Browser tab and Live Preview pages are child webviews).
+tauri = { version = "2", features = ["unstable", "devtools"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+[dev-dependencies]
+tempfile.workspace = true
+dunce = "1"
+
+[features]
+# Serve the built renderer from the embedded assets (no dev server). Always on for `cargo build -p orbyte`.
+default = ["custom-protocol", "voice"]
+custom-protocol = ["tauri/custom-protocol"]
+# On-device dictation (sherpa-onnx 2.0.1 + Parakeet). Needs rust/target/sherpa from scripts/sherpa-libs.sh; build with
+# --no-default-features --features custom-protocol to leave it out.
+voice = ["orbyte-tools/sherpa"]
+
+[target.'cfg(windows)'.dependencies]
+# Same versions wry 0.58 uses: CDP calls, request filtering and CDP events on the WebView2 behind each child webview.
+webview2-com = "0.39"
+# UI_Notifications + Data_Xml_Dom: Windows toast notifications (notify.rs), as Electron's Notification did.
+windows = { version = "0.62", features = ["Win32_System_Com", "UI_Notifications", "Data_Xml_Dom", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

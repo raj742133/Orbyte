@@ -1,0 +1,28 @@
+[package]
+name = "orbyte-context"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+orbyte-core.workspace = true
+serde.workspace = true
+# preserve_order: user files (settings.json) keep their key order when Orbyte edits them, like JSON.parse/stringify.
+serde_json = { workspace = true, features = ["preserve_order"] }
+tokio.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+rusqlite.workspace = true
+# skills: gzip of GitHub commit tarballs (pure Rust backend) and HTTPS to api.github.com / codeload.github.com.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -202,6 +202,8 @@ test('browser: a sign-in popup is a linked child window that closes itself; targ
     await expect(page.getByRole('tab', { name: 'Second page' })).toBeVisible({ timeout: 15_000 });
     expect((await windows()).length).toBe(1);
   } finally {
+    // The tabs still open keep their connections alive; close() alone would wait for them.
+    server.closeAllConnections();
     await new Promise((r) => server.close(r));
   }
 });

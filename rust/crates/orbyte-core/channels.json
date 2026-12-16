@@ -1,0 +1,838 @@
+{
+ "channels": [
+  {
+   "name": "app:getInfo",
+   "perm": "read"
+  },
+  {
+   "name": "app:setTranslucent",
+   "perm": "write"
+  },
+  {
+   "name": "app:attention",
+   "perm": "write"
+  },
+  {
+   "name": "app:checkUpdate",
+   "perm": "read"
+  },
+  {
+   "name": "app:checkTools",
+   "perm": "read"
+  },
+  {
+   "name": "app:toolStatus",
+   "perm": "read"
+  },
+  {
+   "name": "app:openDocs",
+   "perm": "read"
+  },
+  {
+   "name": "app:installUpdate",
+   "perm": "write"
+  },
+  {
+   "name": "app:window",
+   "perm": "write"
+  },
+  {
+   "name": "projects:list",
+   "perm": "read"
+  },
+  {
+   "name": "projects:open",
+   "perm": "write"
+  },
+  {
+   "name": "projects:close",
+   "perm": "write"
+  },
+  {
+   "name": "settings:get",
+   "perm": "read"
+  },
+  {
+   "name": "settings:update",
+   "perm": "write"
+  },
+  {
+   "name": "secrets:status",
+   "perm": "read"
+  },
+  {
+   "name": "secrets:list",
+   "perm": "read"
+  },
+  {
+   "name": "secrets:store",
+   "perm": "write"
+  },
+  {
+   "name": "secrets:delete",
+   "perm": "write"
+  },
+  {
+   "name": "github:status",
+   "perm": "read"
+  },
+  {
+   "name": "github:signIn",
+   "perm": "write"
+  },
+  {
+   "name": "github:cancelSignIn",
+   "perm": "write"
+  },
+  {
+   "name": "github:signOut",
+   "perm": "write"
+  },
+  {
+   "name": "github:publishCheck",
+   "perm": "read"
+  },
+  {
+   "name": "github:publish",
+   "perm": "write"
+  },
+  {
+   "name": "github:pulls",
+   "perm": "read"
+  },
+  {
+   "name": "github:issues",
+   "perm": "read"
+  },
+  {
+   "name": "github:createPull",
+   "perm": "write"
+  },
+  {
+   "name": "github:openUrl",
+   "perm": "write"
+  },
+  {
+   "name": "github:repos",
+   "perm": "read"
+  },
+  {
+   "name": "github:clone",
+   "perm": "write"
+  },
+  {
+   "name": "notion:status",
+   "perm": "read"
+  },
+  {
+   "name": "notion:connect",
+   "perm": "write"
+  },
+  {
+   "name": "notion:disconnect",
+   "perm": "write"
+  },
+  {
+   "name": "notion:link",
+   "perm": "write"
+  },
+  {
+   "name": "notion:unlink",
+   "perm": "write"
+  },
+  {
+   "name": "notion:sync",
+   "perm": "write"
+  },
+  {
+   "name": "notion:today",
+   "perm": "read"
+  },
+  {
+   "name": "notion:setDone",
+   "perm": "write"
+  },
+  {
+   "name": "notion:add",
+   "perm": "write"
+  },
+  {
+   "name": "workspace:open",
+   "perm": "read"
+  },
+  {
+   "name": "workspace:current",
+   "perm": "read"
+  },
+  {
+   "name": "workspace:list",
+   "perm": "read"
+  },
+  {
+   "name": "workspace:read",
+   "perm": "read"
+  },
+  {
+   "name": "workspace:readBinary",
+   "perm": "read"
+  },
+  {
+   "name": "workspace:write",
+   "perm": "write"
+  },
+  {
+   "name": "workspace:mkdir",
+   "perm": "write"
+  },
+  {
+   "name": "workspace:rename",
+   "perm": "write"
+  },
+  {
+   "name": "workspace:delete",
+   "perm": "write"
+  },
+  {
+   "name": "workspace:reveal",
+   "perm": "read"
+  },
+  {
+   "name": "workspace:files",
+   "perm": "read"
+  },
+  {
+   "name": "workspace:search",
+   "perm": "read"
+  },
+  {
+   "name": "git:status",
+   "perm": "read"
+  },
+  {
+   "name": "git:diff",
+   "perm": "read"
+  },
+  {
+   "name": "git:stage",
+   "perm": "write"
+  },
+  {
+   "name": "git:unstage",
+   "perm": "write"
+  },
+  {
+   "name": "git:commit",
+   "perm": "write"
+  },
+  {
+   "name": "git:info",
+   "perm": "read"
+  },
+  {
+   "name": "git:branches",
+   "perm": "read"
+  },
+  {
+   "name": "git:checkout",
+   "perm": "write"
+  },
+  {
+   "name": "git:createBranch",
+   "perm": "write"
+  },
+  {
+   "name": "git:fetch",
+   "perm": "write"
+  },
+  {
+   "name": "git:pull",
+   "perm": "write"
+  },
+  {
+   "name": "git:push",
+   "perm": "write"
+  },
+  {
+   "name": "git:discard",
+   "perm": "write"
+  },
+  {
+   "name": "git:amend",
+   "perm": "write"
+  },
+  {
+   "name": "git:undoCommit",
+   "perm": "write"
+  },
+  {
+   "name": "git:log",
+   "perm": "read"
+  },
+  {
+   "name": "git:show",
+   "perm": "read"
+  },
+  {
+   "name": "git:blame",
+   "perm": "read"
+  },
+  {
+   "name": "git:graph",
+   "perm": "read"
+  },
+  {
+   "name": "git:stashList",
+   "perm": "read"
+  },
+  {
+   "name": "git:stashPush",
+   "perm": "write"
+  },
+  {
+   "name": "git:stashPop",
+   "perm": "write"
+  },
+  {
+   "name": "git:stashDrop",
+   "perm": "write"
+  },
+  {
+   "name": "git:resolveConflict",
+   "perm": "write"
+  },
+  {
+   "name": "terminal:create",
+   "perm": "write"
+  },
+  {
+   "name": "terminal:write",
+   "perm": "write"
+  },
+  {
+   "name": "terminal:resize",
+   "perm": "read"
+  },
+  {
+   "name": "terminal:kill",
+   "perm": "read"
+  },
+  {
+   "name": "providers:list",
+   "perm": "read"
+  },
+  {
+   "name": "providers:add",
+   "perm": "write"
+  },
+  {
+   "name": "providers:remove",
+   "perm": "write"
+  },
+  {
+   "name": "providers:setEnabled",
+   "perm": "write"
+  },
+  {
+   "name": "providers:route",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:list",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:search",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:fork",
+   "perm": "write"
+  },
+  {
+   "name": "tasks:external",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:searchExternal",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:events",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:export",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:delete",
+   "perm": "write"
+  },
+  {
+   "name": "tasks:rename",
+   "perm": "write"
+  },
+  {
+   "name": "tasks:run",
+   "perm": "write"
+  },
+  {
+   "name": "tasks:cancel",
+   "perm": "read"
+  },
+  {
+   "name": "tasks:undo",
+   "perm": "write"
+  },
+  {
+   "name": "tasks:compact",
+   "perm": "write"
+  },
+  {
+   "name": "context:status",
+   "perm": "read"
+  },
+  {
+   "name": "context:read",
+   "perm": "read"
+  },
+  {
+   "name": "context:proposals",
+   "perm": "read"
+  },
+  {
+   "name": "context:history",
+   "perm": "read"
+  },
+  {
+   "name": "context:preview",
+   "perm": "read"
+  },
+  {
+   "name": "context:init",
+   "perm": "write"
+  },
+  {
+   "name": "context:propose",
+   "perm": "write"
+  },
+  {
+   "name": "context:decide",
+   "perm": "write"
+  },
+  {
+   "name": "context:restore",
+   "perm": "write"
+  },
+  {
+   "name": "context:disable",
+   "perm": "write"
+  },
+  {
+   "name": "context:delete",
+   "perm": "write"
+  },
+  {
+   "name": "context:projectionPlan",
+   "perm": "read"
+  },
+  {
+   "name": "context:projectionApply",
+   "perm": "write"
+  },
+  {
+   "name": "context:projectionRemove",
+   "perm": "write"
+  },
+  {
+   "name": "context:inboxIngest",
+   "perm": "write"
+  },
+  {
+   "name": "context:outside",
+   "perm": "read"
+  },
+  {
+   "name": "context:draftInfo",
+   "perm": "read"
+  },
+  {
+   "name": "context:draftRun",
+   "perm": "write"
+  },
+  {
+   "name": "scm:draftCommit",
+   "perm": "write"
+  },
+  {
+   "name": "scm:draftCancel",
+   "perm": "write"
+  },
+  {
+   "name": "context:hooksStatus",
+   "perm": "read"
+  },
+  {
+   "name": "context:hooksInstall",
+   "perm": "write"
+  },
+  {
+   "name": "context:hooksUninstall",
+   "perm": "write"
+  },
+  {
+   "name": "missions:check",
+   "perm": "read"
+  },
+  {
+   "name": "missions:start",
+   "perm": "write"
+  },
+  {
+   "name": "missions:status",
+   "perm": "read"
+  },
+  {
+   "name": "missions:cancel",
+   "perm": "read"
+  },
+  {
+   "name": "missions:list",
+   "perm": "read"
+  },
+  {
+   "name": "missions:review",
+   "perm": "read"
+  },
+  {
+   "name": "missions:apply",
+   "perm": "write"
+  },
+  {
+   "name": "missions:discard",
+   "perm": "write"
+  },
+  {
+   "name": "missions:route",
+   "perm": "read"
+  },
+  {
+   "name": "missions:setNodeAgent",
+   "perm": "write"
+  },
+  {
+   "name": "proof:run",
+   "perm": "write"
+  },
+  {
+   "name": "proof:history",
+   "perm": "read"
+  },
+  {
+   "name": "proof:shots",
+   "perm": "read"
+  },
+  {
+   "name": "skills:list",
+   "perm": "read"
+  },
+  {
+   "name": "skills:discover",
+   "perm": "read"
+  },
+  {
+   "name": "skills:config",
+   "perm": "read"
+  },
+  {
+   "name": "skills:readConfig",
+   "perm": "read"
+  },
+  {
+   "name": "skills:toggles",
+   "perm": "read"
+  },
+  {
+   "name": "skills:setToggles",
+   "perm": "write"
+  },
+  {
+   "name": "skills:writeConfig",
+   "perm": "write"
+  },
+  {
+   "name": "skills:createConfig",
+   "perm": "write"
+  },
+  {
+   "name": "skills:copyConfig",
+   "perm": "write"
+  },
+  {
+   "name": "usage:agy",
+   "perm": "read"
+  },
+  {
+   "name": "testing:agyStatus",
+   "perm": "read"
+  },
+  {
+   "name": "storage:usage",
+   "perm": "read"
+  },
+  {
+   "name": "lint:eslint",
+   "perm": "write"
+  },
+  {
+   "name": "ai:complete",
+   "perm": "write"
+  },
+  {
+   "name": "ai:completeCancel",
+   "perm": "write"
+  },
+  {
+   "name": "tools:http",
+   "perm": "write"
+  },
+  {
+   "name": "tools:dockerList",
+   "perm": "read"
+  },
+  {
+   "name": "tools:dockerAct",
+   "perm": "write"
+  },
+  {
+   "name": "tools:sql",
+   "perm": "read"
+  },
+  {
+   "name": "tools:playwright",
+   "perm": "write"
+  },
+  {
+   "name": "storage:clean",
+   "perm": "write"
+  },
+  {
+   "name": "testing:agySet",
+   "perm": "write"
+  },
+  {
+   "name": "usage:claude",
+   "perm": "write"
+  },
+  {
+   "name": "skills:inspect",
+   "perm": "write"
+  },
+  {
+   "name": "skills:install",
+   "perm": "write"
+  },
+  {
+   "name": "skills:setEnabled",
+   "perm": "write"
+  },
+  {
+   "name": "skills:rollback",
+   "perm": "write"
+  },
+  {
+   "name": "skills:uninstall",
+   "perm": "write"
+  },
+  {
+   "name": "preview:start",
+   "perm": "write"
+  },
+  {
+   "name": "preview:stop",
+   "perm": "read"
+  },
+  {
+   "name": "preview:status",
+   "perm": "read"
+  },
+  {
+   "name": "preview:nav",
+   "perm": "read"
+  },
+  {
+   "name": "preview:device",
+   "perm": "read"
+  },
+  {
+   "name": "preview:tab",
+   "perm": "read"
+  },
+  {
+   "name": "preview:go",
+   "perm": "read"
+  },
+  {
+   "name": "preview:open",
+   "perm": "write"
+  },
+  {
+   "name": "preview:fullscreen",
+   "perm": "read"
+  },
+  {
+   "name": "preview:zoom",
+   "perm": "read"
+  },
+  {
+   "name": "preview:find",
+   "perm": "read"
+  },
+  {
+   "name": "preview:devtools",
+   "perm": "read"
+  },
+  {
+   "name": "preview:shot",
+   "perm": "read"
+  },
+  {
+   "name": "preview:inspect",
+   "perm": "write"
+  },
+  {
+   "name": "voice:status",
+   "perm": "read"
+  },
+  {
+   "name": "voice:download",
+   "perm": "write"
+  },
+  {
+   "name": "voice:start",
+   "perm": "write"
+  },
+  {
+   "name": "voice:audio",
+   "perm": "write"
+  },
+  {
+   "name": "voice:stop",
+   "perm": "read"
+  },
+  {
+   "name": "voice:cancel",
+   "perm": "write"
+  },
+  {
+   "name": "browser:read",
+   "perm": "write"
+  },
+  {
+   "name": "chrome:open",
+   "perm": "write"
+  },
+  {
+   "name": "chrome:state",
+   "perm": "read"
+  },
+  {
+   "name": "chrome:tab",
+   "perm": "write"
+  },
+  {
+   "name": "chrome:go",
+   "perm": "write"
+  },
+  {
+   "name": "chrome:nav",
+   "perm": "write"
+  },
+  {
+   "name": "chrome:input",
+   "perm": "write"
+  },
+  {
+   "name": "chrome:stop",
+   "perm": "write"
+  },
+  {
+   "name": "web:state",
+   "perm": "read"
+  },
+  {
+   "name": "web:go",
+   "perm": "write"
+  },
+  {
+   "name": "web:tab",
+   "perm": "write"
+  },
+  {
+   "name": "web:nav",
+   "perm": "write"
+  },
+  {
+   "name": "web:bounds",
+   "perm": "read"
+  },
+  {
+   "name": "web:clear",
+   "perm": "write"
+  },
+  {
+   "name": "approvals:pending",
+   "perm": "read"
+  },
+  {
+   "name": "approvals:decide",
+   "perm": "write"
+  },
+  {
+   "name": "approvals:preview",
+   "perm": "read"
+  },
+  {
+   "name": "ide:status",
+   "perm": "read"
+  },
+  {
+   "name": "ide:selection",
+   "perm": "read"
+  },
+  {
+   "name": "ide:atMention",
+   "perm": "read"
+  },
+  {
+   "name": "ide:pending",
+   "perm": "read"
+  },
+  {
+   "name": "ide:diffPreview",
+   "perm": "read"
+  },
+  {
+   "name": "ide:diffDecide",
+   "perm": "write"
+  }
+ ],
+ "events": [
+  "terminal:data",
+  "terminal:exit",
+  "tasks:progress",
+  "tasks:usage",
+  "workspace:changed",
+  "projects:changed",
+  "voice:text",
+  "voice:progress",
+  "chrome:frame",
+  "chrome:state-changed",
+  "web:state-changed",
+  "editor:highlight",
+  "agent:changed",
+  "ide:status-changed",
+  "ide:diff",
+  "ui:point"
+ ]
+}

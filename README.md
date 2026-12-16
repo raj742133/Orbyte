@@ -17,18 +17,25 @@ Orbyte combines a focused desktop coding environment with a trusted agent runtim
 ## Canonical stack
 | Area | Decision |
 |---|---|
-| Desktop | Electron, Windows-first |
+| Desktop | Tauri 2 (Rust, WebView2), Windows-first; the backend is the Cargo workspace in `rust/` |
 | UI | React + TypeScript + Vite |
 | Editor | Monaco |
 | Styling | Native CSS, semantic custom properties |
 | State / validation | Zustand / Zod |
-| Terminal | xterm.js + node-pty; PowerShell default |
-| Persistence | SQLite; select runtime-compatible driver at Gate A |
-| Secrets | Electron safeStorage for OS-backed encryption; Credential Manager requires a separate integration |
-| Preview | WebContentsView + CDP, isolated session, no preload |
-| Tests / packaging | Vitest, RTL, Playwright Electron, electron-builder NSIS |
+| Terminal | xterm.js + portable-pty; PowerShell default |
+| Persistence | SQLite (rusqlite, bundled) |
+| Secrets | Windows DPAPI (CryptProtectData) for OS-backed encryption; Credential Manager requires a separate integration |
+| Preview | Child WebView2 views, isolated InPrivate profile, no app bridge |
+| Tests / packaging | Vitest, RTL, `cargo test`, Playwright (driving the Tauri app through `tests/e2e-tauri/patch.cjs`), NSIS (`rust/installer`) |
 
-Electron baseline: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP, narrow typed preload, and Zod validation at IPC boundaries. No Tauri/Rust, Tailwind, Radix, Framer Motion, glassmorphism, gradients, or neon glow.
+Shell baseline: the UI has no Node or filesystem access, strict CSP, a narrow typed `window.orbyte` bridge (`rust/app/src/shim.rs`) to one IPC command that checks the webview and origin, and schema validation at IPC boundaries (Zod in the UI, serde in Rust). The Electron build was retired; its history is on `main` before the Rust port. No Tailwind, Radix, Framer Motion, glassmorphism, gradients, or neon glow.
+
+## Build and run
+Needs Node 24, Rust (stable, MSVC) and the WebView2 runtime. Run `npm ci`, then once `bash rust/scripts/sherpa-libs.sh` (speech DLLs from `node_modules`).
+- `npm run dev`: the app with the UI on the Vite dev server (hot reload).
+- `npm run build`, then `cargo build -p orbyte` in `rust/`: the debug app, `rust/target/debug/orbyte.exe`.
+- `npm test` (UI unit tests), `npm run test:rust`, `npm run test:e2e` (builds, then the UI tests against the app).
+- `npm run dist`: the release app and the installer, `rust/target/Orbyte-<version>-setup.exe` (unsigned).
 
 ## Four flagship systems
 1. **Orbyte Model Router** — capability-aware selection, manual override, explainable decisions, and governed fallback.
@@ -54,12 +61,12 @@ Lifecycle: **Route → Execute/Coordinate → Record → Verify.** Flight Record
 - Apply patches only after hash revalidation; abort on concurrent edits; preserve line endings; write atomically.
 - A Git worktree isolates changes from the primary checkout; it is **not** an OS security sandbox.
 - Approval of a diff authorizes only that diff—not commands, network access, credentials, or publishing.
-- `safeStorage` uses OS-backed encryption (DPAPI on Windows); it is not itself a direct Windows Credential Manager API and does not protect against malicious same-user processes.
+- Secrets use DPAPI (OS-backed encryption); it is not a Windows Credential Manager API and does not protect against malicious same-user processes.
 
 ## Skills and preview
 GitHub skill discovery is static: never run scripts, package installs, or hooks during inspection. Separate Agent Skills, MCP servers, CLI tools, extensions, and templates. Pin revisions/checksums; install disabled/pending review; load instructions on demand. Skills cannot grant permissions.
 
-Preview uses a supervised loopback server and isolated WebContentsView with no preload. Loopback is not inherently trusted: verify process/origin, restrict navigation/popups/local access, manage CDP attach/detach, and clean up processes.
+Preview uses a supervised loopback server and isolated WebView2 views with no app bridge. Loopback is not inherently trusted: verify process/origin, restrict navigation/popups/local access, manage CDP attach/detach, and clean up processes.
 
 ## Roadmap
 | Phase | Deliverable |

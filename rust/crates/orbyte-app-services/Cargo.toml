@@ -1,0 +1,31 @@
+[package]
+name = "orbyte-app-services"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+orbyte-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+uuid.workspace = true
+rusqlite.workspace = true
+# Update check / installer download and the Claude usage endpoint (same calls as the TS fetches). Same spec as
+# orbyte-git, so the build is shared.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+# DPAPI (CryptProtectData / CryptUnprotectData) in place of Electron safeStorage.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+# Reading secrets Electron saved: its safeStorage format is "v10" + AES-256-GCM under a DPAPI-wrapped key in Local State.
+aes-gcm = "0.10"
+
+[dev-dependencies]
+tempfile.workspace = true

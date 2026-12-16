@@ -1,0 +1,8 @@
+[build]
+# Incremental caches cost ~2 GB here and this machine is short on disk.
+incremental = false
+
+[env]
+# sherpa-onnx (orbyte-tools `sherpa` feature) links the npm-installed 2.0.1 DLLs; scripts/sherpa-libs.sh fills this
+# folder. With it set, sherpa-onnx-sys never downloads prebuilt binaries.
+SHERPA_ONNX_LIB_DIR = { value = "target/sherpa", relative = true }
