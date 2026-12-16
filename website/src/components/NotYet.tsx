@@ -10,7 +10,7 @@ const rows: [string, string][] = [
 
 export default function NotYet() {
   return (
-    <SpotlightCard theme="light" spotlightColor="#ff8fb1" intensity={0.5} className="notyet">
+    <SpotlightCard theme="light" spotlightColor="#ffb27a" intensity={0.5} className="notyet">
       <h3>Not there yet</h3>
       <dl>
         {rows.map(([t, d]) => (

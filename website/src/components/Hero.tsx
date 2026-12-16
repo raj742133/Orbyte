@@ -20,7 +20,7 @@ export default function Hero({ download }: { download: string }) {
         <div className="ring-lite" />
         {rich && Orb ? (
           <div className="orb-fade">
-            <Orb colors={['#2a6bff', '#9ab8ff', '#ff8fb1']} backgroundColor="#04060c" size={1} glow={1.15} hoverIntensity={0.9} dpr={1} intro={false} />
+            <Orb colors={['#2a6bff', '#9ab8ff', '#ffb27a']} backgroundColor="#04060c" size={1} glow={1.15} hoverIntensity={0.9} dpr={1} intro={false} />
           </div>
         ) : null}
       </div>
@@ -31,7 +31,7 @@ export default function Hero({ download }: { download: string }) {
           <BlurText text="You decide." className="h-line dawn" delay={90} animateBy="words" direction="bottom" />
         </div>
         <div className="hero-actions">
-          <StarBorder as="a" href={download} color="#ff8fb1" trailColor="#2a6bff" duration={5} thickness={2} radius={999} backgroundColor="#0a1020" textColor="#ffffff" className="hero-cta">
+          <StarBorder as="a" href={download} color="#ffb27a" trailColor="#2a6bff" duration={5} thickness={2} radius={999} backgroundColor="#0a1020" textColor="#ffffff" className="hero-cta">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" width="20" height="20">
               <path d="M12 4v11" />
               <path d="m7 11 5 5 5-5" />

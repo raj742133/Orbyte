@@ -6,15 +6,15 @@ colors:
   night-2: "#0b1226"
   cobalt: "#0f35a8"
   cobalt-hi: "#2a6bff"
-  rose: "#f3b9cb"
-  rose-hi: "#ff8fb1"
+  sky: "#b9cffb"
+  sun: "#ffb27a"
   day: "#fbf7f4"
   ink: "#0a0f1c"
   on-dark: "#eef2ff"
   on-dark-2: "#aab5d8"
   on-dark-3: "#8a96bb"
   on-cobalt-2: "#cddaff"
-  on-rose-2: "#4a2c3b"
+  on-sky-2: "#26365f"
   on-day-2: "#3d4258"
 typography:
   display:
@@ -129,7 +129,7 @@ components:
     rounded: "{rounded.lg}"
     padding: "44px"
   release-tag:
-    backgroundColor: "{colors.rose-hi}"
+    backgroundColor: "{colors.sun}"
     textColor: "{colors.ink}"
     typography: "{typography.cue}"
     rounded: "{rounded.pill}"
@@ -142,39 +142,39 @@ components:
 
 **Creative North Star: "The Dawn From Orbit"**
 
-The site is the view from orbit as day breaks. It opens in depthless night around a glowing ring, then turns cobalt, rose and warm white as the visitor scrolls, one horizon band per stage of the product: agents propose in the dark, you review, you approve, it ships. The decision is the sunrise. Headlines are tall condensed capitals, labels are stenciled like cues on a lighting plot, and the real app appears only as glowing glass slabs.
+The site is the view from orbit as day breaks. It opens in depthless night around a glowing ring, then turns cobalt, sky and warm white as the visitor scrolls, one horizon band per stage of the product: agents propose in the dark, you review, you approve, it ships. The decision is the sunrise. Headlines are tall condensed capitals, labels are stenciled like cues on a lighting plot, and the real app appears only as glowing glass slabs.
 
 It refuses two things. It is not the old white, Barlow-set, black-pill product page, and it is not the black-and-neon "AI IDE" page: here the light arrives, and the page ends in daylight. Colour changes by band, never inside a band: bands meet at one soft gradient seam and are otherwise flat or lit by a single radial glow.
 
 **Key Characteristics:**
-- Four horizon bands in a fixed order: night, cobalt, rose, day.
+- Four horizon bands in a fixed order: night, cobalt, sky, day.
 - Tall condensed all-caps display type; stencil caps only for cues and numbers.
 - Real app screenshots as glowing slabs, never mock UI.
 - Film grain over every page on fine pointers; light, not decoration, as the motion theme (orb, rays, spotlight).
-- Dawn pink (rose-hi) is the single accent; it carries links, focus, the lit word and the primary glow.
+- Sunrise gold (sun) is the single accent; it carries links, focus, the lit word and the primary glow.
 
 ## Colors
 
-A night palette that dawns: near-black blue, a deepened brand cobalt, a pale rose, and warm white, with one bright pink accent.
+A night palette that dawns: near-black blue, a deepened brand cobalt, a pale sky blue, and warm white, with one sunrise-gold accent.
 
 ### Primary
 - **Dawn Cobalt** (#0f35a8): the cobalt band ground; its glow rises from below in rgb(70 130 255 / 0.65). Bright variant **Signal Blue** (#2a6bff) is used in the Orb, the StarBorder trail and the slab glow, never as text on light.
-- **Dawn Pink** (#ff8fb1): the one accent. Links, focus ring, selection, the lit word "decide", the release tag, step numerals, rail and link hovers.
+- **Sunrise Gold** (#ffb27a): the one accent. Links, focus ring, selection, the lit word "decide", the release tag, step numerals, rail and link hovers.
 
 ### Secondary
-- **Rose Band** (#f3b9cb): the rose band ground, lit from its top by rgb(255 200 220 / 0.7).
+- **Sky Band** (#b9cffb): the sky band ground, lit from its top by rgb(255 255 255 / 0.6).
 
 ### Neutral
 - **Depthless Night** (#04060c): page, body and footer ground. **Night Two** (#0b1226) is a secondary dark.
-- **Warm Day** (#fbf7f4): the day band ground. **Ink** (#0a0f1c): text on rose and day, and the dark ground of slabs and feature cards.
-- Text steps on dark: **#eef2ff** primary, **#aab5d8** secondary, **#8a96bb** tertiary. Per band: **#cddaff** on cobalt, **#4a2c3b** on rose, **#3d4258** on day.
+- **Warm Day** (#fbf7f4): the day band ground. **Ink** (#0a0f1c): text on sky and day, and the dark ground of slabs and feature cards.
+- Text steps on dark: **#eef2ff** primary, **#aab5d8** secondary, **#8a96bb** tertiary. Per band: **#cddaff** on cobalt, **#26365f** on rose, **#3d4258** on day.
 
 ### Named Rules
 **The One Seam Rule.** Each band starts with exactly one gradient seam (up to 420px tall) fading from the previous band's colour, and carries at most one radial glow. No other gradient fills a surface.
 
-**The Solid Text Rule.** Text is always a solid colour. Gradient or clipped-gradient lettering is not used; the lit word "decide" is plain Dawn Pink.
+**The Solid Text Rule.** Text is always a solid colour. Gradient or clipped-gradient lettering is not used; the lit word "decide" is plain Sunrise Gold.
 
-**The Band Contrast Rule.** Text colour is chosen per band from the matching on-band step; dark-band greys never appear on rose or day.
+**The Band Contrast Rule.** Text colour is chosen per band from the matching on-band step; dark-band greys never appear on sky or day.
 
 ## Typography
 
@@ -188,7 +188,7 @@ Display is tall, tight and uppercase; the stencil face is held back for things t
 - **Statement** (800, clamp 2rem to 4.6rem, 0.98): the ScrollReveal sentence in the cobalt band.
 - **Title** (800, clamp 1.9rem to 2.75rem, 0.95): h3, feature card titles.
 - **Stat** (Stencil 800, clamp 3.4rem to 6.5rem): the four verified proof numbers.
-- **Cue** (Stencil 800, 0.8rem, 0.18em tracking, vertical): the rail labels NIGHT, COBALT, ROSE, DAY; also the release tag and step numerals.
+- **Cue** (Stencil 800, 0.8rem, 0.18em tracking, vertical): the rail labels NIGHT, COBALT, SKY, DAY; also the release tag and step numerals.
 - **Lede / Body** (Hanken 400, 1.15 to 1.3rem / 1.0625rem, 1.5 / 1.65): reading text, max 62ch.
 - **Label** (Hanken 700, 0.9375rem): buttons, tabs, swatches.
 - **Mono** (JetBrains 0.9em): code, checksum, commands, kbd.
@@ -203,9 +203,9 @@ Depth is light, not shadow: elements glow. Slabs rest on a hairline ring plus a 
 
 **Shadow Vocabulary**
 - **Slab glow** (`0 0 0 1px rgb(255 255 255 / 0.1), 0 0 90px -12px rgb(42 107 255 / 0.4), 0 44px 80px -34px #000`): app screenshots on night.
-- **Rose slab glow** (`0 0 0 1px rgb(255 255 255 / 0.1), 0 0 70px -16px rgb(255 143 177 / 0.35)`): slabs inside feature cards.
-- **Card lift** (`0 0 0 1px rgb(255 255 255 / 0.08), 0 30px 70px -30px rgb(60 20 40 / 0.7)`): ScrollStack cards on the rose band.
-- **Button lift** (`0 14px 30px -12px rgb(255 143 177 / 0.6)`): light button hover.
+- **Sun slab glow** (`0 0 0 1px rgb(255 255 255 / 0.1), 0 0 70px -16px rgb(255 178 122 / 0.35)`): slabs inside feature cards.
+- **Card lift** (`0 0 0 1px rgb(255 255 255 / 0.08), 0 30px 70px -30px rgb(10 25 80 / 0.7)`): ScrollStack cards on the sky band.
+- **Button lift** (`0 14px 30px -12px rgb(255 178 122 / 0.6)`): light button hover.
 
 ### Named Rules
 **The Light Not Shadow Rule.** Elevation is a coloured bloom or a ring. A black offset shadow under a bright surface is never used.
@@ -220,28 +220,28 @@ Soft and round at the edges, hard-edged in type. Pills (999px) for every button,
 React Bits PillNav, floating and centred, fixed 14px from the top, in dark theme with a glass surface, joined layout, glide hover and a dot indicator. Links: Features, Download, Changelog, GitHub. The logo is the Orbyte mark.
 
 ### Cue Rail
-A fixed, vertical column on the right edge (16px in) of stencil caps NIGHT, COBALT, ROSE, DAY. Each label is dim (45% opacity) until its band is on screen, then full; colour follows the band (white on cobalt, #4a2c3b on rose, #3d4258 on day). Hidden under 900px.
+A fixed, vertical column on the right edge (16px in) of stencil caps NIGHT, COBALT, SKY, DAY. Each label is dim (45% opacity) until its band is on screen, then full; colour follows the band (white on cobalt, #26365f on rose, #3d4258 on day). Hidden under 900px.
 
 ### Buttons
-Hero and dawn download actions are React Bits StarBorder pills on #0a1020 or #0a0f1c with a travelling pink and blue edge (2px, 5s); the dawn one is wrapped in Magnet. Plain links on inner pages use `btn-dark` (white on ink, lifts with a pink glow), `btn-soft` (transparent, inset hairline), and a 40px small size. Press scales to 0.97. Focus is a 2px Dawn Pink outline, 3px offset.
+Hero and dawn download actions are React Bits StarBorder pills on #0a1020 or #0a0f1c with a travelling gold and blue edge (2px, 5s); the dawn one is wrapped in Magnet. Plain links on inner pages use `btn-dark` (white on ink, lifts with a pink glow), `btn-soft` (transparent, inset hairline), and a 40px small size. Press scales to 0.97. Focus is a 2px Sunrise Gold outline, 3px offset.
 
 ### Glass Slab
 The real app screenshot as a 14px-rounded slab on #0a0f1c with the slab glow. The tour slab crossfades 0.7s between six screens; tabs below it (40px pills) fill with pink across the dwell time and have a pause control. The look slab swaps theme screenshots from swatch buttons.
 
 ### Feature Cards (ScrollStack)
-React Bits ScrollStack with window scroll: ink cards, 28px radius, copy at left and a slab at right, stacking with 22px offsets, 0.92 base scale and 0.28 dimming on the rose band. Each ends with an arrow link in Dawn Pink.
+React Bits ScrollStack with window scroll: ink cards, 28px radius, copy at left and a slab at right, stacking with 22px offsets, 0.92 base scale and 0.28 dimming on the sky band. Each ends with an arrow link in Sunrise Gold.
 
 ### Orb Hero
-React Bits Orb in signal blue, pale blue and Dawn Pink on night, glow 1.15, following the pointer; the headline (BlurText, word by word) sits over it with a night text shadow, with ShinyText for the requirements note. Orb is dimmed to 72% under 520px.
+React Bits Orb in signal blue, pale blue and Sunrise Gold on night, glow 1.15, following the pointer; the headline (BlurText, word by word) sits over it with a night text shadow, with ShinyText for the requirements note. Orb is dimmed to 72% under 520px.
 
 ### Proof, Statement and Not-Yet
 ScrollReveal sets the statement on cobalt; CountUp animates four stencil numbers over a white hairline. The not-yet list is a white 24px card (SpotlightCard, light theme, pink spotlight at 0.5) with a two-column definition list on the day band.
 
 ### Dawn Panel
-A bottom-of-page panel on the day band: React Bits LightRays from bottom-centre in #ff9ab8 (mouse influence 0.15), masked in from 42% height over a pink wash, with ink headline, one download action and the SmartScreen note.
+A bottom-of-page panel on the day band: React Bits LightRays from bottom-centre in #ffb27a (mouse influence 0.15), masked in from 42% height over a pink wash, with ink headline, one download action and the SmartScreen note.
 
 ### Inner Pages
-Night ground with a cobalt radial head glow (70% 90% at top). Grouped definition rows, a facts card (18px, hairline), a monospace checksum chip with a copy button, numbered steps with Dawn Pink stencil numerals, release rows with a pink stencil tag, and a closing CTA panel.
+Night ground with a cobalt radial head glow (70% 90% at top). Grouped definition rows, a facts card (18px, hairline), a monospace checksum chip with a copy button, numbered steps with Sunrise Gold stencil numerals, release rows with a pink stencil tag, and a closing CTA panel.
 
 ### React Bits Sources
 Vendored unmodified in `src/rb`: Orb, BlurText, StarBorder, ShinyText, PillNav, ScrollReveal, CountUp, ScrollStack, SpotlightCard, LightRays, Magnet, Noise. They are themed only through props and the colour tokens above; they are not part of the system's own vocabulary and are not edited. Grain mounts Noise at 0.035 opacity, 8fps, overlay blend, only on screens wider than 900px with a fine pointer and no reduced-motion preference.
@@ -249,11 +249,11 @@ Vendored unmodified in `src/rb`: Orb, BlurText, StarBorder, ShinyText, PillNav, 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep bands in the order night (#04060c), cobalt (#0f35a8), rose (#f3b9cb), day (#fbf7f4), with one seam gradient each.
+- **Do** keep bands in the order night (#04060c), cobalt (#0f35a8), sky (#b9cffb), day (#fbf7f4), with one seam gradient each.
 - **Do** use Big Shoulders Display, uppercase, 0.86 to 0.98 line-height, for every heading; Hanken Grotesk for sentences; stencil only for cues, numerals and tags.
 - **Do** show the real app in glass slabs with a coloured glow, and keep image radius at 14px.
 - **Do** give every motion a reduced-motion path: smooth scroll, slab crossfades and tab fills are switched off, and grain does not mount.
-- **Do** use Dawn Pink (#ff8fb1) as the single accent for links, focus and the lit word.
+- **Do** use Sunrise Gold (#ffb27a) as the single accent for links, focus and the lit word.
 - **Do** keep copy honest: verified numbers and the not-yet list.
 
 ### Don't:
