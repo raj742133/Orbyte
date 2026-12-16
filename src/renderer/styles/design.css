@@ -1375,6 +1375,32 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
   --surface-3: color-mix(in srgb, var(--slate-100) 78%, transparent);
 }
 :root[data-translucent] .workbench { background: transparent; }
+/* Bento paints the field, panels and cards with its own colours: the same warm tones, partly see-through. */
+:root[data-translucent][data-design='bento'][data-theme='dark'] {
+  --bento-field: rgb(18 17 16 / 0.42);
+  --panel-bg: rgb(26 25 23 / 0.66);
+  --card-bg: rgb(32 30 28 / 0.72);
+  --surface-0: rgb(14 13 12 / 0.6);
+  --surface-1: rgb(26 25 23 / 0.66);
+  --surface-2: rgb(32 30 28 / 0.72);
+  --surface-3: rgb(42 40 37 / 0.8);
+}
+:root[data-translucent][data-design='bento'][data-theme='light'] {
+  --bento-field: rgb(231 226 215 / 0.38);
+  --panel-bg: rgb(251 249 245 / 0.62);
+  --card-bg: rgb(247 244 238 / 0.7);
+  --surface-0: rgb(255 253 248 / 0.62);
+  --surface-1: rgb(247 244 238 / 0.66);
+  --surface-2: rgb(250 248 243 / 0.72);
+  --surface-3: rgb(239 234 224 / 0.8);
+}
+:root[data-translucent][data-theme='light'] .composer-box { background: rgb(255 255 255 / 0.72); }
+:root[data-translucent][data-theme='dark'] .composer-box { background: rgb(22 23 27 / 0.72); }
+:root[data-translucent][data-theme='light'] .composer { background: rgb(244 244 246 / 0.5); }
+:root[data-translucent][data-theme='dark'] .composer { background: rgb(15 16 19 / 0.5); }
+:root[data-translucent][data-design='bento'][data-theme='dark'] { --bento-dock-bg: rgb(40 37 33 / 0.75); }
+/* The empty editor sits inside the editor panel: a second see-through layer would make it nearly solid again. */
+:root[data-translucent][data-design='bento'] .editor-empty { background: transparent; }
 .cc-new { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
 .cc-new select, .cc-new input { font: inherit; font-size: var(--text-sm); padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--surface-2); color: inherit; }
 .cc-new input { flex: 1; min-width: 140px; }
