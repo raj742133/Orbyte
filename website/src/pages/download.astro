@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import Cta from '../components/Cta';
 
 const DOWNLOAD = 'https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe';
 const SHA = '3e8cdc725571af83e3d317266f1e0d6a2556f832e196f29cdd549c2a3af058e2';
@@ -14,10 +15,7 @@ const SHA = '3e8cdc725571af83e3d317266f1e0d6a2556f832e196f29cdd549c2a3af058e2';
       <h1>Download <span class="grad">Orbyte</span></h1>
       <p class="lede">One installer for Windows 10 and 11. It installs for your user only, so there is no admin prompt.</p>
       <div class="actions" style="justify-content:flex-start;margin-top:28px">
-        <a class="btn btn-dark" href={DOWNLOAD}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
-          Download Orbyte-Setup.exe
-        </a>
+        <Cta client:load download={DOWNLOAD} label="Download Orbyte-Setup.exe" />
         <a class="btn btn-soft" href="https://github.com/raj742133/Orbyte/releases">All versions</a>
       </div>
     </header>

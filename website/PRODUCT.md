@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Astro, static output, deployed to Vercel. Chosen because the user named https://drift-ruddy.vercel.app/ (an Astro site) as the base. Lives in `website/` inside the Orbyte repo.
+Astro, static output, deployed to Vercel, with React islands (@astrojs/react) for the React Bits components. Lives in `website/` inside the Orbyte repo.
 
 ## Users
 
@@ -39,7 +39,7 @@ Visitors read on desktop and phone (reel traffic is mostly phone). The product i
 
 ## Brand Commitments
 
-Name "Orbyte". Logo: a planet with an orbit and a moon (blue #185bc5 on white tile; `rust/app/icons/icon.png`, `docs/images/banner.svg`). The app's own UI avoids heavy gradients and glow; the site follows Drift's structure as the user asked. Voice: plain, direct, concrete; "Agents propose. You decide." The user will send design reels later to steer the look; Drift is the binding structural base until then.
+Name "Orbyte". Logo: a planet with an orbit and a moon (blue #185bc5 on white tile; `rust/app/icons/icon.png`, `docs/images/banner.svg`). Redesign (binding, from the user): the first site was rejected for "looking just like the drift website" (white ground, gradient headline word, black pills, drifting dash ring, announcement bar). The new site must not resemble https://drift-ruddy.vercel.app/. The user requires components from React Bits (https://reactbits.dev), including a React Bits hero section that matches the theme. Voice: plain, direct, concrete; "Agents propose. You decide." The user may still send design reels to steer the look further.
 
 ## Evidence on Hand
 

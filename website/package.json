@@ -9,6 +9,15 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "astro": "^7.5.2"
+    "@astrojs/react": "^7.1.10",
+    "astro": "^7.5.2",
+    "gsap": "^3.15.1",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0"
   }
 }

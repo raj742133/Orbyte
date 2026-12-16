@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import Cta from '../components/Cta';
 
 const DOWNLOAD = 'https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe';
 
@@ -108,18 +109,13 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
     ))}
   </div>
 
-  <section class="cta">
+  <section class="dawn-foot">
     <div class="wrap">
-      <div class="panel">
-        <h2>Try it on a real project</h2>
-        <p class="lede">The installer is 31 MB. Install it for your user, open a folder, and connect an agent.</p>
-        <div class="actions">
-          <a class="btn btn-dark" href={DOWNLOAD}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
-            Download for Windows
-          </a>
-          <a class="btn btn-soft" href="/download/">Install notes</a>
-        </div>
+      <h2>Try it on a real project</h2>
+      <p class="lede">The installer is 31 MB. Install it for your user, open a folder, and connect an agent.</p>
+      <div class="actions">
+        <Cta client:visible download={DOWNLOAD} />
+        <a class="ghost-link" href="/download/">Install notes</a>
       </div>
     </div>
   </section>

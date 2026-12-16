@@ -1,92 +1,72 @@
 ---
 name: Orbyte Website
-description: Marketing site for Orbyte, a Windows AI coding workspace where agents propose and you decide.
+description: Marketing site for Orbyte, a Windows AI coding workspace where agents propose and you decide, told as a dawn seen from orbit.
 colors:
-  ground: "#ffffff"
-  soft: "#f3f6fb"
-  soft-2: "#e6edf8"
-  hairline: "#e1e7f0"
-  ink: "#0c1424"
-  ink-2: "#46506a"
-  ink-3: "#5b6680"
-  orbit-blue: "#185bc5"
-  orbit-blue-deep: "#0f3d8a"
-  link-blue: "#1450b0"
-  drift-blue: "#2a6fe0"
-  drift-violet: "#6a5cff"
-  drift-cyan: "#0b8fc0"
+  night: "#04060c"
+  night-2: "#0b1226"
+  cobalt: "#0f35a8"
+  cobalt-hi: "#2a6bff"
+  rose: "#f3b9cb"
+  rose-hi: "#ff8fb1"
+  day: "#fbf7f4"
+  ink: "#0a0f1c"
+  on-dark: "#eef2ff"
+  on-dark-2: "#aab5d8"
+  on-dark-3: "#8a96bb"
+  on-cobalt-2: "#cddaff"
+  on-rose-2: "#4a2c3b"
+  on-day-2: "#3d4258"
 typography:
   display:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "clamp(3rem, 9vw, 6rem)"
+    fontFamily: "Big Shoulders Display, Arial Narrow, Impact, sans-serif"
+    fontSize: "clamp(3.4rem, 15vw, 6rem)"
+    fontWeight: 900
+    lineHeight: 0.86
+    letterSpacing: "0.005em"
+  headline:
+    fontFamily: "Big Shoulders Display, Arial Narrow, Impact, sans-serif"
+    fontSize: "clamp(2.6rem, 7vw, 5rem)"
+    fontWeight: 900
+    lineHeight: 0.9
+    letterSpacing: "0.005em"
+  statement:
+    fontFamily: "Big Shoulders Display, Arial Narrow, Impact, sans-serif"
+    fontSize: "clamp(2rem, 6.4vw, 4.6rem)"
     fontWeight: 800
     lineHeight: 0.98
-    letterSpacing: "-0.03em"
-  headline:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "clamp(2rem, 4.4vw, 3.25rem)"
-    fontWeight: 700
-    lineHeight: 1.04
-    letterSpacing: "-0.025em"
-  statement:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "clamp(2rem, 5.2vw, 3.9rem)"
-    fontWeight: 700
-    lineHeight: 1.08
-    letterSpacing: "-0.025em"
+    letterSpacing: "0.005em"
   title:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "1.25rem"
-    fontWeight: 700
-    lineHeight: 1.25
-    letterSpacing: "-0.01em"
+    fontFamily: "Big Shoulders Display, Arial Narrow, Impact, sans-serif"
+    fontSize: "clamp(1.9rem, 3.6vw, 2.75rem)"
+    fontWeight: 800
+    lineHeight: 0.95
+    letterSpacing: "0.01em"
+  stat:
+    fontFamily: "Big Shoulders Stencil, Arial Narrow, Impact, sans-serif"
+    fontSize: "clamp(3.4rem, 8vw, 6.5rem)"
+    fontWeight: 800
+    lineHeight: 0.9
+  cue:
+    fontFamily: "Big Shoulders Stencil, Arial Narrow, Impact, sans-serif"
+    fontSize: "0.8rem"
+    fontWeight: 800
+    lineHeight: 1
+    letterSpacing: "0.18em"
   lede:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "clamp(1.15rem, 1.6vw, 1.35rem)"
+    fontFamily: "Hanken Grotesk, system-ui, Segoe UI, Roboto, sans-serif"
+    fontSize: "clamp(1.15rem, 1.5vw, 1.3rem)"
     fontWeight: 400
     lineHeight: 1.5
   body:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "1.125rem"
-    fontWeight: 400
-    lineHeight: 1.6
-  label:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "0.9375rem"
-    fontWeight: 600
-    lineHeight: 1
-  small:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "0.875rem"
-    fontWeight: 400
-    lineHeight: 1.5
-  note:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "1rem"
-    fontWeight: 400
-    lineHeight: 1.5
-  copy:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
+    fontFamily: "Hanken Grotesk, system-ui, Segoe UI, Roboto, sans-serif"
     fontSize: "1.0625rem"
     fontWeight: 400
-    lineHeight: 1.6
-  page-title:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "clamp(2.6rem, 7vw, 4.75rem)"
-    fontWeight: 800
-    lineHeight: 0.98
-    letterSpacing: "-0.03em"
-  section-title:
-    fontFamily: "Barlow, system-ui, Segoe UI, Roboto, sans-serif"
-    fontSize: "clamp(1.75rem, 3vw, 2.25rem)"
+    lineHeight: 1.65
+  label:
+    fontFamily: "Hanken Grotesk, system-ui, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.9375rem"
     fontWeight: 700
-    lineHeight: 1.04
-    letterSpacing: "-0.025em"
-  mono-small:
-    fontFamily: "JetBrains Mono, ui-monospace, Consolas, Menlo, monospace"
-    fontSize: "0.8125rem"
-    fontWeight: 400
-    lineHeight: 1.7
+    lineHeight: 1
   mono:
     fontFamily: "JetBrains Mono, ui-monospace, Consolas, Menlo, monospace"
     fontSize: "0.9em"
@@ -94,217 +74,193 @@ typography:
     lineHeight: 1.7
 rounded:
   sm: "6px"
-  xs: "8px"
-  md: "10px"
-  lg: "14px"
-  xl: "16px"
-  panel: "28px"
-  window: "12px"
+  md: "14px"
+  lg: "24px"
+  xl: "28px"
   pill: "999px"
 spacing:
   xs: "8px"
   sm: "12px"
-  md: "18px"
-  lg: "24px"
-  xl: "48px"
-  bar: "64px"
+  md: "24px"
+  lg: "48px"
+  xl: "clamp(110px, 16vw, 210px)"
 components:
-  button-dark:
+  button-primary:
     backgroundColor: "{colors.ink}"
-    textColor: "{colors.ground}"
+    textColor: "#ffffff"
     typography: "{typography.label}"
     rounded: "{rounded.pill}"
+    padding: "0 26px"
     height: "50px"
-    padding: "0 24px"
+  button-light:
+    backgroundColor: "#ffffff"
+    textColor: "{colors.ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "0 26px"
+    height: "50px"
   button-soft:
-    backgroundColor: "{colors.soft}"
-    textColor: "{colors.ink}"
+    backgroundColor: "{colors.night}"
+    textColor: "{colors.on-dark}"
+    rounded: "{rounded.pill}"
+    padding: "0 26px"
+    height: "50px"
+  tab:
+    backgroundColor: "{colors.night-2}"
+    textColor: "{colors.on-dark-2}"
     typography: "{typography.label}"
     rounded: "{rounded.pill}"
-    height: "50px"
-    padding: "0 24px"
-  button-soft-hover:
-    backgroundColor: "{colors.soft-2}"
-  button-sm:
+    padding: "0 18px"
     height: "40px"
-    padding: "0 18px"
-  tab:
-    backgroundColor: "{colors.soft}"
-    textColor: "{colors.ink-2}"
-    rounded: "{rounded.pill}"
-    height: "38px"
-    padding: "0 18px"
-  tab-selected:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.ground}"
-  swatch-chip:
-    backgroundColor: "{colors.ground}"
+  tab-active:
+    backgroundColor: "#ffffff"
     textColor: "{colors.ink}"
-    rounded: "{rounded.pill}"
-    height: "40px"
-    padding: "0 16px 0 10px"
-  cta-panel:
-    backgroundColor: "{colors.soft}"
-    rounded: "{rounded.panel}"
-    padding: "88px 80px"
-  facts-card:
-    backgroundColor: "{colors.ground}"
-    rounded: "{rounded.xl}"
-    padding: "16px 22px"
-  code-block:
+  slab:
     backgroundColor: "{colors.ink}"
-    textColor: "{colors.soft-2}"
-    typography: "{typography.mono}"
-    rounded: "{rounded.lg}"
-    padding: "18px 20px"
-  checksum-code:
-    backgroundColor: "{colors.ground}"
-    textColor: "{colors.ink-2}"
     rounded: "{rounded.md}"
-    padding: "8px 12px"
-  copy-button:
-    backgroundColor: "{colors.ground}"
+  feature-card:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-dark}"
+    rounded: "{rounded.xl}"
+    padding: "52px"
+  notyet-card:
+    backgroundColor: "#ffffff"
     textColor: "{colors.ink}"
-    rounded: "{rounded.pill}"
-    height: "34px"
-    padding: "0 14px"
+    rounded: "{rounded.lg}"
+    padding: "44px"
   release-tag:
-    backgroundColor: "{colors.soft}"
-    textColor: "{colors.ink-2}"
+    backgroundColor: "{colors.rose-hi}"
+    textColor: "{colors.ink}"
+    typography: "{typography.cue}"
     rounded: "{rounded.pill}"
     padding: "4px 12px"
 ---
 
 # Design System: Orbyte Website
 
-> Status: first version. It deliberately follows the Drift marketing structure (white ground, black pills, hairlines, one gradient word, announcement bar, tour stage, scroll-lit statement, alternating feature rows, closing panel). The user has said a restyle from their own design reels is expected later. Parts most likely to change are marked **[likely to change]**.
-
 ## Overview
 
-**Creative North Star: "The Orbit Chart"**
+**Creative North Star: "The Dawn From Orbit"**
 
-A pale technical chart on which one blue planet and its orbit are the only drawn things. The page is a calm white field, divided by hairlines, with real product screenshots as the evidence. Colour is rationed: ink for text and actions, Orbyte blue for emphasis, and a blue-violet-cyan gradient reserved for a single word and the hero's orbiting dashes. The site follows Drift's structure; the identity layer (blue, Barlow, the orbit canvas) is Orbyte's own.
+The site is the view from orbit as day breaks. It opens in depthless night around a glowing ring, then turns cobalt, rose and warm white as the visitor scrolls, one horizon band per stage of the product: agents propose in the dark, you review, you approve, it ships. The decision is the sunrise. Headlines are tall condensed capitals, labels are stenciled like cues on a lighting plot, and the real app appears only as glowing glass slabs.
 
-Voice of the surface is plain and concrete, matching the product line "Agents propose. You decide." Nothing decorative is drawn that is not the product, the logo's orbit, or a rule line. The product's own UI avoids heavy gradients and glow, so the site keeps its gradient to one animated word and does not extend it to cards, panels or buttons.
+It refuses two things. It is not the old white, Barlow-set, black-pill product page, and it is not the black-and-neon "AI IDE" page: here the light arrives, and the page ends in daylight. Colour changes by band, never inside a band: bands meet at one soft gradient seam and are otherwise flat or lit by a single radial glow.
 
 **Key Characteristics:**
-- White ground, hairline `#e1e7f0` section dividers, no card shadows except around product windows.
-- Black (ink) pill buttons; soft-blue pills for secondary actions.
-- Barlow 800 display at tight tracking; JetBrains Mono only for code, hashes and key caps.
-- Product screenshots in a "window" frame (12px radius, layered shadow) carry the proof.
-- Motion is reveal and cross-fade only, all gated by `prefers-reduced-motion`.
+- Four horizon bands in a fixed order: night, cobalt, rose, day.
+- Tall condensed all-caps display type; stencil caps only for cues and numbers.
+- Real app screenshots as glowing slabs, never mock UI.
+- Film grain over every page on fine pointers; light, not decoration, as the motion theme (orb, rays, spotlight).
+- Dawn pink (rose-hi) is the single accent; it carries links, focus, the lit word and the primary glow.
 
 ## Colors
 
-A cool, bluish-neutral white palette with a single saturated blue and a three-stop gradient used sparingly.
+A night palette that dawns: near-black blue, a deepened brand cobalt, a pale rose, and warm white, with one bright pink accent.
 
 ### Primary
-- **Orbit Blue** (#185bc5): brand colour, focus ring, the highlighted words in the statement ("propose", "decide."), logo tile. Deep variant **Orbit Blue Deep** (#0f3d8a) is defined but not used in any component yet.
-- **Link Blue** (#1450b0): inline links only; slightly darker than Orbit Blue for text contrast.
+- **Dawn Cobalt** (#0f35a8): the cobalt band ground; its glow rises from below in rgb(70 130 255 / 0.65). Bright variant **Signal Blue** (#2a6bff) is used in the Orb, the StarBorder trail and the slab glow, never as text on light.
+- **Dawn Pink** (#ff8fb1): the one accent. Links, focus ring, selection, the lit word "decide", the release tag, step numerals, rail and link hovers.
 
-### Secondary (gradient stops)
-- **Drift Blue** (#2a6fe0), **Drift Violet** (#6a5cff), **Drift Cyan** (#0b8fc0, darkened from #12a9d8 so the gradient word keeps 3:1 against white): the `--grad` stops for the gradient headline word. The hero canvas dashes use a lighter palette (#2a6fe0, #185bc5, #6a5cff, #12a9d8, #8fb0f2, #b7c9f5) because they are decorative. The active tour tab shows its progress as a lighter fill sweeping across the ink pill.
+### Secondary
+- **Rose Band** (#f3b9cb): the rose band ground, lit from its top by rgb(255 200 220 / 0.7).
 
 ### Neutral
-- **Ground** (#ffffff): page background, nav, chip fill.
-- **Soft** (#f3f6fb) and **Soft 2** (#e6edf8): announcement bar, secondary buttons, tabs, CTA panel, hover fill.
-- **Hairline** (#e1e7f0): every divider and quiet border.
-- **Ink** (#0c1424): text, dark buttons, selected tab, code block ground.
-- **Ink 2** (#46506a) and **Ink 3** (#5b6680): secondary and tertiary text (ledes, captions, muted copy).
+- **Depthless Night** (#04060c): page, body and footer ground. **Night Two** (#0b1226) is a secondary dark.
+- **Warm Day** (#fbf7f4): the day band ground. **Ink** (#0a0f1c): text on rose and day, and the dark ground of slabs and feature cards.
+- Text steps on dark: **#eef2ff** primary, **#aab5d8** secondary, **#8a96bb** tertiary. Per band: **#cddaff** on cobalt, **#4a2c3b** on rose, **#3d4258** on day.
 
 ### Named Rules
-**The One Gradient Rule.** The gradient appears on one word per page headline (animated `shift`, 9s) and in the hero canvas dashes. It does not fill buttons, panels, borders or backgrounds.
-**The Ink Action Rule.** The primary action is always an ink pill; blue is for emphasis and focus, never for the main button.
+**The One Seam Rule.** Each band starts with exactly one gradient seam (up to 420px tall) fading from the previous band's colour, and carries at most one radial glow. No other gradient fills a surface.
+
+**The Solid Text Rule.** Text is always a solid colour. Gradient or clipped-gradient lettering is not used; the lit word "decide" is plain Dawn Pink.
+
+**The Band Contrast Rule.** Text colour is chosen per band from the matching on-band step; dark-band greys never appear on rose or day.
 
 ## Typography
 
-**Display / Body Font:** Barlow (400, 500, 600, 700, 800, self-hosted latin woff2, `system-ui` fallback). A condensed-leaning grotesque that gives the headlines weight at tight tracking.
-**Mono Font:** JetBrains Mono (variable 100-800, self-hosted) for code, hashes, commands and key caps.
+**Display Font:** Big Shoulders Display (variable 100-900, Arial Narrow and Impact fallback). **Stencil Font:** Big Shoulders Stencil 800. **Body Font:** Hanken Grotesk (variable, system-ui fallback). **Mono Font:** JetBrains Mono.
+
+Display is tall, tight and uppercase; the stencil face is held back for things that behave like cues and counters; Hanken carries every sentence.
 
 ### Hierarchy
-- **Display** (800, clamp 3rem-6rem, 0.98, -0.03em): home hero h1 only; the inner-page h1 drops to clamp 2.6-4.75rem.
-- **Headline** (700, clamp 2rem-3.25rem, 1.04, -0.025em): section h2; group headings in inner pages scale to clamp 1.75-2.25rem.
-- **Statement** (700, clamp 2rem-3.9rem, 1.08, -0.025em): the word-reveal paragraph, centred block up to 1000px.
-- **Title** (700, 1.25rem, 1.25): h3, step titles, brand name.
-- **Lede** (400, clamp 1.15-1.35rem, 1.5, Ink 2): the paragraph under each headline.
-- **Body** (400, 1.125rem, 1.6, max 65ch; 1.0625rem under 520px).
-- **Label** (600, 0.9375rem): buttons, tabs, chips, captions use 0.9375rem at 400.
-- **Mono** (0.9em inline; 0.9rem/1.7 in the code block; 0.8125rem in the checksum).
+- **Display** (900, clamp 3.4rem to 6rem, 0.86): the hero headline only, one line per clause.
+- **Headline** (900, clamp 2.6rem to 5rem, 0.9): h1 and h2 of band and page openers.
+- **Statement** (800, clamp 2rem to 4.6rem, 0.98): the ScrollReveal sentence in the cobalt band.
+- **Title** (800, clamp 1.9rem to 2.75rem, 0.95): h3, feature card titles.
+- **Stat** (Stencil 800, clamp 3.4rem to 6.5rem): the four verified proof numbers.
+- **Cue** (Stencil 800, 0.8rem, 0.18em tracking, vertical): the rail labels NIGHT, COBALT, ROSE, DAY; also the release tag and step numerals.
+- **Lede / Body** (Hanken 400, 1.15 to 1.3rem / 1.0625rem, 1.5 / 1.65): reading text, max 62ch.
+- **Label** (Hanken 700, 0.9375rem): buttons, tabs, swatches.
+- **Mono** (JetBrains 0.9em): code, checksum, commands, kbd.
 
 ## Layout
 
-Single column container `.wrap`: `min(1120px, 100% - 48px)` centred; the tour stage widens to `min(1200px, 100% - 32px)`. Sticky header 64px tall (`--bar`), translucent white with blur, border appears after 8px scroll. Section rhythm is fluid with `clamp()`, 60-170px vertical padding, separated by 1px hairlines rather than background changes.
-
-Feature rows: two-column grid 5fr copy / 7fr media, every other row flipped (`.flip`, 7fr/5fr, copy order swapped), gap clamp 32-88px, centred vertically. Inner pages use a 4fr / 8fr "group" grid (heading left, definition rows right) and a 3fr / 9fr release grid. Breakpoints: 860px (all grids collapse to one column, nav becomes a drop-down with a 44px menu button) and 520px (smaller body, full-width stacked buttons with the download button first, tighter tabs). Base spacing steps seen: 8, 12, 18, 24, with large section padding by clamp.
+A single centred wrap of min(1180px, 100% - 48px); the app stage widens to 1220px. Vertical rhythm is generous and fluid: band padding clamp(110px, 16vw, 210px) at the top, and the stage slab overlaps the hero by up to 110px so its top edge peeks at the fold. Feature cards are a 5fr / 7fr copy-and-media grid; inner pages use 4fr / 8fr (groups) and 3fr / 9fr (releases) with definition-list rows split 3fr / 7fr; proof is four equal columns. Breakpoints: 900px collapses grids to one column, hides the cue rail and the grain; 520px stacks hero actions and shrinks tabs. The first viewport is full-height (100svh).
 
 ## Elevation & Depth
 
-Flat, with tonal layering (white / soft / soft-2) and hairlines. Depth is reserved for the product window and the primary button's hover lift.
+Depth is light, not shadow: elements glow. Slabs rest on a hairline ring plus a coloured bloom and a deep drop, and a layer lifts only by getting brighter. There are no hard offset shadows.
 
 **Shadow Vocabulary**
-- **Window** (`0 0 0 1px rgb(12 20 36 / 0.08), 0 2px 4px rgb(12 20 36 / 0.04), 0 24px 48px -20px rgb(12 20 36 / 0.32)`): every screenshot frame (`.win`).
-- **Button lift** (`0 12px 24px -12px rgb(12 20 36 / 0.6)` with `translateY(-2px)`): dark button hover only.
-- **Mark glow** (`0 10px 24px -10px rgb(24 91 197 / 0.6)`): the 64px logo tile in the hero.
+- **Slab glow** (`0 0 0 1px rgb(255 255 255 / 0.1), 0 0 90px -12px rgb(42 107 255 / 0.4), 0 44px 80px -34px #000`): app screenshots on night.
+- **Rose slab glow** (`0 0 0 1px rgb(255 255 255 / 0.1), 0 0 70px -16px rgb(255 143 177 / 0.35)`): slabs inside feature cards.
+- **Card lift** (`0 0 0 1px rgb(255 255 255 / 0.08), 0 30px 70px -30px rgb(60 20 40 / 0.7)`): ScrollStack cards on the rose band.
+- **Button lift** (`0 14px 30px -12px rgb(255 143 177 / 0.6)`): light button hover.
 
 ### Named Rules
-**The Window-Only Shadow Rule.** Shadows belong to screenshots and the lifted main button. Cards, panels and chips are bordered, not shadowed.
+**The Light Not Shadow Rule.** Elevation is a coloured bloom or a ring. A black offset shadow under a bright surface is never used.
 
 ## Shapes
 
-Pills (999px) for every interactive control, tag and chip; 12px for product windows; 14-16px for code blocks and the facts card; 10px for the checksum code; 28px for the closing CTA panel; 8px on the brand tile. Media reveals clip to a 14px round inset. Focus ring is 2px Orbit Blue, 3px offset, 6px radius.
+Soft and round at the edges, hard-edged in type. Pills (999px) for every button, tab, swatch and tag; 14px on slabs; 24px on the not-yet card; 28px on feature cards and the CTA panel; 6px on kbd and focus. One-pixel rgb(255 255 255 / 0.14) hairlines divide rows on dark; slabs and cards clip their images to the radius.
 
 ## Components
 
+### Navigation
+React Bits PillNav, floating and centred, fixed 14px from the top, in dark theme with a glass surface, joined layout, glide hover and a dot indicator. Links: Features, Download, Changelog, GitHub. The logo is the Orbyte mark.
+
+### Cue Rail
+A fixed, vertical column on the right edge (16px in) of stencil caps NIGHT, COBALT, ROSE, DAY. Each label is dim (45% opacity) until its band is on screen, then full; colour follows the band (white on cobalt, #4a2c3b on rose, #3d4258 on day). Hidden under 900px.
+
 ### Buttons
-Pill, 50px tall (40px `btn-sm`), 600 weight, 18px inline SVG icon with 10px gap. **Dark**: ink fill, white text; hover lifts 2px with shadow. **Soft**: Soft fill, ink text; hover to Soft 2. Active scales to 0.97. Transitions use `--ease` (cubic-bezier 0.16, 1, 0.3, 1).
+Hero and dawn download actions are React Bits StarBorder pills on #0a1020 or #0a0f1c with a travelling pink and blue edge (2px, 5s); the dawn one is wrapped in Magnet. Plain links on inner pages use `btn-dark` (white on ink, lifts with a pink glow), `btn-soft` (transparent, inset hairline), and a 40px small size. Press scales to 0.97. Focus is a 2px Dawn Pink outline, 3px offset.
 
-### Announcement bar and header
-Soft-fill 44px bar with a dismiss button (dismissed per version via localStorage, `no-announce` class). Header: logo tile + wordmark left, nav links as pills (hover/current fill Soft), small dark Download button. **[likely to change]**
+### Glass Slab
+The real app screenshot as a 14px-rounded slab on #0a0f1c with the slab glow. The tour slab crossfades 0.7s between six screens; tabs below it (40px pills) fill with pink across the dwell time and have a pause control. The look slab swaps theme screenshots from swatch buttons.
 
-### Hero orbit field (signature)
-A `<canvas>` behind the centred headline: 280-1100 short rounded dashes (6-16px long, 1.8-3.2px stroke) orbiting on a slightly tilted (-0.14 rad) elliptical annulus, coloured from the blue-violet-cyan palette. Dashes fade out behind the headline block, are pushed up to 44px away from the pointer within 150px, grow in over 1.6s, pause offscreen/hidden, and render as a still frame under reduced motion. **[likely to change]**
+### Feature Cards (ScrollStack)
+React Bits ScrollStack with window scroll: ink cards, 28px radius, copy at left and a slab at right, stacking with 22px offsets, 0.92 base scale and 0.28 dimming on the rose band. Each ends with an arrow link in Dawn Pink.
 
-### Tour stage with tab pills (signature)
-A window-framed stack of six screenshots (1400:875) cross-faded by opacity (0.7s). Below it, a row of pill tabs (`role=tablist`); the selected tab turns ink and shows a 3px cyan progress bar that fills over `--tour` (3.4s) before advancing. Autoplay stops when paused or still; the caption under the stage swaps per tab. **[likely to change]**
+### Orb Hero
+React Bits Orb in signal blue, pale blue and Dawn Pink on night, glow 1.15, following the pointer; the headline (BlurText, word by word) sits over it with a night text shadow, with ShinyText for the requirements note. Orb is dimmed to 72% under 520px.
 
-### Word-reveal statement (signature)
-A large centred paragraph where each word starts at 0.16 opacity and lights up as the section scrolls through the viewport; two words are Orbit Blue. Static at full opacity under reduced motion or `?static=1`. **[likely to change]**
+### Proof, Statement and Not-Yet
+ScrollReveal sets the statement on cobalt; CountUp animates four stencil numbers over a white hairline. The not-yet list is a white 24px card (SpotlightCard, light theme, pink spotlight at 0.5) with a two-column definition list on the day band.
 
-### Feature rows with media reveal
-Alternating copy/media grid. Copy children fade up 18px with staggered `--d` delays (0.08s steps); the media figure reveals with a `clip-path: inset(10% 5% 0 5% round 14px)` to `inset(0 round 14px)` over 1s. Each row ends in a bold "About X" arrow link. **[likely to change]**
+### Dawn Panel
+A bottom-of-page panel on the day band: React Bits LightRays from bottom-centre in #ff9ab8 (mouse influence 0.15), masked in from 42% height over a pink wash, with ink headline, one download action and the SmartScreen note.
 
-### Look picker
-Pill chips (40px, colour dot + label) that switch which of six theme screenshots is shown (opacity 0.5s). Pressed chip gets an ink border and Soft fill. Dots are the real accent colours of each theme.
+### Inner Pages
+Night ground with a cobalt radial head glow (70% 90% at top). Grouped definition rows, a facts card (18px, hairline), a monospace checksum chip with a copy button, numbered steps with Dawn Pink stencil numerals, release rows with a pink stencil tag, and a closing CTA panel.
 
-### Closing CTA panel and checksum row
-Soft panel, 28px radius, hairline border, centred headline, lede, two buttons. Below: a `hash` row with the SHA-256 in a bordered white mono code chip and a small pill Copy button, then a muted SmartScreen note.
-
-### Dark code block
-`pre.cmd`: ink background, Soft 2 text, mono 0.9rem/1.7, 14px radius, horizontal scroll. Used for the source clone commands on the download page.
-
-### Inner-page patterns
-Definition rows (`dl.rows`, hairline-separated, bold term / secondary-colour description); a bordered "facts" card around them; numbered steps with 44px ink circle counters; release entries with a pill version tag. **[likely to change]**
-
-### Key caps
-`kbd`: mono 0.82em, Soft fill, hairline border with a 2px bottom edge, 6px radius.
+### React Bits Sources
+Vendored unmodified in `src/rb`: Orb, BlurText, StarBorder, ShinyText, PillNav, ScrollReveal, CountUp, ScrollStack, SpotlightCard, LightRays, Magnet, Noise. They are themed only through props and the colour tokens above; they are not part of the system's own vocabulary and are not edited. Grain mounts Noise at 0.035 opacity, 8fps, overlay blend, only on screens wider than 900px with a fine pointer and no reduced-motion preference.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep the main action an ink (`#0c1424`) pill, 50px tall, with Soft pill as the secondary.
-- **Do** separate sections with 1px `#e1e7f0` hairlines on the white ground.
-- **Do** frame every product screenshot in the `.win` window shadow and pair it with an honest caption (scripted demo content is labelled as such).
-- **Do** gate every reveal, cross-fade, gradient shift and canvas animation behind `prefers-reduced-motion` and keep content visible without JS (`.js` class scoping).
-- **Do** use Ink 3 (#5b6680) as the lightest text colour on white; it is the contrast floor.
-- **Do** keep copy plain and concrete, and claim only what PRODUCT.md supports (Windows only, unsigned, no pricing, no licence claim).
+- **Do** keep bands in the order night (#04060c), cobalt (#0f35a8), rose (#f3b9cb), day (#fbf7f4), with one seam gradient each.
+- **Do** use Big Shoulders Display, uppercase, 0.86 to 0.98 line-height, for every heading; Hanken Grotesk for sentences; stencil only for cues, numerals and tags.
+- **Do** show the real app in glass slabs with a coloured glow, and keep image radius at 14px.
+- **Do** give every motion a reduced-motion path: smooth scroll, slab crossfades and tab fills are switched off, and grain does not mount.
+- **Do** use Dawn Pink (#ff8fb1) as the single accent for links, focus and the lit word.
+- **Do** keep copy honest: verified numbers and the not-yet list.
 
 ### Don't:
-- **Don't** spread the gradient beyond one headline word and the hero dashes.
-- **Don't** add shadows to cards, chips or panels; use a border.
-- **Don't** introduce a second display face or system-font headlines; Barlow carries all headings, mono only for code.
-- **Don't** add icons as glyph characters; the only icons are inline stroked SVG (download arrow, menu).
-- **Don't** animate layout properties; reveals use opacity, transform, clip-path only.
-
-## Not canonized
-
-Drift-lineage devices carried in this first version and expected to be replaced in the reel restyle: the gradient-word animation, the announcement bar, and the hero dash field. Inline `style=` overrides in pages (button row alignment, margins) are build drift, not system rules. `--brand-d` (Orbit Blue Deep) is defined but unused.
+- **Don't** put a kicker, eyebrow or small caps line above a heading.
+- **Don't** return to the white-page Drift look: white ground, Barlow, gradient word, black pills, dashed ring, announcement bar.
+- **Don't** use gradient text; text is solid colour.
+- **Don't** stack more than one gradient seam per band or add decorative gradients inside bands.
+- **Don't** use hard offset or black drop shadows, glyph icons, or system display faces for headlines.
+- **Don't** add a fifth band colour or neon-on-black treatment; the page must end in daylight.
+- **Don't** run grain on touch devices or under 901px.

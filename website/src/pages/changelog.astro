@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import Cta from '../components/Cta';
 ---
 <Base
   title="Changelog: Orbyte"
@@ -31,7 +32,7 @@ import Base from '../layouts/Base.astro';
           <li><strong>Tested.</strong> 488 Rust tests, and 105 interface tests that drive the real app. The installer was installed, launched and uninstalled cleanly before release.</li>
         </ul>
         <p class="muted" style="margin-top:18px">Not yet: code signing, macOS and Linux builds, Codex and Hugging Face providers, background updates.</p>
-        <p style="margin-top:22px"><a class="btn btn-dark btn-sm" href="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe">Download 0.1.0</a></p>
+        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.0" /></div>
       </div>
     </section>
   </div>
