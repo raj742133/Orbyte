@@ -97,7 +97,7 @@ kbd { font: 600 0.8em/1 var(--mono); background: rgb(255 255 255 / 0.1); border:
 @keyframes orb-in { from { opacity: 0; } }
 
 /* the stage: the real app, a glowing slab */
-.stage { padding: 0 0 clamp(90px, 13vw, 170px); margin-top: calc(-1 * clamp(70px, 9vw, 110px)); }
+.stage { padding: 0 0 clamp(90px, 13vw, 170px); margin-top: 0; padding-top: clamp(24px, 4vw, 56px); }
 .stage .wrap { width: min(1220px, 100% - 32px); }
 .slab { margin: 0; border-radius: 14px; overflow: hidden; background: #0a0f1c; box-shadow: var(--glow); line-height: 0; }
 .slab img { display: block; width: 100%; height: auto; }
