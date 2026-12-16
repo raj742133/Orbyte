@@ -4,6 +4,7 @@ import Hero from '../components/Hero';
 import Statement from '../components/Statement';
 import Proof from '../components/Proof';
 import Features from '../components/Features';
+import Apart from '../components/Apart';
 import NotYet from '../components/NotYet';
 import Dawn from '../components/Dawn';
 
@@ -67,6 +68,7 @@ const tour = [
 
   <section class="band band-day" id="day" data-band="day" aria-label="Download">
     <div class="wrap">
+      <Apart client:visible />
       <NotYet client:visible />
     </div>
     <Dawn client:visible download={DOWNLOAD} />
