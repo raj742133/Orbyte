@@ -1,14 +1,28 @@
-// The hero: React Bits Orb (the Orbyte mark as a living ring), BlurText headline, StarBorder action, ShinyText note.
-import Orb from '../rb/Orb';
+// The hero: the Orbyte mark as a living ring. Wide screens load React Bits Orb (WebGL); phones get a CSS ring.
+import { useEffect, useState, type ComponentType } from 'react';
 import BlurText from '../rb/BlurText/BlurText';
 import StarBorder from '../rb/StarBorder';
 import ShinyText from '../rb/ShinyText';
+import { useRich } from './rich';
+
+const NOTE = 'Windows 10 or 11, 64-bit. Not code-signed yet. Bring your own Claude Code or Antigravity sign-in.';
 
 export default function Hero({ download }: { download: string }) {
+  const rich = useRich();
+  const [Orb, setOrb] = useState<ComponentType<Record<string, unknown>> | null>(null);
+  useEffect(() => {
+    if (rich && !Orb) import('../rb/Orb').then((m) => setOrb(() => m.default as ComponentType<Record<string, unknown>>));
+  }, [rich, Orb]);
+
   return (
     <div className="hero-in">
       <div className="hero-orb" aria-hidden="true">
-        <Orb colors={['#2a6bff', '#9ab8ff', '#ff8fb1']} backgroundColor="#04060c" size={1} glow={1.15} hoverIntensity={0.9} dpr={1} intro={false} />
+        <div className="ring-lite" />
+        {rich && Orb ? (
+          <div className="orb-fade">
+            <Orb colors={['#2a6bff', '#9ab8ff', '#ff8fb1']} backgroundColor="#04060c" size={1} glow={1.15} hoverIntensity={0.9} dpr={1} intro={false} />
+          </div>
+        ) : null}
       </div>
       <div className="hero-copy">
         <h1 className="sr-only">Agents propose. You decide.</h1>
@@ -27,9 +41,7 @@ export default function Hero({ download }: { download: string }) {
           </StarBorder>
           <a className="hero-more" href="/features/">See what it does</a>
         </div>
-        <p className="hero-note">
-          <ShinyText text="Windows 10 or 11, 64-bit. Not code-signed yet. Bring your own Claude Code or Antigravity sign-in." color="#9aa6c8" shineColor="#ffffff" speed={4} />
-        </p>
+        <p className="hero-note">{rich ? <ShinyText text={NOTE} color="#9aa6c8" shineColor="#ffffff" speed={4} /> : NOTE}</p>
       </div>
     </div>
   );

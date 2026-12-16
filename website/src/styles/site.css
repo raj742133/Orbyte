@@ -90,6 +90,13 @@ kbd { font: 600 0.8em/1 var(--mono); background: rgb(255 255 255 / 0.1); border:
 .hero-more:hover { border-color: var(--rose-hi); color: #fff; }
 .hero-note { font-size: 1rem; max-width: 46ch; color: var(--on-dark-3); text-shadow: 0 0 20px rgb(4 6 12 / 0.9); }
 
+/* the light ring for phones and touch screens (wide screens swap in React Bits Orb on top of it) */
+.ring-lite { position: absolute; left: 50%; top: 50%; width: min(88vw, 660px); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: conic-gradient(from 200deg, #2a6bff, #9ab8ff, #ff8fb1, #2a6bff); -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%, #000 70%, transparent 73%); mask: radial-gradient(circle, transparent 62%, #000 64%, #000 70%, transparent 73%); filter: blur(1.4px); opacity: 0.9; animation: ring-turn 60s linear infinite; }
+@keyframes ring-turn { to { rotate: 360deg; } }
+.hero-orb::before { content: ""; position: absolute; left: 50%; top: 50%; width: min(120vw, 900px); aspect-ratio: 1; translate: -50% -50%; background: radial-gradient(circle, transparent 50%, rgb(70 110 255 / 0.28) 62%, transparent 72%); }
+.orb-fade { position: absolute; inset: 0; animation: orb-in 0.9s ease both; }
+@keyframes orb-in { from { opacity: 0; } }
+
 /* the stage: the real app, a glowing slab */
 .stage { padding: 0 0 clamp(90px, 13vw, 170px); margin-top: calc(-1 * clamp(70px, 9vw, 110px)); }
 .stage .wrap { width: min(1220px, 100% - 32px); }
@@ -154,7 +161,7 @@ kbd { font: 600 0.8em/1 var(--mono); background: rgb(255 255 255 / 0.1); border:
 .notyet dt { font-weight: 700; color: var(--ink); }
 .notyet dd { margin: 0; color: var(--on-day-2); }
 .dawn-wrap { position: relative; margin-top: clamp(60px, 9vw, 120px); min-height: min(86svh, 760px); display: grid; place-items: center; overflow: hidden; background: linear-gradient(to bottom, transparent 30%, rgb(255 143 177 / 0.28) 100%); }
-.dawn-rays { position: absolute; inset: 0; z-index: 0; filter: saturate(1.9) brightness(1.18); -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 42%); mask-image: linear-gradient(to bottom, transparent 0%, #000 42%); }
+.dawn-rays { background: radial-gradient(75% 85% at 50% 108%, rgb(255 105 155 / 0.85), rgb(255 143 177 / 0.4) 48%, transparent 78%); position: absolute; inset: 0; z-index: 0; filter: saturate(1.9) brightness(1.18); -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 42%); mask-image: linear-gradient(to bottom, transparent 0%, #000 42%); }
 .dawn-copy { position: relative; z-index: 1; text-align: center; padding: 80px 24px 120px; display: grid; justify-items: center; gap: 22px; }
 .dawn-copy h2 { color: var(--ink); }
 .dawn-copy .lede { color: var(--ink); }
@@ -242,6 +249,7 @@ footer.site p { max-width: 80ch; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  .ring-lite { animation: none; }
   .tour img, .look-slab img { transition: none; }
   .tab[aria-pressed="true"] { animation: none; background: #fff; }
 }

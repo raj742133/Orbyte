@@ -1,10 +1,21 @@
-// The statement: React Bits ScrollReveal brings the words into focus as the cobalt band scrolls through.
-import ScrollReveal from '../rb/ScrollReveal';
+// The statement. Wide screens load React Bits ScrollReveal (GSAP); phones get the same words, static.
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useRich } from './rich';
+
+const TEXT = 'Orbyte is a Windows workspace where agents propose and you decide. Every edit is a patch you approve, every run is recorded, and the editor, terminal, preview and boards sit in one window.';
 
 export default function Statement() {
-  return (
-    <ScrollReveal baseOpacity={0.12} enableBlur blurStrength={6} baseRotation={2} textClassName="statement-text">
-      Orbyte is a Windows workspace where agents propose and you decide. Every edit is a patch you approve, every run is recorded, and the editor, terminal, preview and boards sit in one window.
-    </ScrollReveal>
-  );
+  const rich = useRich();
+  const [Reveal, setReveal] = useState<ComponentType<Record<string, unknown> & { children: ReactNode }> | null>(null);
+  useEffect(() => {
+    if (rich && !Reveal) import('../rb/ScrollReveal').then((m) => setReveal(() => m.default as ComponentType<Record<string, unknown> & { children: ReactNode }>));
+  }, [rich, Reveal]);
+  if (rich && Reveal) {
+    return (
+      <Reveal baseOpacity={0.12} enableBlur blurStrength={6} baseRotation={2} textClassName="statement-text">
+        {TEXT}
+      </Reveal>
+    );
+  }
+  return <h2 className="statement-text statement-static">{TEXT}</h2>;
 }
