@@ -2,39 +2,16 @@
 import { useEffect, useState } from 'react';
 import ScrollStack, { ScrollStackItem } from '../rb/ScrollStack';
 
-const looks = [
-  { id: 'light-blue', label: 'Light · blue', dot: '#2a6fe0' },
-  { id: 'light-teal', label: 'Light · teal', dot: '#1fb7a6' },
-  { id: 'dark-purple', label: 'Dark · purple', dot: '#8b5cf6' },
-  { id: 'dark-amber', label: 'Dark · amber', dot: '#f0b429' },
-  { id: 'dark-pink', label: 'Dark · pink', dot: '#ec5b8f' },
-  { id: 'dark-blue', label: 'Dark · blue', dot: '#4d8dff' },
-];
-
-function Look() {
-  const [i, setI] = useState(0);
-  return (
-    <div className="feat-media">
-      <div className="slab look-slab">
-        {looks.map((l, k) => (
-          <img key={l.id} src={`/img/theme-${l.id}.webp?v=2`} width={1400} height={875} loading="lazy" className={k === i ? 'on' : ''} aria-hidden={k === i ? 'false' : 'true'} alt={`Orbyte in the ${l.label.replace(' · ', ' theme, ')} accent`} />
-        ))}
-      </div>
-      <div className="swatches" role="group" aria-label="Theme and accent">
-        {looks.map((l, k) => (
-          <button key={l.id} type="button" className="sw" aria-pressed={k === i} onClick={() => setI(k)}>
-            <i style={{ background: l.dot }} />
-            {l.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 type Card = { id: string; title: string; lede: React.ReactNode; body: string; href: string; more: string; img?: { src: string; w: number; h: number; alt: string; cap: string } };
 
 const cards: Card[] = [
+  {
+    id: 'missions', title: 'Missions, and proof they worked',
+    lede: 'Plan a job in steps. Each step is one agent run in its own Git worktree, apart from your checkout, and nothing is merged without your yes.',
+    body: 'Then Proof Mode runs the project’s lint, typecheck, test and build, and marks the change passed, failed, skipped or unverified, with the evidence for each. Every run keeps a recorded timeline.',
+    href: '/features/#agents', more: 'About missions and proof',
+    img: { src: 'special-missions', w: 1400, h: 875, alt: 'The Missions screen: a three-step plan for a discount feature beside Proof Mode showing lint, typecheck, test and build passed', cap: 'A three-step mission beside Proof Mode. Demo project; the results shown are sample data.' },
+  },
   {
     id: 'agents', title: 'Bring the agent you already use',
     lede: 'Orbyte runs the Claude Code and Antigravity command-line tools on your PC, with their own sign-in. It never sees your password or token, and each run uses the plan or key that tool is signed in with.',
@@ -74,12 +51,6 @@ const cards: Card[] = [
     href: '/features/#voice', more: 'About voice',
     img: { src: 'crop-palette', w: 800, h: 620, alt: 'The command palette listing File, View, Go to and Search commands with their shortcuts', cap: 'The command palette, filtered as you type.' },
   },
-  {
-    id: 'look', title: 'Light, dark, and your colour',
-    lede: 'Two layouts, light or dark or system, eight accent colours, a background image, and a see-through window on Windows 11.',
-    body: 'Pick one below: these are real screenshots.',
-    href: '/features/#yours', more: 'About themes',
-  },
 ];
 
 function CardBody({ c }: { c: Card }) {
@@ -104,9 +75,7 @@ function CardBody({ c }: { c: Card }) {
           </div>
           <figcaption>{c.img.cap}</figcaption>
         </figure>
-      ) : (
-        <Look />
-      )}
+      ) : null}
     </>
   );
 }
