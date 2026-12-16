@@ -118,6 +118,9 @@ fn main() {
                 // in WebView2 below) and the renderer draws the window buttons (AppInfo.windowControls).
                 .decorations(!cfg!(windows))
                 .shadow(true)
+                // Transparent window, painted opaque by the background colour below until the user turns on
+                // translucency (shell.rs "translucent": acrylic material + a see-through page background).
+                .transparent(cfg!(windows))
                 .inner_size(window::WIDTH, window::HEIGHT)
                 .min_inner_size(window::MIN_WIDTH, window::MIN_HEIGHT)
                 .theme(Some(tauri::Theme::Dark))

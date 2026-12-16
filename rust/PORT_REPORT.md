@@ -86,7 +86,11 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
      build of the app (no `custom-protocol` feature) kept as `orbyte-dev.exe`; the normal `orbyte.exe` is rebuilt so
      the UI tests are unaffected. Only dev builds trust that origin; release builds ignore `devUrl`. Closing the app
      stops the server.
-   - Open: no translucency (acrylic) on Windows.
+   - Done: see-through window (Settings > "Let the desktop blur through the window"). The window is created
+     transparent but painted opaque; turning it on sets Windows 11 acrylic (`set_effects`, the material Electron's
+     `setBackgroundMaterial('acrylic')` uses) and clears the background, theme changes keep it clear. Checked on
+     screen: with the page cleared the blurred desktop shows through. In the light theme the shared page styles
+     leave most surfaces nearly opaque, the same in Electron. UI test in `shell.spec.ts` (both apps).
    - Fixed: `workspace.spec.ts` "no cap on open projects" sometimes stopped at 4 of 6 project tabs. A + pressed while
      the previous project's folder was still opening reused that project (it still looked empty); a late, older
      project-list answer could do the same. Each + now waits for the previous one, and only the newest list answer

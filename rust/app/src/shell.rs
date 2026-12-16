@@ -8,6 +8,21 @@ use tauri::{AppHandle, Manager, Theme, UserAttentionType};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
+/// Translucency is on: the window and page backgrounds stay clear so the acrylic material shows.
+static TRANSLUCENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The window's background: clear while translucent, else the theme's opaque colour (shown before the page paints).
+fn paint(w: &tauri::WebviewWindow) {
+    let color = if TRANSLUCENT.load(std::sync::atomic::Ordering::Relaxed) {
+        tauri::window::Color(0, 0, 0, 0)
+    } else {
+        let dark = w.theme().map(|t| t == Theme::Dark).unwrap_or(true);
+        let (r, g, b) = crate::window::rgb(crate::window::window_colors(dark).0);
+        tauri::window::Color(r, g, b, 255)
+    };
+    let _ = w.set_background_color(Some(color));
+}
+
 pub struct TauriShell {
     pub app: AppHandle,
 }
@@ -114,14 +129,30 @@ impl Shell for TauriShell {
                 };
                 if let Some(w) = main {
                     let _ = w.set_theme(t);
-                    let dark = t.map(|t| t == Theme::Dark).or_else(|| w.theme().ok().map(|t| t == Theme::Dark)).unwrap_or(true);
-                    let (r, g, b) = crate::window::rgb(crate::window::window_colors(dark).0);
-                    let _ = w.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
+                    paint(&w);
                 }
                 Ok(Value::Null)
             }
-            // Acrylic/mica needs a transparent window, which this build does not create.
-            "translucent" => Ok(Value::Bool(false)),
+            // Windows 11 acrylic behind the page, as Electron's setBackgroundMaterial('acrylic'). The window is
+            // created transparent (main.rs); here the material is set and the page background cleared, or both undone.
+            "translucent" => {
+                let on = arg.get("on").and_then(Value::as_bool).unwrap_or(false);
+                let Some(w) = main else { return Ok(Value::Bool(false)) };
+                if !cfg!(windows) {
+                    return Ok(Value::Bool(false));
+                }
+                let effects = on.then(|| tauri::utils::config::WindowEffectsConfig {
+                    effects: vec![tauri::window::Effect::Acrylic],
+                    ..Default::default()
+                });
+                if let Err(e) = w.set_effects(effects) {
+                    eprintln!("could not change the window material: {e}");
+                    return Ok(Value::Bool(false));
+                }
+                TRANSLUCENT.store(on, std::sync::atomic::Ordering::Relaxed);
+                paint(&w);
+                Ok(Value::Bool(true))
+            }
             "attention" => {
                 // Only while the window is in the background (as Electron): flash the taskbar button and show a
                 // notification with a fixed text (notify::allowed refuses anything else).

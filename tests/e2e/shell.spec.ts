@@ -229,3 +229,14 @@ test('#7 corrupt database starts in read-only safe mode and refuses writes', asy
 
 // Remove this file's temp dirs (workspace, user data) after the app has closed.
 test.afterAll(() => cleanupTempDirs());
+
+test('see-through window: the native material turns on and off (Windows 11 acrylic)', async () => {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const box = page.getByLabel('Let the desktop blur through the window');
+  await box.check();
+  // data-translucent is set only when the main process reports the material was applied.
+  await expect(page.locator('html')).toHaveAttribute('data-translucent', '');
+  await expect(page.getByText('does not support a see-through window')).toHaveCount(0);
+  await box.uncheck();
+  await expect(page.locator('html')).not.toHaveAttribute('data-translucent');
+});
