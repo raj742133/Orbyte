@@ -1,5 +1,5 @@
-// `npm run dev:tauri`: the Tauri app with the renderer served by Vite (hot reload), like `npm run dev` for Electron.
-// 1. Starts the renderer dev server alone (electron-vite --rendererOnly) and waits for it on localhost:5173, the
+// `npm run dev`: the Tauri app with the UI served by Vite (hot reload).
+// 1. Starts the renderer dev server alone (vite.config.ts) and waits for it on localhost:5173, the
 //    devUrl in rust/app/tauri.conf.json (Tauri treats that origin as the app's own only in dev builds).
 // 2. Builds the dev variant of the app (no custom-protocol feature: the UI comes from devUrl), keeps it as
 //    orbyte-dev.exe, and rebuilds the normal orbyte.exe that the UI tests and `cargo build -p orbyte` expect.
@@ -19,7 +19,7 @@ if (await busy()) {
   console.error(`Port ${PORT} is in use. Stop whatever runs there (another dev server?) and try again.`);
   process.exit(1);
 }
-const vite = spawn('npx', ['electron-vite', 'dev', '--rendererOnly'], { cwd: root, shell: true, stdio: ['ignore', 'pipe', 'inherit'] });
+const vite = spawn('npx', ['vite'], { cwd: root, shell: true, stdio: ['ignore', 'pipe', 'inherit'] });
 const stop = () => { if (vite.exitCode === null) spawnSync('taskkill', ['/pid', String(vite.pid), '/t', '/f'], { stdio: 'ignore' }); };
 process.on('SIGINT', () => (stop(), process.exit(130)));
 vite.stdout.on('data', (d) => process.stdout.write(d));

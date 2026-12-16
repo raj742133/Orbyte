@@ -28,16 +28,21 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 - **Rust:** `cargo test --workspace`: **488 passed, 0 failed, 6 ignored** (with the voice engine built in) (incl. the memory-hook and full-mission tests) (real Docker; two need network).
   Many tests use real git repos, a real ConPTY shell, a real loopback WebSocket, and fake CLIs run through Node.
 - **UI end-to-end against the Tauri build** (the existing Playwright specs, launched through
-  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **104 passed, 0 failed**.
+  `tests/e2e-tauri/patch.cjs` over the WebView2 DevTools port): **102 of 105 passed** after the Electron removal;
+  the 3 failures were `live-chrome.spec.ts` (a forwarded click that did not reach the page, then two tests that
+  needed that page), which passed 4/4 run alone. They also failed in the full run before the removal: an ordering
+  problem between specs, not yet diagnosed. Earlier full runs: 104/104.
   - The harness stands in for Electron's main process: specs that replace an `ipcMain` handler, answer
     `dialog.showMessageBox`, send window events, run script in child pages, resize or zoom now drive the Tauri app
     through debug-only hooks (`rust/app/src/e2e.rs`, on only with `ORBYTE_E2E_HOOKS=1` in debug builds).
-  - Four Electron-only shell checks (app://orbyte origin, webPreferences, a second BrowserWindow) are excluded in
-    `playwright.tauri.config.ts`; `tests/e2e-tauri/shell-tauri.spec.ts` covers the same guarantees (4 passed).
+  - Four Electron-only shell checks (app://orbyte origin, webPreferences, a second BrowserWindow) were removed with
+    Electron; `tests/e2e-tauri/shell-tauri.spec.ts` covers the same guarantees (4 passed).
   - The last failure (a `target=_blank` link that opened nothing) was not WebView2: `tauri-plugin-opener` injects a
     script into every webview, browser tabs included, that cancels `_blank` / Ctrl / Shift link clicks and asks the
     system browser to open them, which a tab page may not do. It is now built with `open_js_links_on_click(false)`.
-- **Electron regression:** the full Electron UI suite, 102 passed, after the shared UI and contract changes. Earlier: `tests/e2e/shell.spec.ts` on Electron, 10 passed (one test was made race-free:
+- **UI unit tests (vitest):** 319 passed after the removal (the other ~1,300 tested the deleted Electron main
+  process; the Rust crates' tests cover that logic now). Typecheck clean.
+- **Electron regression (before removal):** the full Electron UI suite, 102 passed, after the shared UI and contract changes. Earlier: `tests/e2e/shell.spec.ts` on Electron, 10 passed (one test was made race-free:
   click a controlled radio, then wait for it to become checked).
 
 ## Fixed while connecting the crates
@@ -118,10 +123,28 @@ the same provider ids, so existing projects, settings and sign-ins carry over.
 ## How to run
 
 ```
-cd rust && cargo build -p orbyte        # debug app: rust/target/debug/orbyte.exe (needs `npm run build` first)
-cd rust && cargo test --workspace
-NODE_OPTIONS=--require=./tests/e2e-tauri/patch.cjs npx playwright test -c playwright.tauri.config.ts
+npm run dev                             # the app with the UI on Vite (hot reload)
+npm run build && cd rust && cargo build -p orbyte   # debug app: rust/target/debug/orbyte.exe
+npm run test:rust                       # cargo test --workspace
+npx playwright test                     # UI tests against the debug app (the config loads the harness)
+npm run dist                            # release app + unsigned installer
 ```
+
+## Electron removed
+
+The Electron app is gone from this branch (`main` still has it): `src/main` (the main process), `src/preload`,
+`electron.vite.config.ts`, the Electron Playwright config, the `electron`, `electron-builder`, `electron-vite`,
+`node-pty` and `@gradio/client` packages, the electron-builder settings, 109 unit/integration test files of the main
+process, and the old build output (`release/`, 1.1 GB, and `out/main`, `out/preload`). What stays, because the Tauri
+app uses it: the React UI (`src/renderer`), the shared contracts (`src/shared`, which `channels.json` mirrors), the
+UI tests (now driving the Tauri app only), `@playwright/mcp` and `chrome-devtools-mcp` (the agent's browser test
+tools), `sherpa-onnx-node` (its DLLs feed the speech build) and `ws`, `prettier`, `fflate` (used by the UI or tests).
+The UI builds with plain Vite (`vite.config.ts`, same output). The specs still use Playwright's Electron API, which the
+harness answers; `tests/e2e/electron-api.d.ts` declares the part they use. `src/main/boards.ts` moved to
+`tests/fixtures/boards.ts` (the expected output for `board-live.spec.ts`). CI now runs the Rust tests and app build
+instead of the Electron UI tests (not run on GitHub yet: nothing is pushed). `npm run test:real` (real signed-in
+CLIs) was pointed at the Tauri app but not run. Rust doc comments still name the TypeScript files they were ported
+from; those files are in `main`'s history.
 
 ## Disk cleanup (inside project folders only; all regenerable)
 

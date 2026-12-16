@@ -2,6 +2,11 @@
 
 **Status:** Engineering specification; implementation status requires test evidence. This is the single source of truth for architecture, security, contracts, phases, and acceptance criteria.
 
+> **Shell change (rust-port branch):** the Electron main process and preload were replaced by a Tauri 2 app with a
+> Rust backend (`rust/`); the React UI, `src/shared` contracts and the UI tests are unchanged in role. Where this
+> document names Electron, Node main-process modules, `safeStorage`, `WebContentsView` or electron-builder, read
+> the Rust equivalents listed in `rust/PORT_REPORT.md`. The Electron build remains in `main`'s history.
+
 ## 1. Binding decisions
 - Electron + Node main process + React + TypeScript + Vite + Monaco. Windows-first.
 - Main process owns privileged filesystem, process, persistence, secret, network, and authorization operations.

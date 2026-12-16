@@ -1,3 +1,4 @@
+// The TypeScript drawing helper from the Electron build, kept as the expected output for board-live.spec.ts.
 // Board tools for the agent (Drift parity): read an Excalidraw board, add a note to it, or draw a flow from a Mermaid
 // flowchart. Pure functions over the board's JSON text; the MCP layer reads and writes the files through the workspace
 // (project folder only, .excalidraw only). Shapes Claude draws are tagged, so redrawing replaces only Claude's own shapes.

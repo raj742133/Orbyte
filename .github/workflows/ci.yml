@@ -28,25 +28,24 @@ jobs:
       - run: npx vitest run
       - run: npm run build
 
-  e2e:
-    name: Playwright (Electron)
+  rust:
+    name: Rust tests and Tauri app build
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      # The app embeds the built UI (out/renderer).
       - run: npm run build
-      - run: npx playwright test --retries=1
+      # Speech DLLs and import libraries from node_modules/sherpa-onnx-win-x64 (no download).
+      - run: bash rust/scripts/sherpa-libs.sh
         shell: bash
-        env:
-          ELECTRON_RUN_AS_NODE: ''
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-results
-          path: test-results/
-          retention-days: 7
+      - run: cargo test --workspace --no-fail-fast
+        working-directory: rust
+      - run: cargo build -p orbyte
+        working-directory: rust

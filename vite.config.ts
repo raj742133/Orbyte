@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
-import { defineConfig } from 'electron-vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // Excalidraw loads its drawing fonts from a URL. They are served from the app itself (never a CDN) so the CSP can stay 'self'.
@@ -30,24 +30,16 @@ const excalidrawFonts = {
   },
 };
 
-// electron-vite builds main, preload and renderer from one config (ARCHITECTURE §7).
+// The UI (src/renderer), built into out/renderer: the Tauri app embeds it (rust/app/tauri.conf.json frontendDist) and
+// `npm run dev:tauri` serves it with hot reload on localhost:5173 (its devUrl).
 export default defineConfig({
-  main: {
-    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts'), 'voice-worker': resolve(__dirname, 'src/main/voice-worker.ts') } } },
+  root: resolve(__dirname, 'src/renderer'),
+  base: './',
+  server: { port: 5173, strictPort: true },
+  build: {
+    outDir: resolve(__dirname, 'out/renderer'),
+    emptyOutDir: true,
+    rollupOptions: { input: { index: resolve(__dirname, 'src/renderer/index.html') } },
   },
-  preload: {
-    // Sandboxed preloads must be a single CommonJS file with no external requires.
-    build: {
-      externalizeDeps: false,
-      rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') },
-        output: { format: 'cjs', entryFileNames: '[name].cjs' },
-      },
-    },
-  },
-  renderer: {
-    root: resolve(__dirname, 'src/renderer'),
-    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/renderer/index.html') } } },
-    plugins: [react(), excalidrawFonts],
-  },
+  plugins: [react(), excalidrawFonts],
 });

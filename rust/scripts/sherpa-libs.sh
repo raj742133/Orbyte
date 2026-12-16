@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds rust/target/sherpa: the sherpa-onnx 2.0.1 DLLs the Electron app already installs (node_modules/
+# Builds rust/target/sherpa: the sherpa-onnx 2.0.1 DLLs npm installs (node_modules/
 # sherpa-onnx-win-x64) plus MSVC import libraries made from their exports, so `--features sherpa` links without
 # downloading prebuilt binaries. The crate is pinned to the same version (=2.0.1) as these DLLs.
 set -euo pipefail
