@@ -13,6 +13,22 @@ import Cta from '../components/Cta';
       <p class="lede">What changed in each release. Newest first.</p>
     </header>
 
+    <section class="rel" id="v0-1-7">
+      <div>
+        <time datetime="2026-12-17">17 December 2026</time>
+        <span class="tag">0.1.7</span>
+      </div>
+      <div>
+        <h2 style="font-size:clamp(1.75rem,3vw,2.25rem)">Updates are checked before they run</h2>
+        <p class="lede" style="margin-top:12px">Install update now compares the installer with the SHA-256 GitHub publishes for it.</p>
+        <ul>
+          <li><strong>Checked download:</strong> the installer is hashed as it downloads. If the hash differs from GitHub's, the file is deleted and nothing is installed. A release file without a published SHA-256 is not downloaded.</li>
+          <li><strong>From 0.1.7 onward:</strong> the check lives in the updater, so it protects the updates after this one. To verify this download yourself, compare its SHA-256 on the <a href="/download/" style="color:var(--on-dark)">download page</a>.</li>
+        </ul>
+        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.7" /></div>
+      </div>
+    </section>
+
     <section class="rel" id="v0-1-6">
       <div>
         <time datetime="2026-12-17">17 December 2026</time>
@@ -26,7 +42,7 @@ import Cta from '../components/Cta';
           <li><strong>From your own account:</strong> Antigravity's models are read with <code>agy models</code>, so your plan's models are the ones you see. Claude Code reports your plan; it has no command that lists models, so Orbyte shows its own list and says so.</li>
           <li><strong>Fixed:</strong> a step set to Antigravity failed to start when area routing was off.</li>
         </ul>
-        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.6" /></div>
+        <p style="margin-top:22px"><a class="ghost-link" href="https://github.com/raj742133/Orbyte/releases/tag/v0.1.6" style="color:var(--on-dark)">The 0.1.6 release on GitHub</a></p>
       </div>
     </section>
 
