@@ -80,7 +80,7 @@ kbd { font: 600 0.8em/1 var(--mono); background: rgb(255 255 255 / 0.1); border:
 .hero-in { position: relative; width: 100%; min-height: 100svh; display: grid; place-items: center; padding: 120px 0 130px; }
 .hero-orb { position: absolute; inset: 0; z-index: 0; }
 .hero-copy { position: relative; z-index: 1; text-align: center; padding-inline: 24px; display: grid; justify-items: center; gap: 30px; }
-.h-display { font-family: var(--display); font-weight: 900; text-transform: uppercase; font-size: clamp(3.4rem, 15vw, 6rem); line-height: 0.86; letter-spacing: 0.005em; color: #fff; text-shadow: 0 0 40px rgb(4 6 12 / 0.9); }
+.h-display { font-family: var(--display); font-weight: 900; text-transform: uppercase; font-size: clamp(3rem, 11vw, 5.4rem); line-height: 0.86; letter-spacing: 0.035em; word-spacing: 0.12em; font-kerning: none; color: #fff; text-shadow: 0 0 40px rgb(4 6 12 / 0.9); }
 .h-display .h-line { display: block; margin: 0; max-width: none; justify-content: center; }
 .h-display .dawn { color: var(--sun); }
 .hero-actions { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: center; }
