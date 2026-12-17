@@ -51,14 +51,14 @@ const url = site + path;
       const $$ = (s: string, r: ParentNode = document) => Array.from(r.querySelectorAll(s));
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-      // Stage tour: cross-fades real app screens. Plain buttons (aria-pressed); hidden frames leave the accessibility
+      // Stage tour: cross-fades the scenes (illustrations and a real app screen). Plain buttons (aria-pressed); hidden frames leave the accessibility
       // tree; hover, focus or the Pause button stops it; reduced motion starts stopped.
       const tour = $('#tour');
       if (tour) {
-        const imgs = $$('.tour img', tour) as HTMLImageElement[];
+        const imgs = $$('.tour .scene', tour) as HTMLElement[];
         const tabs = $$('.tab', tour) as HTMLButtonElement[];
         const pause = $('.pause', tour) as HTMLButtonElement | null;
-        const ms = 3400;
+        const ms = 6500;
         let i = 0, timer = 0;
         const show = (n: number) => {
           i = (n + imgs.length) % imgs.length;

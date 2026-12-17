@@ -7,17 +7,17 @@ import Features from '../components/Features';
 import Apart from '../components/Apart';
 import NotYet from '../components/NotYet';
 import Dawn from '../components/Dawn';
+import Scenes from '../components/Scenes.astro';
 
 const DOWNLOAD = 'https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe';
 
-// The stage opens on the promise: the patch waiting for approval.
+// The stage: what exists because more than one agent works on the project. Four illustrations, then the real app.
 const tour = [
-  { src: 'app-review', label: 'Approve', cap: 'Three changes to cart.ts, each one yours to keep or drop. Nothing is written until you approve.' },
-  { src: 'tour-code', label: 'Code', cap: 'The editor, with the agent’s answer beside the file it changed.' },
-  { src: 'tour-assistant', label: 'Assistant', cap: 'The Assistant view: the conversation, the project’s context and past chats.' },
-  { src: 'tour-board', label: 'Board', cap: 'Boards: diagrams saved as files in your project.' },
-  { src: 'tour-extensions', label: 'Extensions', cap: 'Extensions: 27 editor tools, each one a switch.' },
-  { src: 'tour-agent', label: 'Agent layout', cap: 'The Agent layout puts chats first and projects down the side.' },
+  { label: 'Shared memory', cap: 'One project memory in .orbyte/context, given to every agent at the start of every run, within its budget. Illustration, sample data.' },
+  { label: 'Handoff', cap: 'Switch agents in the middle of a chat: Orbyte writes a handoff, so the next agent picks up where the last one stopped. Illustration, sample data.' },
+  { label: 'Second opinion', cap: 'Before you approve: run the checks on a scratch copy, or ask the other agent to review the change. Illustration, sample data.' },
+  { label: 'Missions', cap: 'A job in steps, each on the agent that suits it, each in its own Git worktree. Illustration, sample data.' },
+  { label: 'Approve', cap: 'The real app: three changes to cart.ts, each one yours to keep or drop. Nothing is written until you approve.' },
 ];
 ---
 <Base
@@ -36,10 +36,13 @@ const tour = [
     <Hero client:load download={DOWNLOAD} />
   </section>
 
-  <section class="band band-night stage" id="tour" aria-label="Orbyte, a tour of the app">
+  <section class="band band-night stage" id="tour" aria-label="Built for more than one agent">
     <div class="wrap">
+      <h2 class="stage-title">Built for more than one agent</h2>
+      <p class="stage-sub">Claude Code and Antigravity work on the same project, share one memory and hand work to each other. You approve what lands.</p>
       <figure class="slab tour">
-        {tour.map((t, i) => <img src={`/img/${t.src}.webp?v=2`} width="1400" height="875" alt={`Orbyte, ${t.label} view`} loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : undefined} class={i === 0 ? 'on' : ''} aria-hidden={i === 0 ? 'false' : 'true'} />)}
+        <Scenes />
+        <img class="scene" src="/img/app-review.webp?v=2" width="1400" height="875" alt="Orbyte, a proposed edit to cart.ts with three changes to approve" loading="lazy" aria-hidden="true" />
       </figure>
       <div class="tabs" role="group" aria-label="Views">
         {tour.map((t, i) => <button class="tab" type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-cap={t.cap}>{t.label}</button>)}

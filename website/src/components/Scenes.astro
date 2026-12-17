@@ -1,0 +1,89 @@
+---
+// The stage's scenes: the parts of Orbyte that exist because more than one agent works on a project. Each is drawn in
+// HTML as an illustration with sample data (labelled in the caption), except "Approve", a real screenshot.
+// Facts only from the app: .orbyte/context files, the 6,000-character Antigravity budget, what a handoff carries.
+---
+<div class="scene on mock" aria-hidden="false" data-scene="memory">
+  <div class="mk-bar"><span class="mk-dot"></span><span>acme-shop</span><span class="mk-crumb">.orbyte / context</span></div>
+  <div class="mk-body mk-split">
+    <ul class="mk-files" aria-label="Project memory files">
+      <li class="on"><b>STATE.md</b><span>what is true now</span></li>
+      <li><b>DECISIONS.md</b><span>choices, and why</span></li>
+      <li><b>PROJECT.md</b><span>rules and constraints</span></li>
+      <li class="mk-local"><b>local / HANDOFF.md</b><span>last switch between agents</span></li>
+    </ul>
+    <div class="mk-doc">
+      <p class="mk-h">STATE.md <em>approved</em></p>
+      <p>Checkout applies 10% off at $100 and over.</p>
+      <p>Prices are integer cents everywhere.</p>
+      <p class="mk-sub">Observed by Orbyte</p>
+      <p class="mk-obs">Claude Code changed src/cart.ts (3 changes approved)</p>
+      <p class="mk-obs">Antigravity changed src/ui/CartBadge.tsx (1 change approved)</p>
+      <p class="mk-obs">Proof Mode: lint, typecheck, test passed</p>
+      <div class="mk-send">
+        <span>Context sent to Antigravity</span>
+        <span class="mk-meter"><i style="width:82%"></i></span>
+        <span class="mk-num">4,930 / 6,000</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="scene mock" aria-hidden="true" data-scene="handoff">
+  <div class="mk-bar"><span class="mk-dot"></span><span>Assistant</span><span class="mk-crumb">Discount at checkout</span></div>
+  <div class="mk-body mk-chat">
+    <div class="mk-msg you"><p>Add a 10% discount when the cart is $100 or more.</p></div>
+    <div class="mk-msg agent cc"><span class="mk-who">Claude Code · Opus 5.5</span><p>Done in <code>src/cart.ts</code>: <code>discount()</code> applies 10% at $100 and over, rounded to the cent. Three changes, waiting for you.</p></div>
+    <div class="mk-switch">
+      <span>Switched to Antigravity</span>
+      <span class="mk-chips"><i>4 turns</i><i>1 approved patch</i><i>1 decision</i></span>
+      <span class="mk-muted">Orbyte wrote the handoff; the new agent starts from it.</span>
+    </div>
+    <div class="mk-msg you"><p>Now show the saving on the cart badge.</p></div>
+    <div class="mk-msg agent ag"><span class="mk-who">Antigravity · Hydrogen</span><p>Using <code>discount()</code> from <code>src/cart.ts</code>, as decided. The badge shows “You save $12.40”. One change to <code>CartBadge.tsx</code>.</p></div>
+  </div>
+</div>
+
+<div class="scene mock" aria-hidden="true" data-scene="second">
+  <div class="mk-bar"><span class="mk-dot"></span><span>Proposed edit</span><span class="mk-crumb">src/cart.ts · 3 changes</span></div>
+  <div class="mk-body mk-split">
+    <pre class="mk-diff"><span class="d">-  return s;</span>
+<span class="a">+  return s >= DISCOUNT_FROM</span>
+<span class="a">+    ? Math.round(s * (1 - DISCOUNT_RATE))</span>
+<span class="a">+    : s;</span>
+<span>   &#125;</span>
+<span class="a">+export const DISCOUNT_FROM = 100_00;</span>
+<span class="a">+export const DISCOUNT_RATE = 0.1;</span></pre>
+    <div class="mk-side">
+      <p class="mk-h">Before you approve</p>
+      <ul class="mk-checks">
+        <li class="pass"><b>lint</b> passed</li>
+        <li class="pass"><b>typecheck</b> passed</li>
+        <li class="fail"><b>test</b> 1 failed: cart at exactly $100</li>
+      </ul>
+      <p class="mk-sub">Run on a scratch copy with the change applied. Your files are untouched.</p>
+      <div class="mk-msg agent ag mk-tight"><span class="mk-who">Second opinion · Antigravity</span><p>The rule says “$100 or more”, and <code>&gt;=</code> matches it. The failing test expects no discount at $100, so the test is wrong, not the change.</p></div>
+    </div>
+  </div>
+</div>
+
+<div class="scene mock" aria-hidden="true" data-scene="steps">
+  <div class="mk-bar"><span class="mk-dot"></span><span>Missions</span><span class="mk-crumb">Discount feature · 3 steps</span></div>
+  <div class="mk-body">
+    <ol class="mk-steps">
+      <li><b>Plan the rule</b><span class="mk-pill cc">Claude Code</span><span class="mk-why">planning step</span><span class="mk-state done">merged</span></li>
+      <li><b>cart.ts and its tests</b><span class="mk-pill cc">Claude Code</span><span class="mk-why">owns src/cart.ts</span><span class="mk-state done">merged</span></li>
+      <li><b>Show the saving in the UI</b><span class="mk-pill ag">Antigravity</span><span class="mk-why">every file is frontend</span><span class="mk-state run">running</span></li>
+    </ol>
+    <p class="mk-sub mk-pad">Each step is its own agent run, in its own Git worktree, with the project memory pinned at the start. Nothing merges without your yes.</p>
+    <div class="mk-proof">
+      <p class="mk-h">Step 2 · Proof Mode</p>
+      <ul class="mk-checks">
+        <li class="pass"><b>lint</b> passed</li>
+        <li class="pass"><b>typecheck</b> passed</li>
+        <li class="pass"><b>test</b> 14 passed</li>
+        <li class="pass"><b>build</b> passed</li>
+      </ul>
+    </div>
+  </div>
+</div>
