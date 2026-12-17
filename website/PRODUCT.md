@@ -20,7 +20,7 @@ Orbyte is a Windows desktop coding workspace (Tauri 2, Rust backend, React UI) w
 
 ## Positioning
 
-Agents show their work, the user decides. Orbyte drives the Claude Code and Antigravity CLIs on the user's own sign-in (it never sees credentials), approval is per change and per diff, and nothing else (commands, network, push) is authorised by approving a diff. A sibling of Drift (a macOS workspace for Claude Code) on Windows, with agent choice, a Flight Recorder, Missions in Git worktrees and an isolated Live Preview.
+Agents do the work, the user gets the proof (and still approves every change). Orbyte drives the Claude Code and Antigravity CLIs on the user's own sign-in (it never sees credentials), approval is per change and per diff, and nothing else (commands, network, push) is authorised by approving a diff. A sibling of Drift (a macOS workspace for Claude Code) on Windows, with agent choice, a Flight Recorder, Missions in Git worktrees and an isolated Live Preview.
 
 ## Operating Context
 

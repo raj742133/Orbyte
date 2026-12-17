@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="220" viewBox="0 0 880 220" role="img" aria-label="Orbyte: agents show their work, you decide">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="220" viewBox="0 0 880 220" role="img" aria-label="Orbyte: agents do the work, you get the proof">
   <style>
     text { font-family: "Bahnschrift", "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
     .w1 { animation: rise 7s ease-out infinite; }
@@ -41,8 +41,8 @@
 
   <text x="250" y="102" font-size="56" font-weight="700" fill="#ffffff">Orbyte</text>
   <text y="146" font-size="24" font-weight="600">
-    <tspan class="w1" x="252" fill="#9fc3ff">Agents show their work.</tspan>
-    <tspan class="w2" dx="10" fill="#ffffff">You decide.</tspan>
+    <tspan class="w1" x="252" fill="#9fc3ff">Agents do the work.</tspan>
+    <tspan class="w2" dx="10" fill="#ffffff">You get the proof.</tspan>
   </text>
   <text x="252" y="182" font-size="15" font-weight="600" fill="#7d8796" letter-spacing="2">AI CODING WORKSPACE · WINDOWS · RUST + TAURI 2</text>
 </svg>

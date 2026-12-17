@@ -25,10 +25,10 @@ export default function Hero({ download }: { download: string }) {
         ) : null}
       </div>
       <div className="hero-copy">
-        <h1 className="sr-only">Agents show their work. You decide.</h1>
+        <h1 className="sr-only">Agents do the work. You get the proof.</h1>
         <div className="h-display" aria-hidden="true">
-          <BlurText text="Agents show their work." className="h-line" delay={70} animateBy="words" direction="bottom" />
-          <BlurText text="You decide." className="h-line dawn" delay={90} animateBy="words" direction="bottom" />
+          <BlurText text="Agents do the work." className="h-line" delay={70} animateBy="words" direction="bottom" />
+          <BlurText text="You get the proof." className="h-line dawn" delay={90} animateBy="words" direction="bottom" />
         </div>
         <div className="hero-actions">
           <StarBorder as="a" href={download} color="#ffb27a" trailColor="#2a6bff" duration={5} thickness={2} radius={999} backgroundColor="#0a1020" textColor="#ffffff" className="hero-cta">
