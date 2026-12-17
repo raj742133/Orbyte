@@ -435,6 +435,8 @@ test('command palette runs commands, Go to line moves the caret, and the bottom 
   await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.keyboard.press('Control+p');
   await page.getByLabel('Go to file').fill('hello');
+  // The file list loads in the background; under load Enter could land before hello.ts is listed.
+  await expect(page.getByRole('listbox', { name: 'Results' }).getByRole('option').first()).toContainText('hello.ts');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible();
 

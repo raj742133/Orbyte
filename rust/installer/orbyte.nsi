@@ -6,7 +6,7 @@ Unicode true
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.1.5"
+  !define VERSION "0.1.6"
 !endif
 !ifndef SRC
   !error "pass /DSRC=<folder with orbyte.exe and the DLLs>"
