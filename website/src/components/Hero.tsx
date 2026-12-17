@@ -25,6 +25,10 @@ export default function Hero({ download }: { download: string }) {
         ) : null}
       </div>
       <div className="hero-copy">
+        <div className="hero-brand" aria-hidden="true">
+          <img src="/icon.png" width="40" height="40" alt="" />
+          <span>Orbyte</span>
+        </div>
         <h1 className="sr-only">Your agents. Your rules. One Windows workspace.</h1>
         <div className="h-display" aria-hidden="true">
           <BlurText text="Your agents. Your rules." className="h-line" delay={70} animateBy="words" direction="bottom" />
