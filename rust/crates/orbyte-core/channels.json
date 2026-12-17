@@ -17,6 +17,10 @@
    "perm": "read"
   },
   {
+   "name": "app:diagnostics",
+   "perm": "read"
+  },
+  {
    "name": "app:checkTools",
    "perm": "read"
   },

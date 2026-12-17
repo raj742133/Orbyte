@@ -14,6 +14,7 @@
 //! when the first button was chosen; `"translucent"` `{on}` → `{applied}`; `"attention"` `{badge, flash, notify}`
 //! (flash/notify only when the window is not focused); `"theme"` `"dark"|"light"|"system"`; `"quit"`.
 pub mod db;
+pub mod diagnostics;
 pub mod http;
 pub mod limiter;
 pub mod migrations;
@@ -195,6 +196,13 @@ struct AttentionReq {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DiagReq {
+    #[serde(default)]
+    renderer: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct DocsReq {
     page: DocsPage,
 }
@@ -370,6 +378,16 @@ fn register_app(r: &mut Router) {
         };
         ctx.services.shell().open_external(url)?;
         Ok(json!({ "opened": true }))
+    });
+
+    // A redacted problem report the user reads and copies; nothing is sent.
+    r.add("app:diagnostics", Perm::Read, |ctx: Ctx, req: DiagReq| async move {
+        if req.renderer.len() > 50 || req.renderer.iter().any(|l| l.chars().count() > 2000) {
+            return Err(AppError::validation("Invalid request at renderer"));
+        }
+        let version = state(&ctx.services).version.read().clone();
+        let settings = settings::normalize(&ctx.services.settings.get());
+        Ok(json!({ "text": diagnostics::report(&version, &ctx.services.user_data, &settings, &req.renderer) }))
     });
 
     r.add("app:checkUpdate", Perm::Read, |ctx: Ctx, _: Empty| async move {

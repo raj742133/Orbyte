@@ -4,6 +4,7 @@ export const CHANNELS = [
   'app:setTranslucent',
   'app:attention',
   'app:checkUpdate',
+  'app:diagnostics',
   'app:checkTools',
   'app:toolStatus',
   'app:openDocs',

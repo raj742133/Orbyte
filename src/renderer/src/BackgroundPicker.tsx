@@ -1,5 +1,6 @@
 // Settings > Appearance: pick a background image and how strongly it shows through.
 import { useRef, useState } from 'react';
+import { clearProblems, recentProblems } from './diagnostics';
 import { clearBackground, getBackground, getTranslucent, setTranslucent, MAX_STRENGTH, MIN_STRENGTH, setBackgroundFile, setBackgroundStrength } from './appearance';
 
 export function BackgroundPicker() {
@@ -58,6 +59,36 @@ export function TranslucentToggle() {
 }
 
 type Update = { current: string; latest: string | null; newer: boolean; url: string | null; note: string | null };
+/** Settings > Report a problem: a redacted report the user reads, copies and attaches to an issue themselves. */
+export function ProblemReport() {
+  const [text, setText] = useState('');
+  const [note, setNote] = useState('');
+  const make = async () => {
+    setNote('');
+    const r = await window.orbyte.app.diagnostics({ renderer: recentProblems().map((l) => l.slice(0, 2000)) });
+    if (r.ok) setText(r.data.text);
+    else setNote(r.message);
+  };
+  return (
+    <fieldset>
+      <legend>Report a problem</legend>
+      <div className="bg-row">
+        <button type="button" className="btn small" onClick={() => void make()}>Make a report</button>
+        {text ? (
+          <>
+            <button type="button" className="btn small" onClick={() => void navigator.clipboard.writeText(text).then(() => setNote('Copied. Paste it into a new issue.'), () => setNote('Could not copy; select the text and copy it.'))}>Copy</button>
+            <button type="button" className="btn small ghost" onClick={() => void window.orbyte.github.openUrl({ url: 'https://github.com/raj742133/Orbyte/issues/new' }).then((r) => r.ok || setNote(r.message))}>Open a new issue</button>
+            <button type="button" className="btn small ghost" onClick={() => (clearProblems(), setText(''), setNote('Cleared the window\'s error list.'))}>Clear</button>
+          </>
+        ) : null}
+      </div>
+      {text ? <textarea className="diag-report" aria-label="Problem report" readOnly value={text} rows={10} spellCheck={false} /> : null}
+      {note ? <p className="small muted" role="status">{note}</p> : null}
+      <p className="settings-hint">Version, Windows, your settings (without account details), the last crashes and the window's recent errors and freezes. Tokens and keys are removed. Nothing is sent: you read it, copy it and decide where it goes.</p>
+    </fieldset>
+  );
+}
+
 export function UpdateCheck({ auto, onAuto }: { auto?: boolean; onAuto?: (v: boolean) => void } = {}) {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Update | null>(null);

@@ -7,6 +7,7 @@ import { AssistantPane } from './AssistantPane';
 import { Explorer } from './Explorer';
 import { Finder } from './Finder';
 import { CommandPalette } from './CommandPalette';
+import { installDiagnostics } from './diagnostics';
 import { MenuBar } from './MenuBar';
 import { ConfirmHost, choiceDialog, confirmDialog } from './ConfirmDialog';
 import { ToastHost, toast } from './Toast';
@@ -64,6 +65,7 @@ try {
   /* storage blocked */
 }
 if (getTranslucent()) void applyTranslucent(true);
+installDiagnostics();
 const useStore = createAppStore(window.orbyte);
 void useStore.getState().load();
 bindExtensionStore(useStore);

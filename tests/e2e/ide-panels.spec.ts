@@ -141,3 +141,17 @@ test('command bar: "approve the patch" asks first, and says so when nothing is w
   await page.keyboard.press('Enter'); // yes
   await expect(page.getByText('No change is waiting for approval in fixture.')).toBeVisible();
 });
+
+test('Settings > Report a problem: a redacted report you can read and copy', async () => {
+  await page.evaluate(() => setTimeout(() => {
+    throw new Error('test boom with sk-ant-api03-abcdefghijklmnopqrstuvwxyz');
+  }, 0));
+  await page.keyboard.press('Control+Shift+p');
+  await page.getByRole('textbox', { name: 'Command' }).fill('Open Settings');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Make a report' }).click();
+  const report = page.getByRole('textbox', { name: 'Problem report' });
+  await expect(report).toHaveValue(/Orbyte \d+\.\d+\.\d+/);
+  await expect(report).toHaveValue(/test boom/);
+  await expect(report).not.toHaveValue(/sk-ant-api03-abcdefghijklmnopqrstuvwxyz/);
+});

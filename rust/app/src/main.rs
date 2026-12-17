@@ -92,6 +92,7 @@ fn main() {
                 None => app.path().app_data_dir()?.parent().map(|p| p.join("orbyte-ide")).unwrap_or(app.path().app_data_dir()?),
             };
             std::fs::create_dir_all(&user_data)?;
+            orbyte_app_services::diagnostics::install_panic_hook(&user_data);
             let resources = app.path().resource_dir().unwrap_or_else(|_| user_data.clone());
             let emitter = Arc::new(TauriEmitter { app: handle.clone(), allowed: events });
             // Settings and secrets live in the same orbyte.sqlite the Electron app used.

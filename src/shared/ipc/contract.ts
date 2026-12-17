@@ -106,6 +106,7 @@ export const CONTRACT = {
   'app:toolStatus': { request: NoArgs, response: z.object({ claude: CliStatus, agy: CliStatus, git: z.object({ installed: z.boolean(), version: z.string().max(40).nullable(), userName: z.boolean().nullable().optional(), userEmail: z.boolean().nullable().optional() }).strict() }).strict(), permission: 'read' },
   // Opens one of a fixed set of vendor install pages in the system browser (no URL comes from the renderer).
   'app:openDocs': { request: z.object({ page: z.enum(['claude-setup', 'agy-cli']) }).strict(), response: z.object({ opened: z.boolean() }).strict(), permission: 'read' },
+  'app:diagnostics': { request: z.object({ renderer: z.array(z.string().max(2000)).max(50) }).strict(), response: z.object({ text: z.string() }).strict(), permission: 'read' },
   'app:checkUpdate': { request: NoArgs, response: z.object({ current: z.string(), latest: z.string().nullable(), newer: z.boolean(), url: z.string().nullable(), note: z.string().nullable() }).strict(), permission: 'read' },
   'projects:list': { request: NoArgs, response: z.array(ProjectSummary), permission: 'read' },
   'projects:open': { request: NoArgs, response: ProjectSummary, permission: 'write' },

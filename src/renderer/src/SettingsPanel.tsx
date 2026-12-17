@@ -1,7 +1,7 @@
 import { Icon } from './icons';
 import { DEFAULT_EDITOR, type EditorSettings } from '../../shared/schemas/app';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { BackgroundPicker, TranslucentToggle, UpdateCheck } from './BackgroundPicker';
+import { BackgroundPicker, ProblemReport, TranslucentToggle, UpdateCheck } from './BackgroundPicker';
 import { Button } from '@astryxdesign/core/Button';
 import { ACCENTS, THEMES, VoiceKey } from '../../shared/schemas/app';
 import { specFromEvent } from './voice-hold';
@@ -225,6 +225,7 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           <BackgroundPicker />
           <TranslucentToggle />
           <UpdateCheck auto={settings.updateCheck} onAuto={(v) => void useStore.getState().update({ updateCheck: v })} />
+          <ProblemReport />
           </section>
           <section className="settings-card" id="settings-agents">
           <h3 className="settings-section">

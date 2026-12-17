@@ -2799,3 +2799,4 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .pr-checks-passed { color: var(--success, #3fb950); }
 .pr-checks-failed { color: var(--danger, #e5484d); }
 .pr-checks-pending { color: var(--warning, #d29922); }
+.diag-report { width: 100%; margin-top: 8px; font: 12px/1.45 var(--mono, ui-monospace, monospace); resize: vertical; }
