@@ -169,7 +169,52 @@ impl Manifest {
     }
 }
 
-static IMPORT_MARK: Lazy<Regex> = Lazy::new(|| Regex::new(r"<!-- orbyte:imported (AGENTS\.md|CLAUDE\.md) ([0-9a-f]{16}) -->").unwrap());
+static IMPORT_MARK: Lazy<Regex> = Lazy::new(|| Regex::new(r"<!-- orbyte:imported ([A-Za-z0-9._/-]{1,120}) ([0-9a-f]{16}) -->").unwrap());
+
+/// Instruction files other agent tools keep in a project, in the order they are imported.
+pub const IMPORT_FILES: [&str; 6] = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md", ".cursorrules", ".windsurfrules"];
+/// Cursor's rule folder: each `.mdc`/`.md` file in it is a source (at most this many).
+const CURSOR_RULES_DIR: &str = ".cursor/rules";
+const CURSOR_RULES_MAX: usize = 8;
+/// All imported sections together stay within this many characters, shared between the sources found.
+const IMPORT_TOTAL_CHARS: usize = 3600;
+
+/// Each source's share of the import budget: 3000 for one, less for several (never under 800).
+pub fn import_clip(n: usize) -> usize {
+    if n <= 1 {
+        3000
+    } else {
+        (IMPORT_TOTAL_CHARS / n).max(800)
+    }
+}
+
+/// PROJECT.md with one imported section per source: an existing section for that source is replaced, a new one is
+/// appended. Sources whose text is empty after Orbyte's own blocks are removed are skipped.
+pub fn with_imports(project: &str, sources: &[(String, String)]) -> String {
+    let clip = import_clip(sources.len());
+    let mut out = project.to_string();
+    for (src, text) in sources {
+        if norm_source(text).is_empty() {
+            continue;
+        }
+        let section = import_section_clipped(src, text, clip);
+        let found = IMPORT_MARK.captures_iter(&out).find(|c| &c[1] == src.as_str()).map(|c| c.get(0).unwrap().start());
+        let range = found.and_then(|m| {
+            let start = out[..m].rfind("## Imported from")?;
+            let end = m + out[m..].find(IMPORT_END)? + IMPORT_END.len();
+            let end = if out[end..].starts_with('\n') { end + 1 } else { end };
+            Some((start, end))
+        });
+        out = match range {
+            Some((a, b)) => format!("{}{}{}", &out[..a], section, &out[b..]),
+            None => {
+                let sep = if out.ends_with("\n\n") || out.is_empty() { "" } else if out.ends_with('\n') { "\n" } else { "\n\n" };
+                format!("{out}{sep}{section}")
+            }
+        };
+    }
+    out
+}
 const IMPORT_END: &str = "<!-- orbyte:imported-end -->";
 
 /// Source text without Orbyte's own additions, so only the user's edits count as drift.
@@ -186,7 +231,10 @@ fn src_sha(text: &str) -> String {
     sha256_hex(norm_source(text))[..16].to_string()
 }
 pub fn import_section(src: &str, text: &str) -> String {
-    format!("## Imported from {src} (review before approving)\n<!-- orbyte:imported {src} {} -->\n{}\n{IMPORT_END}\n", src_sha(text), clip_chars(&norm_source(text), 3000))
+    import_section_clipped(src, text, 3000)
+}
+fn import_section_clipped(src: &str, text: &str, clip: usize) -> String {
+    format!("## Imported from {src} (review before approving)\n<!-- orbyte:imported {src} {} -->\n{}\n{IMPORT_END}\n", src_sha(text), clip_chars(&norm_source(text), clip))
 }
 
 /// Replaces the imported section of PROJECT.md (marker to end marker) with a fresh one.
@@ -715,9 +763,9 @@ impl ContextService {
         let pending: i64 = self.db.lock().query_row("SELECT COUNT(*) FROM context_proposals WHERE project_id = ? AND state = 'pending'", [&pid], |r| r.get(0)).map_err(sql_err)?;
         let mut drift = vec![];
         if let Ok(Some((proj, _))) = Self::read_disk(ws, &rel("PROJECT.md")) {
-            if let Some(mk) = IMPORT_MARK.captures(&proj) {
+            for mk in IMPORT_MARK.captures_iter(&proj) {
                 if let Ok(Some((cur, _))) = Self::read_disk(ws, &mk[1]) {
-                    if src_sha(&cur) != mk[2] {
+                    if src_sha(&cur) != mk[2] && !drift.contains(&mk[1].to_string()) {
                         drift.push(mk[1].to_string());
                     }
                 }
@@ -769,14 +817,17 @@ impl ContextService {
             let mut out = vec![];
             if refresh_from_existing {
                 if let Some((proj, psha)) = Self::read_disk(ws, &rel("PROJECT.md"))? {
-                    if let Some(src) = IMPORT_MARK.captures(&proj).map(|c| c[1].to_string()) {
+                    let mut srcs: Vec<(String, String)> = vec![];
+                    for src in IMPORT_MARK.captures_iter(&proj).map(|c| c[1].to_string()) {
                         if let Some((cur, _)) = Self::read_disk(ws, &src)? {
-                            if let Some(next) = replace_imported(&proj, &src, &cur) {
-                                if next != proj {
-                                    out.push(self.propose_locked(ws, &pid, ProposeReq { file: "PROJECT.md", content: &next, base_sha: Some(&psha), source: "external", task_id: None })?);
-                                }
+                            if !srcs.iter().any(|(s, _)| *s == src) {
+                                srcs.push((src, cur));
                             }
                         }
+                    }
+                    let next = with_imports(&proj, &srcs);
+                    if !srcs.is_empty() && next != proj {
+                        out.push(self.propose_locked(ws, &pid, ProposeReq { file: "PROJECT.md", content: &next, base_sha: Some(&psha), source: "external", task_id: None })?);
                     }
                 }
                 return Ok((pid, out));
@@ -787,17 +838,60 @@ impl ContextService {
                 }
                 let mut text = template(name).to_string();
                 if name == "PROJECT.md" && seed_from_existing {
-                    for src in ["AGENTS.md", "CLAUDE.md"] {
-                        if let Ok(f) = ws.read(src) {
-                            text.push('\n');
-                            text.push_str(&import_section(src, &f.content));
-                            break;
-                        }
+                    let srcs = Self::import_sources(ws);
+                    if !srcs.is_empty() {
+                        text = with_imports(&text, &srcs);
                     }
                 }
                 out.push(self.propose_locked(ws, &pid, ProposeReq { file: name, content: &text, base_sha: None, source: "setup", task_id: None })?);
             }
             Ok((pid, out))
+        })
+    }
+
+    /// The other tools' instruction files present in this project: (repo-relative path, text).
+    pub fn import_sources(ws: &Workspace) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = vec![];
+        for f in IMPORT_FILES {
+            if let Ok(c) = ws.read(f) {
+                out.push((f.to_string(), c.content));
+            }
+        }
+        if let Ok(rd) = std::fs::read_dir(ws.root.join(CURSOR_RULES_DIR)) {
+            let mut names: Vec<String> = rd
+                .filter_map(Result::ok)
+                .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| (n.ends_with(".mdc") || n.ends_with(".md")) && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+                .collect();
+            names.sort();
+            for n in names.into_iter().take(CURSOR_RULES_MAX) {
+                let rel = format!("{CURSOR_RULES_DIR}/{n}");
+                if let Ok(c) = ws.read(&rel) {
+                    out.push((rel, c.content));
+                }
+            }
+        }
+        out
+    }
+
+    /// One proposal that brings every other tool's instruction file into PROJECT.md (each in its own marked section,
+    /// replaced on a later import). None when there is nothing new. The user reviews it before it counts.
+    pub fn import_others(&self, ws: &Workspace) -> AppResult<(Option<ContextProposal>, Vec<String>)> {
+        let srcs = Self::import_sources(ws);
+        let names: Vec<String> = srcs.iter().filter(|(_, t)| !norm_source(t).is_empty()).map(|(n, _)| n.clone()).collect();
+        if names.is_empty() {
+            return Ok((None, names));
+        }
+        self.locked(ws, || {
+            let pid = self.ready(ws)?.project_id;
+            let (proj, psha) = Self::read_disk(ws, &rel("PROJECT.md"))?.ok_or_else(|| AppError::validation("Set up project memory first."))?;
+            let next = with_imports(&proj, &srcs);
+            if next == proj {
+                return Ok((None, names.clone()));
+            }
+            let p = self.propose_locked(ws, &pid, ProposeReq { file: "PROJECT.md", content: &next, base_sha: Some(&psha), source: "external", task_id: None })?;
+            Ok((Some(p), names.clone()))
         })
     }
 

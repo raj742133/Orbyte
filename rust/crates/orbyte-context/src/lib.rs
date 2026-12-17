@@ -260,7 +260,7 @@ mod contract_tests {
                 assert!(r.has(name), "missing {name}");
             }
         }
-        assert_eq!(want, 21 + 14 + 10 + 2 + 2);
+        assert_eq!(want, 22 + 14 + 11 + 2 + 2);
         assert_eq!(r.channels().count(), want);
     }
 

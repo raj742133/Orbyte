@@ -263,6 +263,58 @@ fn seed_from_existing_imports_agents_md_and_reports_drift() {
 }
 
 #[test]
+fn import_others_brings_every_tools_instructions_in_one_reviewed_change() {
+    let r = rig();
+    let (d, ws) = approved_project(&r, DEFAULT_PROJECT);
+    // Orbyte's own projection block and @AGENTS.md line are not imported back.
+    fs::write(d.path().join("AGENTS.md"), "# Agents\n- use pnpm\n\n<!-- orbyte:context:begin v1 -->\nmine\n<!-- orbyte:context:end -->\n").unwrap();
+    fs::write(d.path().join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
+    fs::write(d.path().join("GEMINI.md"), "# Gemini\n- prefer small diffs\n").unwrap();
+    fs::create_dir_all(d.path().join(".cursor/rules")).unwrap();
+    fs::write(d.path().join(".cursor/rules/style.mdc"), "Use tabs.\n").unwrap();
+    fs::create_dir_all(d.path().join(".github")).unwrap();
+    fs::write(d.path().join(".github/copilot-instructions.md"), "Write tests first.\n").unwrap();
+    let (p, sources) = r.svc.import_others(&ws).unwrap();
+    assert_eq!(sources, vec!["AGENTS.md", "GEMINI.md", ".github/copilot-instructions.md", ".cursor/rules/style.mdc"]);
+    let p = p.expect("a proposal");
+    assert_eq!(p.file, "PROJECT.md");
+    for t in ["never touch prod", "use pnpm", "prefer small diffs", "Write tests first.", "Use tabs."] {
+        assert!(p.content.contains(t), "{t}");
+    }
+    assert!(!p.content.contains("mine") && !p.content.contains("@AGENTS.md"));
+    assert_eq!(p.content.matches("## Imported from").count(), 4);
+    // Nothing counts until approved; approving and importing again changes nothing.
+    assert!(!r.svc.read(&ws, "PROJECT.md").unwrap().content.contains("use pnpm"));
+    r.svc.decide(&ws, &p.id, true, None).unwrap();
+    assert!(r.svc.import_others(&ws).unwrap().0.is_none());
+    assert_eq!(r.svc.status(&ws).unwrap().source_drift, Some(vec![]));
+    // An edit to one source replaces only its section, and shows as drift until imported.
+    fs::write(d.path().join("GEMINI.md"), "# Gemini\n- prefer tiny diffs\n").unwrap();
+    assert_eq!(r.svc.status(&ws).unwrap().source_drift, Some(vec!["GEMINI.md".to_string()]));
+    let again = r.svc.import_others(&ws).unwrap().0.unwrap();
+    assert!(again.content.contains("tiny diffs") && !again.content.contains("small diffs"));
+    assert_eq!(again.content.matches("## Imported from").count(), 4);
+}
+
+#[test]
+fn import_others_with_nothing_to_import_proposes_nothing() {
+    let r = rig();
+    let (_d, ws) = approved_project(&r, DEFAULT_PROJECT);
+    let (p, sources) = r.svc.import_others(&ws).unwrap();
+    assert!(p.is_none() && sources.is_empty());
+}
+
+#[test]
+fn import_share_shrinks_with_more_sources() {
+    assert_eq!(import_clip(1), 3000);
+    assert_eq!(import_clip(3), 1200);
+    assert_eq!(import_clip(9), 800);
+    let long = "x".repeat(5000);
+    let out = with_imports("# P\n", &[("A.md".into(), long.clone()), ("B.md".into(), long)]);
+    assert!(out.len() < 2 * 1800 + 400, "{}", out.len());
+}
+
+#[test]
 fn projection_apply_and_remove_roundtrip() {
     let r = rig();
     let (d, ws) = approved_project(&r, DEFAULT_PROJECT);

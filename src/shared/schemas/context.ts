@@ -140,6 +140,8 @@ export const ProjectionApplyRequest = z.object({ target: ProjectionTarget, befor
 export type ProjectionPlan = z.infer<typeof ProjectionPlan>;
 
 export const InboxResult = z.object({ proposal: ContextProposal.nullable() }).strict();
+/** context:importOthers: the instruction files found (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot, Cursor, Windsurf) and the proposal, if anything changed. */
+export const ImportOthersResult = z.object({ proposal: ContextProposal.nullable(), sources: z.array(z.string().max(200)).max(20) }).strict();
 export const OutsideChanges = z.object({ changed: z.number().int().min(0), since: z.number().nullable(), truncated: z.boolean() }).strict();
 
 export const DraftInfoRequest = z.object({ providerId: z.string().min(1) }).strict();

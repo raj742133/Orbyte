@@ -461,6 +461,10 @@
    "perm": "write"
   },
   {
+   "name": "context:importOthers",
+   "perm": "write"
+  },
+  {
    "name": "context:outside",
    "perm": "read"
   },

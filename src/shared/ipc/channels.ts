@@ -116,6 +116,7 @@ export const CHANNELS = [
   'context:projectionApply',
   'context:projectionRemove',
   'context:inboxIngest',
+  'context:importOthers',
   'context:outside',
   'context:draftInfo',
   'context:draftRun',

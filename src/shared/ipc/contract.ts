@@ -61,7 +61,7 @@ import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, P
 import { ProofCheckId, ProofHistoryRequest, ProofResult, ProofRunRequest, ProofShots, ProofShotsRequest } from '../schemas/proof';
 import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionPlan, MissionNodeRef, MissionReview, MissionRouteRequest, MissionRouteResult, MissionSetNodeAgentRequest, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
 import { LocalSkillList, ClaudeItemList, ClaudeItemText, ClaudeToggles, ClaudeTogglesChange, SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
-import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
+import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, ImportOthersResult, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
 import { IdeDiffDecideRequest, IdeDiffIdRequest, IdeDiffInfo, IdeSelectionRequest, IdeSent, IdeStatus } from '../schemas/ide';
 import type { Channel } from './channels';
 
@@ -274,6 +274,7 @@ export const CONTRACT = {
   'context:projectionRemove': { request: scopedNone, response: ProjectionItem, permission: 'write' },
   // Notes in local/INBOX.md become a pending proposal only; never injected, never auto-approved.
   'context:inboxIngest': { request: scopedNone, response: InboxResult, permission: 'write' },
+  'context:importOthers': { request: scopedNone, response: ImportOthersResult, permission: 'write' },
   'context:outside': { request: scopedNone, response: OutsideChanges, permission: 'read' },
   // Cost is shown by draftInfo first; draftRun spends one model turn, only on an explicit click, and yields a proposal.
   'context:draftInfo': { request: scoped(DraftInfoRequest), response: DraftInfo, permission: 'read' },

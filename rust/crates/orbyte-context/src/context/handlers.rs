@@ -253,6 +253,11 @@ pub fn register(r: &mut Router) {
     });
     r.add("context:projectionRemove", Perm::Write, |ctx: Ctx, _: Empty| async move { service(&ctx.services)?.projection_remove(&ws(&ctx)?) });
     r.add("context:inboxIngest", Perm::Write, |ctx: Ctx, _: Empty| async move { Ok(Inbox { proposal: service(&ctx.services)?.inbox_ingest(&ws(&ctx)?)? }) });
+    // Other tools' instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot, Cursor, Windsurf) into PROJECT.md, as one proposal.
+    r.add("context:importOthers", Perm::Write, |ctx: Ctx, _: Empty| async move {
+        let (proposal, sources) = service(&ctx.services)?.import_others(&ws(&ctx)?)?;
+        Ok(json!({ "proposal": proposal, "sources": sources }))
+    });
     r.add("context:outside", Perm::Read, |ctx: Ctx, _: Empty| async move { service(&ctx.services)?.outside(&ws(&ctx)?) });
     r.add("context:draftInfo", Perm::Read, |ctx: Ctx, req: DraftInfoIn| async move {
         if req.provider_id.is_empty() {
