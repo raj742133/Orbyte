@@ -5,6 +5,29 @@ import { closeTabs } from './close-tabs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceStore } from './workspace-store';
 import { fuzzyScore } from './Finder';
+import type { AppStore } from './store';
+import { GO_PANE_EVENT } from './app-shortcuts';
+import { TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT } from './layout-mode';
+import { OPEN_ONBOARDING_EVENT } from './Onboarding';
+import { OPEN_SETUP_EVENT } from './sign-in';
+import { ACCENTS, THEMES } from '../../shared/schemas/app';
+
+/** Opens the Settings panel (App listens). */
+export const OPEN_SETTINGS_EVENT = 'orbyte:open-settings';
+/** Hides or shows a side panel in the IDE layout; detail 'explorer' or 'assist' (App listens). */
+export const TOGGLE_SIDE_EVENT = 'orbyte:toggle-side';
+
+const PANES: [string, string][] = [
+  ['explorer', 'Explorer'], ['scm', 'Source Control'], ['editor', 'Editor'], ['assistant', 'Assistant'], ['terminal', 'Terminal'],
+  ['session', 'Changes'], ['skills', 'Skills'], ['extensions', 'Extensions'], ['notes', 'Notes'], ['draw', 'Board'],
+  ['browser', 'Browser'], ['missions', 'Missions'], ['help', 'Guide and Shortcuts'],
+];
+const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1);
+/** Settings switches the palette can flip, with the words people search for. */
+const SWITCHES = [
+  ['voiceCommands', 'Voice Commands'], ['autoDraft', 'Draft Commit Messages Automatically'], ['autoFetch', 'Fetch from Remote Automatically'],
+  ['ideBridge', 'Claude Code IDE Link'], ['leanChat', 'Lean Chat (fewer tokens)'], ['autoCompact', 'Compact Long Chats Automatically'],
+] as const;
 
 interface Command {
   id: string;
@@ -15,7 +38,7 @@ interface Command {
 
 type Mode = 'commands' | 'line';
 
-export function CommandPalette({ useWs }: { useWs: WorkspaceStore }) {
+export function CommandPalette({ useWs, useStore }: { useWs: WorkspaceStore; useStore?: AppStore }) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [query, setQuery] = useState('');
   const [sel, setSel] = useState(0);
@@ -45,8 +68,38 @@ export function CommandPalette({ useWs }: { useWs: WorkspaceStore }) {
       { id: 'find-in-files', label: 'Search: Find in Files', hint: 'Ctrl+Shift+F', run: () => fire('f', { shiftKey: true }) },
       { id: 'goto-line', label: 'Go to Line…', hint: 'Ctrl+G', run: () => fire('g') },
       { id: 'refresh', label: 'Explorer: Refresh', run: () => void ws().syncFromDisk() },
+      ...PANES.map(([area, name]) => ({ id: `go-${area}`, label: `View: Open ${name}`, run: () => void window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { area } })) })),
+      { id: 'toggle-terminal', label: 'View: Toggle Terminal', hint: 'Ctrl+`', run: () => void window.dispatchEvent(new CustomEvent(TOGGLE_TERMINAL_EVENT)) },
+      { id: 'toggle-layout', label: 'View: Toggle IDE / Agent Layout', hint: 'Ctrl+Alt+L', run: () => void window.dispatchEvent(new CustomEvent(TOGGLE_LAYOUT_EVENT)) },
+      { id: 'toggle-explorer', label: 'View: Toggle Explorer', hint: 'Ctrl+B', run: () => void window.dispatchEvent(new CustomEvent(TOGGLE_SIDE_EVENT, { detail: 'explorer' })) },
+      { id: 'toggle-assistant', label: 'View: Toggle Assistant', hint: 'Ctrl+Alt+B', run: () => void window.dispatchEvent(new CustomEvent(TOGGLE_SIDE_EVENT, { detail: 'assist' })) },
+      { id: 'sticky', label: 'Editor: Toggle Sticky Scroll', run: () => void setEditorSetting({ stickyScroll: !editorSettings().stickyScroll }) },
+      ...(['off', 'afterDelay', 'onFocusChange'] as const).map((m) => ({
+        id: `autosave-${m}`,
+        label: `Editor: Auto Save ${m === 'off' ? 'Off' : m === 'afterDelay' ? 'After a Delay' : 'When Focus Changes'}`,
+        run: () => void setEditorSetting({ autoSave: m }),
+      })),
+      { id: 'font-up', label: 'Editor: Increase Font Size', run: () => void setEditorSetting({ fontSize: Math.min(32, editorSettings().fontSize + 1) }) },
+      { id: 'font-down', label: 'Editor: Decrease Font Size', run: () => void setEditorSetting({ fontSize: Math.max(8, editorSettings().fontSize - 1) }) },
+      { id: 'settings', label: 'Preferences: Open Settings', run: () => void window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
+      { id: 'updates', label: 'Help: Check for Updates', run: () => void window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
+      { id: 'tour', label: 'Help: Welcome Tour', run: () => void window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT)) },
+      { id: 'setup', label: 'Agents: Set Up Agents', run: () => void window.dispatchEvent(new Event(OPEN_SETUP_EVENT)) },
+      ...(useStore
+        ? [
+            ...THEMES.map((t) => ({ id: `theme-${t}`, label: `Preferences: Theme ${cap(t)}`, run: () => void useStore.getState().update({ theme: t }) })),
+            ...ACCENTS.map((a) => ({ id: `accent-${a}`, label: `Preferences: Accent ${cap(a)}`, run: () => void useStore.getState().update({ accent: a }) })),
+            ...SWITCHES.map(([k, name]) => ({
+              id: `switch-${k}`,
+              label: `Preferences: Turn ${useStore.getState().settings[k] ? 'Off' : 'On'} ${name}`,
+              run: () => void useStore.getState().update({ [k]: !useStore.getState().settings[k] }),
+            })),
+          ]
+        : []),
     ];
-  }, [useWs]);
+    // Rebuilt each time the palette opens, so the On/Off words match the current settings.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useWs, useStore, mode]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

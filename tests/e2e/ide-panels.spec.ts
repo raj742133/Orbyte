@@ -73,3 +73,25 @@ test('Quick open also finds text inside files', async () => {
   await expect(page.getByText('DISCOUNT_RATE').first()).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('dialog').getByText('cart.ts').first()).toBeVisible();
 });
+
+test('the command palette reaches panels, layout, theme and settings switches', async () => {
+  const palette = async (q: string) => {
+    await page.keyboard.press('Control+Shift+p');
+    await page.getByRole('textbox', { name: 'Command' }).fill(q);
+    await expect(page.getByRole('listbox', { name: 'Commands' }).getByRole('option').first()).toContainText(q);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
+  };
+  await palette('Toggle Explorer');
+  await expect(page.locator('.area-explorer')).toBeHidden();
+  await palette('Toggle Explorer');
+  await expect(page.locator('.area-explorer')).toBeVisible();
+  await palette('Theme Light');
+  await expect
+    .poll(() => page.evaluate(async () => ((await (window as unknown as { orbyte: { settings: { get(a: object): Promise<{ data: { theme: string } }> } } }).orbyte.settings.get({})).data.theme)))
+    .toBe('light');
+  await palette('Turn Off Voice Commands');
+  await expect(page.locator('[data-point="voice-button"]')).toHaveAttribute('aria-label', 'Turn on voice commands');
+  await palette('Open Settings');
+  await expect(page.getByRole('dialog', { name: /Settings/ })).toBeVisible();
+});

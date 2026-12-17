@@ -6,6 +6,7 @@ import { Icon, type IconName } from './icons';
 import { VOICE_BUTTON_EVENT } from './voice-hold';
 import { getDesign, mirrorsSides, subscribeDesign } from './design';
 import { GO_PANE_EVENT } from './app-shortcuts';
+import { OPEN_SETTINGS_EVENT, TOGGLE_SIDE_EVENT } from './CommandPalette';
 import { type LayoutMode, type SideArea, TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
@@ -325,6 +326,11 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
   // A collapsed terminal gives its row back to the editor.
   if (!panelPrefs.term) sizeStyle['--bottom-panel-height'] = '0px';
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  useEffect(() => {
+    const open = () => setSettingsOpen(true);
+    window.addEventListener(OPEN_SETTINGS_EVENT, open);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
+  }, []);
 
   useEffect(() => applyAppearance(settings, document.documentElement), [settings]);
   // The Assistant's Sign in button: show the Terminal; the Terminal panel starts `agy` itself.
@@ -362,10 +368,17 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
         toggleTerminal();
       }
     };
+    const side = (e: Event) => {
+      if (layout !== 'ide') return;
+      const d = (e as CustomEvent<'explorer' | 'assist'>).detail;
+      setPanelPrefs(d === 'assist' ? { assist: !panelPrefs.assist } : { explorer: !panelPrefs.explorer });
+    };
+    window.addEventListener(TOGGLE_SIDE_EVENT, side);
     window.addEventListener(TOGGLE_LAYOUT_EVENT, flip);
     window.addEventListener(TOGGLE_TERMINAL_EVENT, toggleTerminal);
     window.addEventListener('keydown', key, true);
     return () => {
+      window.removeEventListener(TOGGLE_SIDE_EVENT, side);
       window.removeEventListener(TOGGLE_LAYOUT_EVENT, flip);
       window.removeEventListener(TOGGLE_TERMINAL_EVENT, toggleTerminal);
       window.removeEventListener('keydown', key, true);

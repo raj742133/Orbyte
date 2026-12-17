@@ -216,7 +216,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
           {active ? (
             <>
               <Finder useWs={useWs} api={api} />
-              <CommandPalette useWs={useWs} />
+              <CommandPalette useWs={useWs} useStore={useStore} />
             </>
           ) : null}
         </div>
