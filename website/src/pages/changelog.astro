@@ -13,6 +13,27 @@ import Cta from '../components/Cta';
       <p class="lede">What changed in each release. Newest first.</p>
     </header>
 
+    <section class="rel" id="v0-1-8">
+      <div>
+        <time datetime="2026-12-17">17 December 2026</time>
+        <span class="tag">0.1.8</span>
+      </div>
+      <div>
+        <h2 style="font-size:clamp(1.75rem,3vw,2.25rem)">Plans from a goal, memory everywhere</h2>
+        <p class="lede" style="margin-top:12px">Describe a mission and an agent drafts the phases. Project memory imports what other tools know and is open to any MCP client.</p>
+        <ul>
+          <li><strong>Drafted plans:</strong> describe the goal in Missions and an agent splits it into up to 8 phases. You still pick the agent, model and effort for each step.</li>
+          <li><strong>Run later:</strong> queue a message or a mission start, by default for when your Antigravity limit resets (Claude too, when the usage meter is on). Orbyte has to stay open.</li>
+          <li><strong>Import from other tools:</strong> AGENTS.md, CLAUDE.md, GEMINI.md, Copilot, Cursor and Windsurf instructions come into memory as one change you review.</li>
+          <li><strong>Condensed, not dropped:</strong> memory that does not fit is sent as an outline, and a health meter shows how full it is.</li>
+          <li><strong>Memory over MCP:</strong> <code>orbyte.exe --mcp-memory</code> lets any MCP client read your approved memory and suggest changes for you to approve.</li>
+          <li><strong>Background updates:</strong> off by default. When on, a new version is downloaded, checked against GitHub's SHA-256 and installed when you close Orbyte.</li>
+          <li><strong>Fixed:</strong> Install update could stop the installer right after starting it. From 0.1.7, if Install update does nothing, download this version below.</li>
+        </ul>
+        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.8" /></div>
+      </div>
+    </section>
+
     <section class="rel" id="v0-1-7">
       <div>
         <time datetime="2026-12-17">17 December 2026</time>
@@ -25,7 +46,7 @@ import Cta from '../components/Cta';
           <li><strong>Checked download:</strong> the installer is hashed as it downloads. If the hash differs from GitHub's, the file is deleted and nothing is installed. A release file without a published SHA-256 is not downloaded.</li>
           <li><strong>From 0.1.7 onward:</strong> the check lives in the updater, so it protects the updates after this one. To verify this download yourself, compare its SHA-256 on the <a href="/download/" style="color:var(--on-dark)">download page</a>.</li>
         </ul>
-        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.7" /></div>
+        <p style="margin-top:22px"><a class="ghost-link" href="https://github.com/raj742133/Orbyte/releases/tag/v0.1.7" style="color:var(--on-dark)">The 0.1.7 release on GitHub</a></p>
       </div>
     </section>
 
