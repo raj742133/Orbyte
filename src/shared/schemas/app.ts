@@ -26,12 +26,13 @@ export const Accent = z.enum(ACCENTS);
 export const VoiceKey = z.string().regex(/^(?:(?:Ctrl|Alt|Shift|Meta)\+){1,3}(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-2]))$/);
 
 // githubClientId is a public OAuth App client ID (never a secret); empty means "use ORBYTE_GITHUB_CLIENT_ID or stay signed out".
+// updateCheck: opt-in, ask GitHub for a newer release once a day at start-up (Settings > Updates).
 // voiceCommands / voiceKey: View > Voice commands, and the hold-to-talk shortcut (Settings > Voice commands).
 export const Settings = z
-  .object({ theme: Theme, accent: Accent, autoDraft: z.boolean(), autoFetch: z.boolean(), githubClientId: z.string().regex(/^([A-Za-z0-9._-]{8,64})?$/), ideBridge: z.boolean(), leanChat: z.boolean(), autoCompact: z.boolean(), compactAt: z.number().int().min(1).max(95), voiceCommands: z.boolean(), voiceKey: VoiceKey, extensions: ExtensionState, editor: EditorSettings })
+  .object({ theme: Theme, accent: Accent, autoDraft: z.boolean(), autoFetch: z.boolean(), githubClientId: z.string().regex(/^([A-Za-z0-9._-]{8,64})?$/), ideBridge: z.boolean(), leanChat: z.boolean(), autoCompact: z.boolean(), compactAt: z.number().int().min(1).max(95), voiceCommands: z.boolean(), voiceKey: VoiceKey, updateCheck: z.boolean(), extensions: ExtensionState, editor: EditorSettings })
   .strict();
 export const SettingsPatch = Settings.partial().strict();
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', extensions: {}, editor: DEFAULT_EDITOR };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', accent: 'blue', autoDraft: true, autoFetch: true, githubClientId: '', ideBridge: true, leanChat: true, autoCompact: true, compactAt: 75, voiceCommands: true, voiceKey: 'Ctrl+Alt+Space', updateCheck: false, extensions: {}, editor: DEFAULT_EDITOR };
 
 export const SecretRef = z
   .object({

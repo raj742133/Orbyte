@@ -224,7 +224,7 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
           </fieldset>
           <BackgroundPicker />
           <TranslucentToggle />
-          <UpdateCheck />
+          <UpdateCheck auto={settings.updateCheck} onAuto={(v) => void useStore.getState().update({ updateCheck: v })} />
           </section>
           <section className="settings-card" id="settings-agents">
           <h3 className="settings-section">

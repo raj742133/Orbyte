@@ -88,6 +88,8 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
 
   // Quick open also looks inside the files (3+ characters), so one box finds files, chats, what was said and text in code.
   const [inFiles, setInFiles] = useState<Hit[]>([]);
+  const apiRef = useRef(api);
+  apiRef.current = api;
   useEffect(() => {
     const q = query.trim();
     if (mode !== 'files' || q.length < 3) {
@@ -96,7 +98,7 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
     }
     let live = true;
     const t = setTimeout(() => {
-      void api.workspace.search({ query: q, caseSensitive: false }).then((r) => {
+      void apiRef.current.workspace.search({ query: q, caseSensitive: false }).then((r) => {
         if (live && r.ok) setInFiles(r.data.matches.slice(0, 15));
       });
     }, 300);
@@ -104,7 +106,8 @@ export function Finder({ useWs, api }: { useWs: WorkspaceStore; api: OrbyteApi }
       live = false;
       clearTimeout(t);
     };
-  }, [mode, query, api]);
+    // The api object may be rebuilt on a re-render; that must not restart the pause before searching.
+  }, [mode, query]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -7,6 +7,7 @@ import { VOICE_BUTTON_EVENT } from './voice-hold';
 import { getDesign, mirrorsSides, subscribeDesign } from './design';
 import { GO_PANE_EVENT } from './app-shortcuts';
 import { OPEN_SETTINGS_EVENT, TOGGLE_SIDE_EVENT } from './CommandPalette';
+import { UpdateBadge } from './update-badge';
 import { type LayoutMode, type SideArea, TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT, isSideArea, getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { SETTINGS_PANEL_ID, SettingsPanel } from './SettingsPanel';
 import type { AppStore } from './store';
@@ -551,6 +552,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
               </div>
             </div>
           )}
+          <UpdateBadge enabled={settings.updateCheck} />
           <button
             type="button"
             className="icon-btn ghost voice-btn"

@@ -16,7 +16,7 @@ pub const THEMES: &[&str] = &["dark", "light", "system"];
 pub const ACCENTS: &[&str] = &["blue", "red", "green", "purple", "amber", "pink", "teal", "mono"];
 pub const KEYS: &[&str] = &[
     "theme", "accent", "autoDraft", "autoFetch", "githubClientId", "ideBridge", "leanChat", "autoCompact", "compactAt", "voiceCommands", "voiceKey",
-    "extensions", "editor",
+    "updateCheck", "extensions", "editor",
 ];
 
 static VOICE_KEY: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:(?:Ctrl|Alt|Shift|Meta)\+){1,3}(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-2]))$").unwrap());
@@ -31,7 +31,7 @@ pub fn default_settings() -> Map<String, Value> {
     let v = json!({
         "theme": "system", "accent": "blue", "autoDraft": true, "autoFetch": true, "githubClientId": "", "ideBridge": true,
         "leanChat": true, "autoCompact": true, "compactAt": 75, "voiceCommands": true, "voiceKey": "Ctrl+Alt+Space",
-        "extensions": {}, "editor": default_editor(),
+        "updateCheck": false, "extensions": {}, "editor": default_editor(),
     });
     match v {
         Value::Object(m) => m,
@@ -88,7 +88,7 @@ pub fn validate_key(key: &str, v: &Value) -> Result<Value, String> {
     match key {
         "theme" => one_of(v, THEMES),
         "accent" => one_of(v, ACCENTS),
-        "autoDraft" | "autoFetch" | "ideBridge" | "leanChat" | "autoCompact" | "voiceCommands" => boolean(v),
+        "autoDraft" | "autoFetch" | "ideBridge" | "leanChat" | "autoCompact" | "voiceCommands" | "updateCheck" => boolean(v),
         "githubClientId" => match v.as_str() {
             Some(s) if CLIENT_ID.is_match(s) => Ok(v.clone()),
             _ => Err("invalid client id".into()),

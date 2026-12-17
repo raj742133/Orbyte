@@ -95,3 +95,13 @@ test('the command palette reaches panels, layout, theme and settings switches', 
   await palette('Open Settings');
   await expect(page.getByRole('dialog', { name: /Settings/ })).toBeVisible();
 });
+
+test('Settings > Updates: the opt-in start-up check is off by default and can be switched on', async () => {
+  await page.keyboard.press('Control+Shift+p');
+  await page.getByRole('textbox', { name: 'Command' }).fill('Open Settings');
+  await page.keyboard.press('Enter');
+  const sw = page.getByRole('switch', { name: 'Check for updates at start' });
+  await expect(sw).not.toBeChecked();
+  await sw.click();
+  await expect(sw).toBeChecked();
+});

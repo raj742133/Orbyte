@@ -58,7 +58,7 @@ export function TranslucentToggle() {
 }
 
 type Update = { current: string; latest: string | null; newer: boolean; url: string | null; note: string | null };
-export function UpdateCheck() {
+export function UpdateCheck({ auto, onAuto }: { auto?: boolean; onAuto?: (v: boolean) => void } = {}) {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Update | null>(null);
   const [err, setErr] = useState('');
@@ -93,7 +93,16 @@ export function UpdateCheck() {
       ) : null}
       {res?.newer && res.url ? <p className="small muted">Release notes: <code>{res.url}</code></p> : null}
       {err ? <p className="small proof-error" role="alert">{err}</p> : null}
-      <p className="settings-hint">Asks GitHub for the latest release of Orbyte, only when you press the button. Install downloads this computer's installer from that release, asks you once more, then starts it and closes Orbyte.</p>
+      {onAuto ? (
+        <label className="settings-row switch-row">
+          <span className="settings-row-text">
+            <strong>Check for updates at start</strong>
+            <span className="settings-hint">Once a day when Orbyte starts. A newer version shows a badge in the title bar; it never installs on its own.</span>
+          </span>
+          <input type="checkbox" role="switch" className="switch" aria-label="Check for updates at start" checked={!!auto} onChange={(e) => onAuto(e.target.checked)} />
+        </label>
+      ) : null}
+      <p className="settings-hint">Asks GitHub for the latest release of Orbyte, when you press the button (or once a day if the box above is ticked). Install downloads this computer's installer from that release, asks you once more, then starts it and closes Orbyte.</p>
     </fieldset>
   );
 }
