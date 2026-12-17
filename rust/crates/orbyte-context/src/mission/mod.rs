@@ -1,6 +1,7 @@
 //! Mission Control (`missions:*`): a reviewed plan of steps, each run by an agent in its own git worktree, merged
 //! into the checkout only after review.
 pub mod dag;
+pub mod draft;
 pub mod plan;
 pub mod route;
 pub mod runner;
@@ -43,6 +44,12 @@ struct RouteReq {
     plan: Value,
     #[serde(default)]
     provider_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct DraftReq {
+    provider_id: String,
+    goal: String,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -113,6 +120,15 @@ pub fn register(r: &mut Router) {
         }
         shape_ok(&req.plan)?;
         service(&ctx).route(&ctx.services, &req.plan, req.provider_id.as_deref())
+    });
+    r.add("missions:draftPlan", Perm::Write, |ctx: Ctx, req: DraftReq| async move {
+        uuid_ok(&req.provider_id)?;
+        let goal = req.goal.trim();
+        if goal.chars().count() < 3 || goal.chars().count() > 4000 {
+            return Err(validation("Invalid request at goal"));
+        }
+        let root = ctx.root()?;
+        draft::draft(&ctx.services, &req.provider_id, &root, goal).await
     });
     r.add("missions:setNodeAgent", Perm::Write, |ctx: Ctx, req: AgentReq| async move {
         id_ok(&req.mission_id, "missionId")?;

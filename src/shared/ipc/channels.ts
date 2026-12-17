@@ -133,6 +133,7 @@ export const CHANNELS = [
   'missions:apply',
   'missions:discard',
   'missions:route',
+  'missions:draftPlan',
   'missions:setNodeAgent',
   'proof:run',
   'proof:history',

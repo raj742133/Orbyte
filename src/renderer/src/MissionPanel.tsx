@@ -32,6 +32,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
   const [providerId, setProviderId] = useState<string | null>(null);
   const [agyId, setAgyId] = useState<string | null>(null);
   const [connected, setConnected] = useState<Set<string>>(new Set());
+  const [providers, setProviders] = useState<{ id: string; kind: string; label: string }[]>([]);
   const [catalog, setCatalog] = useState<CatalogAgent[] | null>(null);
   const [preview, setPreview] = useState<Record<string, NodeRoute> | null>(null);
   const routing = planRouting(text);
@@ -68,6 +69,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
       setProviderId((on.find((p) => p.kind === 'claude-code') ?? on.find((p) => p.kind === 'agent-cli'))?.id ?? null);
       setAgyId(on.find((p) => p.kind === 'agent-cli')?.id ?? null);
       setConnected(new Set(on.map((p) => p.kind)));
+      setProviders(on.filter((p) => p.kind === 'claude-code' || p.kind === 'agent-cli').map((p) => ({ id: p.id, kind: p.kind, label: p.label })));
     });
     // What each CLI offers the signed-in account: plan, models, efforts. Read once per opening (agy models takes a moment).
     void api.providers.catalog().then((r) => setCatalog(r.ok ? r.data.agents : []));
@@ -150,6 +152,14 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
       {open ? (
         <>
           <p className="small muted">One agent at a time, each in its own git worktree outside your project. A worktree isolates changes for review; it is not a sandbox. Nothing is merged without your yes.</p>
+          <DraftPlan
+            providers={providers}
+            onPlan={(plan, by) => {
+              setText(JSON.stringify(plan, null, 2));
+              setNote(`Drafted by ${by}. Check the steps, then choose an agent, model and effort for each one below.`);
+            }}
+            onError={setNote}
+          />
           <div className="mission-templates" role="group" aria-label="Mission templates">
             <select className="pill-select" aria-label="Template" value={tplId} onChange={(e) => (setTplId(e.target.value), setTplParams({}))}>
               <option value="">Start from a template…</option>
@@ -351,6 +361,41 @@ function AgentPlans({ catalog, agents, onAll }: { catalog: CatalogAgent[] | null
           </select>
         </label>
       ) : null}
+    </div>
+  );
+}
+
+/** "Describe the goal": an agent splits it into phases and fills in the plan. Runs nothing; the plan is shown for review. */
+function DraftPlan({ providers, onPlan, onError }: { providers: { id: string; kind: string; label: string }[]; onPlan: (plan: unknown, by: string) => void; onError: (m: string) => void }) {
+  const api = useApi();
+  const [goal, setGoal] = useState('');
+  const [by, setBy] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+  const pid = providers.some((p) => p.id === by) ? by : (providers[0]?.id ?? '');
+  const draft = async () => {
+    if (!pid || goal.trim().length < 3) return;
+    setBusy(true);
+    const r = await api.missions.draftPlan({ providerId: pid, goal: goal.trim() });
+    setBusy(false);
+    if (r.ok) onPlan(r.data.plan, r.data.providerLabel);
+    else onError(r.message);
+  };
+  return (
+    <div className="mission-draft" role="group" aria-label="Draft a plan from a goal">
+      <textarea className="mission-goal" aria-label="What should the mission do?" placeholder="Describe the goal, for example: add a 10% discount at checkout and show the saving on the cart badge" rows={2} value={goal} maxLength={4000} onChange={(e) => setGoal(e.target.value)} />
+      <div className="mission-actions">
+        {providers.length > 1 ? (
+          <select className="pill-select" aria-label="Agent that drafts the plan" value={pid} onChange={(e) => setBy(e.target.value)}>
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <Button variant="secondary" label={busy ? 'Drafting…' : 'Draft plan'} onClick={() => void draft()} isDisabled={busy || !pid || goal.trim().length < 3} />
+        {!providers.length ? <span className="small muted">Connect Claude Code or Antigravity in the Assistant to draft plans.</span> : null}
+      </div>
     </div>
   );
 }

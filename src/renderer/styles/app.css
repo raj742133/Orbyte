@@ -2577,6 +2577,12 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .ctx-editor { width: 100%; resize: vertical; font-family: var(--font-mono); font-size: var(--text-xs); background: var(--hover-bg); color: inherit; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 8px; }
 
 .mission-plan { width: 100%; font-family: var(--font-mono); font-size: var(--text-sm); background: transparent; color: inherit; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px; resize: vertical; }
+.mission-draft { display: grid; gap: 6px; margin: 4px 0 10px; }
+.mission-goal { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--text-sm); background: transparent; color: inherit; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px; resize: vertical; }
+.agent-plans { display: grid; gap: 6px; margin: 6px 0; }
+.agent-plan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.agent-plan-list li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.step-agent { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .mission-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .mission-card { margin-top: 8px; }
 

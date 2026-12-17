@@ -59,7 +59,7 @@ import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState,
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
 import { ProofCheckId, ProofHistoryRequest, ProofResult, ProofRunRequest, ProofShots, ProofShotsRequest } from '../schemas/proof';
-import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionRouteRequest, MissionRouteResult, MissionSetNodeAgentRequest, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
+import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionPlan, MissionNodeRef, MissionReview, MissionRouteRequest, MissionRouteResult, MissionSetNodeAgentRequest, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
 import { LocalSkillList, ClaudeItemList, ClaudeItemText, ClaudeToggles, ClaudeTogglesChange, SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
 import { IdeDiffDecideRequest, IdeDiffIdRequest, IdeDiffInfo, IdeSelectionRequest, IdeSent, IdeStatus } from '../schemas/ide';
@@ -263,6 +263,8 @@ export const CONTRACT = {
   'missions:apply': { request: scoped(MissionNodeRef), response: MissionApplyResult, permission: 'write' },
   'missions:discard': { request: scoped(MissionIdRequest), response: MissionDiscardResult, permission: 'write' },
   // Where each step would run (provider kind, model, effort, why). Computes from the plan only.
+  // An agent splits a goal into phases and returns a plan for review (runs nothing; the reply is validated as a plan).
+  'missions:draftPlan': { request: scoped(z.object({ providerId: z.string().uuid(), goal: z.string().trim().min(3).max(4000) }).strict()), response: z.object({ plan: MissionPlan, providerLabel: z.string().max(200) }).strict(), permission: 'write' },
   'missions:route': { request: scoped(MissionRouteRequest), response: MissionRouteResult, permission: 'read' },
   // Changes which agent runs a pending step, or answers a step paused after an Antigravity failure (retry on Claude Code / give up). Starts an agent run, so a write.
   'missions:setNodeAgent': { request: scoped(MissionSetNodeAgentRequest), response: MissionStatus, permission: 'write' },

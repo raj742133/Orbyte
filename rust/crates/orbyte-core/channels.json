@@ -529,6 +529,10 @@
    "perm": "read"
   },
   {
+   "name": "missions:draftPlan",
+   "perm": "write"
+  },
+  {
    "name": "missions:setNodeAgent",
    "perm": "write"
   },

@@ -47,13 +47,14 @@ function mount(missions: unknown[]) {
       list: vi.fn(() => ok(missions)),
       route: vi.fn(() => ok({ nodes: { ui: { kind: 'agent-cli', model: 'gemini-4-hydrogen', effort: 'high', reason: 'matched src/renderer/a.tsx', matched: ['src/renderer/a.tsx'], source: 'by-area' } } })),
       setNodeAgent,
+      draftPlan: vi.fn(() => ok({ plan: { title: 'Discount', nodes: [{ id: 'api', title: 'Backend: discount()', prompt: 'Add discount()', dependsOn: [], ownedPaths: ['src/cart.ts'] }] }, providerLabel: 'Claude Code' })),
       check: vi.fn(),
       start: vi.fn(),
       cancel: vi.fn(() => ok({ cancelled: true })),
     },
     approvals: { pending: vi.fn(() => ok([])), decide: vi.fn() },
     providers: {
-      list: vi.fn(() => ok([{ id: CLAUDE, kind: 'claude-code', enabled: true }, { id: AGY, kind: 'agent-cli', enabled: true }])),
+      list: vi.fn(() => ok([{ id: CLAUDE, kind: 'claude-code', label: 'Claude Code', enabled: true }, { id: AGY, kind: 'agent-cli', label: 'Antigravity', enabled: true }])),
       catalog: vi.fn(() => ok({ agents: CATALOG })),
     },
   } as unknown as OrbyteBridge;
@@ -100,6 +101,21 @@ describe('MissionPanel routing', () => {
     fireEvent.change(screen.getByLabelText('Mission plan (JSON)'), { target: { value: PLAN } });
     fireEvent.change(every, { target: { value: 'agent-cli|gemini-4-neon' } });
     expect(JSON.parse((screen.getByLabelText('Mission plan (JSON)') as HTMLTextAreaElement).value).nodes[0].agent).toEqual({ kind: 'agent-cli', model: 'gemini-4-neon', effort: 'high', locked: true });
+  });
+});
+
+describe('drafting a plan from a goal', () => {
+  it('asks the chosen agent and puts the plan in the editor for review', async () => {
+    const { api } = mount([]);
+    const button = await screen.findByRole('button', { name: 'Draft plan' });
+    expect((button as HTMLButtonElement).disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+    fireEvent.change(screen.getByLabelText('What should the mission do?'), { target: { value: 'Add a discount at checkout' } });
+    await waitFor(() => expect(screen.getByLabelText('Agent that drafts the plan')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Agent that drafts the plan'), { target: { value: AGY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Draft plan' }));
+    await waitFor(() => expect(api.missions.draftPlan).toHaveBeenCalledWith({ providerId: AGY, goal: 'Add a discount at checkout' }));
+    await waitFor(() => expect(JSON.parse((screen.getByLabelText('Mission plan (JSON)') as HTMLTextAreaElement).value).title).toBe('Discount'));
+    expect(screen.getByTestId('mission-note').textContent).toContain('Drafted by Claude Code');
   });
 });
 
