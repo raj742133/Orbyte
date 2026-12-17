@@ -2,7 +2,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { useRich } from './rich';
 
-const TEXT = 'Orbyte is a Windows workspace where every agent change waits for you. Every edit is a patch you approve, every run is recorded, Proof Mode runs your own checks, and the editor, terminal, preview and boards sit in one window.';
+const TEXT = 'Orbyte is a Windows workspace where you bring your own agents and set the rules: every agent change waits for you. Every edit is a patch you approve, every run is recorded, Proof Mode runs your own checks, and the editor, terminal, preview and boards sit in one window.';
 
 export default function Statement() {
   const rich = useRich();

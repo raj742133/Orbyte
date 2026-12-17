@@ -1,6 +1,6 @@
 ---
 name: Orbyte Website
-description: Marketing site for Orbyte, a Windows AI coding workspace where nothing an agent writes lands until you say so, told as a dawn seen from orbit.
+description: Marketing site for Orbyte, a Windows AI coding workspace where you bring your own agents and set the rules, told as a dawn seen from orbit.
 colors:
   night: "#04060c"
   night-2: "#0b1226"
