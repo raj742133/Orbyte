@@ -6,6 +6,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDictation } from './dictation';
 import { RunTimeline } from './RunTimeline';
+import { downloadJson, exportFileName, MAX_IMPORT_BYTES, parseExport } from './chat-transfer';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
 import type { Provider } from '../../shared/schemas/providers';
@@ -531,6 +532,23 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [optsOpen, setOptsOpen] = useState(false);
   const [runModel, setRunModel] = useState('');
   const sendQueued = useRef(false);
+  const importInput = useRef<HTMLInputElement>(null);
+  const exportChat = async (taskId: string, title: string) => {
+    const r = await api.tasks.export({ taskId });
+    if (!r.ok) return setError(r.message);
+    downloadJson(exportFileName(title), r.data);
+  };
+  const importChat = async (file: File) => {
+    setHistOpen(false);
+    if (file.size > MAX_IMPORT_BYTES) return setError('That file is too large to be a chat export.');
+    const parsed = parseExport(await file.text());
+    if (!parsed.ok) return setError(parsed.message);
+    const r = await api.tasks.import({ data: parsed.data });
+    if (!r.ok) return setError(r.message);
+    setError(null);
+    setOpen(r.data.id);
+    await refresh();
+  };
   const [timelineOpen, setTimelineOpen] = useState(false);
   const lastAnswerRef = useRef('');
   // A model the CLI supports that this list does not know yet (a newer release): typed once, remembered.
@@ -1277,6 +1295,15 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                         <button
                           type="button"
                           className="icon-btn ghost"
+                          aria-label={`Export ${titleOf(t)}`}
+                          title="Export this chat to a file (to open it on another PC)"
+                          onClick={() => void exportChat(t.id, titleOf(t))}
+                        >
+                          <Icon name="download" />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn ghost"
                           aria-label={`Rename ${titleOf(t)}`}
                           title="Rename"
                           onMouseDown={(e) => e.preventDefault()}
@@ -1304,6 +1331,23 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                   })}
                 </ul>
               )}
+              <div className="hist-foot">
+                <button type="button" className="link-btn small" onClick={() => importInput.current?.click()} title="Open a chat exported from Orbyte on this or another PC, as a new chat in this folder">
+                  <Icon name="upload" /> Import chat…
+                </button>
+                <input
+                  ref={importInput}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  aria-label="Chat file to import"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void importChat(f);
+                  }}
+                />
+              </div>
             </div>
           )}
         </header>

@@ -93,6 +93,7 @@ export const CHANNELS = [
   'tasks:searchExternal',
   'tasks:events',
   'tasks:export',
+  'tasks:import',
   'tasks:delete',
   'tasks:rename',
   'tasks:run',

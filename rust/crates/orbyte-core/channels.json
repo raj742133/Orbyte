@@ -373,6 +373,10 @@
    "perm": "read"
   },
   {
+   "name": "tasks:import",
+   "perm": "write"
+  },
+  {
    "name": "tasks:delete",
    "perm": "write"
   },

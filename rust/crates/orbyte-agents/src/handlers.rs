@@ -263,6 +263,12 @@ struct TaskIdReq {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ImportReq {
+    /// A file made by "Export chat" (tasks:export) on this or another PC.
+    data: Value,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct UndoReq {
     task_id: String,
     /// Revert only what was applied at or after this event (a user message): "undo from here".
@@ -537,6 +543,18 @@ pub fn register(r: &mut Router) {
         rec.rename_task(&fork.id, &take(&format!("{}{}", if side { "Side chat: " } else { "Fork of " }, src.title.clone().unwrap_or_else(|| "chat".into())), 120))?;
         rec.set_status(&fork.id, "completed", None)
     });
+    r.add("tasks:import", Perm::Write, |ctx: Ctx, req: ImportReq| async move {
+        let root = ctx.services.root(&ctx.project_id).ok_or_else(|| AppError::validation("Open a folder before importing a chat"))?;
+        let plan = crate::chat_import::plan(&req.data)?;
+        let rec = recorder(&ctx.services);
+        let t = rec.create_task(&workspace_key(&root), Some("approval-first"), plan.prompt.as_deref())?;
+        for (kind, summary, payload) in plan.events {
+            rec.append(&t.id, Append::new(&kind, summary).payload(payload))?;
+        }
+        rec.append(&t.id, Append::new("chat.imported", "Imported from another PC").payload(json!({ "fromTaskId": plan.from_id, "events": plan.count })))?;
+        rec.rename_task(&t.id, &take(&plan.title, 120))?;
+        rec.set_status(&t.id, "completed", None)
+    });
     r.add("tasks:events", Perm::Read, |ctx: Ctx, req: TaskIdReq| async move {
         uuid_field("taskId", &req.task_id)?;
         recorder(&ctx.services).events(&req.task_id)
@@ -740,7 +758,7 @@ mod tests {
         register(&mut r);
         for ch in [
             "providers:list", "providers:add", "providers:remove", "providers:setEnabled", "providers:route", "tasks:list", "tasks:search", "tasks:fork", "tasks:external", "tasks:searchExternal", "tasks:events",
-            "tasks:export", "tasks:delete", "tasks:rename", "tasks:run", "tasks:cancel", "tasks:undo", "tasks:compact", "proof:run", "proof:history", "proof:shots", "testing:agyStatus", "testing:agySet",
+            "tasks:export", "tasks:import", "tasks:delete", "tasks:rename", "tasks:run", "tasks:cancel", "tasks:undo", "tasks:compact", "proof:run", "proof:history", "proof:shots", "testing:agyStatus", "testing:agySet",
             "approvals:pending", "approvals:decide", "approvals:preview",
         ] {
             assert!(r.has(ch), "{ch}");
@@ -779,6 +797,11 @@ mod tests {
         let kinds: Vec<&str> = evs["data"].as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap()).collect();
         assert!(kinds.contains(&"model.response") && kinds.contains(&"fork.created") && kinds.contains(&"chat.side"), "{kinds:?}");
         assert_eq!(call(&r, &s, "tasks:export", json!({ "taskId": t.id })).await["data"]["task"]["id"], t.id);
+        let ex = call(&r, &s, "tasks:export", json!({ "taskId": t.id })).await["data"].clone();
+        let im = call(&r, &s, "tasks:import", json!({ "projectId": "p1", "data": ex })).await;
+        assert_eq!(im["data"]["status"], "completed", "{im}");
+        assert!(im["data"]["title"].as_str().unwrap().ends_with("(imported)"));
+        assert_eq!(call(&r, &s, "tasks:import", json!({ "projectId": "p1", "data": { "schemaVersion": 1 } })).await["code"], "VALIDATION");
         assert_eq!(call(&r, &s, "tasks:delete", json!({ "taskId": fid })).await["data"], json!({ "deleted": true }));
         assert_eq!(call(&r, &s, "tasks:cancel", json!({ "projectId": "p1", "taskId": t.id })).await["data"], json!({ "cancelled": false }));
         assert_eq!(call(&r, &s, "tasks:undo", json!({ "projectId": "p1", "taskId": t.id })).await["data"], json!({ "undone": 0, "skipped": 0 }));

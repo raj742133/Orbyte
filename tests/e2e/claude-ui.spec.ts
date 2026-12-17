@@ -189,5 +189,33 @@ test('Run timeline: scrub through the steps, undo from a message (only later cha
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __fork: Array<{ upToEventId?: string }> }).__fork[0]?.upToEventId)).toBe('00000000-0000-4000-8000-000000000003');
 });
 
+test('Import chat: a file exported on another PC opens as a new chat in this folder; a bad file is refused', async () => {
+  const dir = makeTempDir(join(tmpdir(), 'orbyte-e2e-import-'));
+  const ev = (n: number, type: string, payload: object, summary: string) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, schemaVersion: 1, taskId: 't', agentId: 'a', timestamp: n, type, summary, redactedPayloadJson: JSON.stringify(payload) });
+  const good = join(dir, 'chat.json');
+  writeFileSync(good, JSON.stringify({ schemaVersion: 1, artifacts: [], task: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', workspaceId: 'other-pc', mode: 'approval-first', status: 'completed', title: 'fix the cart total', createdAt: 1, updatedAt: 2 }, events: [
+    ev(1, 'task.created', { prompt: 'fix the cart total' }, 'Task created'),
+    ev(2, 'user.message', { prompt: 'fix the cart total' }, 'fix the cart total'),
+    ev(3, 'model.response', { type: 'final', message: 'The total now rounds once, at the end.' }, 'The total now rounds once, at the end.'),
+  ] }));
+  const bad = join(dir, 'bad.json');
+  writeFileSync(bad, '{"hello": 1}');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  await page.getByRole('button', { name: 'Chat history' }).click();
+  await page.getByLabel('Chat file to import').setInputFiles(bad);
+  await expect(page.locator('.asst')).toContainText('That file is not a chat export from Orbyte.');
+  await page.getByRole('button', { name: 'Chat history' }).click();
+  await page.getByLabel('Chat file to import').setInputFiles(good);
+  await expect(page.locator('.asst')).toContainText('The total now rounds once, at the end.');
+  await page.getByRole('button', { name: 'Chat history' }).click();
+  await expect(page.getByRole('dialog', { name: 'Chat history' })).toContainText('fix the cart total (imported)');
+  const dl = page.waitForEvent('download').catch(() => null);
+  await page.getByRole('button', { name: 'Export fix the cart total (imported)' }).click();
+  const d = await dl;
+  if (d) expect(d.suggestedFilename()).toMatch(/^orbyte-chat-fix-the-cart-total-imported-\d{4}-\d{2}-\d{2}\.json$/);
+});
+
 // Remove this file's temp dirs (workspace, user data) after the app has closed.
 test.afterAll(() => cleanupTempDirs());

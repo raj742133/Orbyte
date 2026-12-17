@@ -217,6 +217,7 @@ export const CONTRACT = {
   'tasks:fork': { request: scoped(TaskForkRequest), response: TaskRun, permission: 'write' },
   'tasks:events': { request: TaskIdRequest, response: z.array(AgentEvent), permission: 'read' },
   'tasks:export': { request: TaskIdRequest, response: TaskExport, permission: 'read' },
+  'tasks:import': { request: scoped(z.object({ data: TaskExport }).strict()), response: TaskRun, permission: 'write' },
   // Deleting history is a write: blocked in safe mode, refused for open tasks.
   'tasks:rename': { request: z.object({ taskId: z.string().min(1).max(200), title: z.string().trim().min(1).max(120) }).strict(), response: TaskRun, permission: 'write' },
   'tasks:delete': { request: TaskIdRequest, response: z.object({ deleted: z.boolean() }).strict(), permission: 'write' },

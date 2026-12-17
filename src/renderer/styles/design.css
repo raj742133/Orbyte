@@ -2833,3 +2833,4 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .run-detail p { margin: 0 0 6px; }
 .run-detail-text { max-height: 18vh; overflow: auto; white-space: pre-wrap; font-size: 12px; }
 .run-detail-actions { display: flex; gap: 6px; }
+.hist-foot { padding: 6px 10px 2px; border-top: 1px solid var(--border, #2a2d35); margin-top: 4px; }
