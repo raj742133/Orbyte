@@ -13,7 +13,7 @@ describe('memoryHealth', () => {
   it('is healthy when everything is well inside its budget', () => {
     const h = memoryHealth(files(1000, 1000, 1000), pv());
     expect(h.level).toBe('ok');
-    expect(h.rows.map((r) => r.name)).toEqual(['PROJECT', 'DECISIONS', 'STATE', 'Per run']);
+    expect(h.rows.map((r: { name: string }) => r.name)).toEqual(['PROJECT', 'DECISIONS', 'STATE', 'Per run']);
     expect(h.rows[3]).toEqual({ name: 'Per run', chars: 1000, budget: 8000 });
   });
   it('warns when a file is over 80% of its budget', () => {

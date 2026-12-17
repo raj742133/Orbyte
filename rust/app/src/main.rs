@@ -72,6 +72,13 @@ async fn ipc(webview: tauri::Webview, state: tauri::State<'_, AppState>, channel
 }
 
 fn main() {
+    // `orbyte --mcp-memory [--root <folder>]`: project memory as a stdio MCP server for any agent (no window).
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--mcp-memory") {
+        // Same folder the app uses: ORBYTE_USER_DATA_DIR, else %APPDATA%/orbyte-ide.
+        let user_data = std::env::var_os("ORBYTE_USER_DATA_DIR").map(std::path::PathBuf::from).or_else(|| std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("orbyte-ide"))).unwrap_or_default();
+        std::process::exit(orbyte_context::mcp_memory::run_stdio(&args, &user_data));
+    }
     let e2e_port = e2e::take_cdp_port();
     let contract = shim::contract();
     let script = if e2e::enabled() { shim::init_script_e2e(&contract) } else { shim::init_script(&contract) };

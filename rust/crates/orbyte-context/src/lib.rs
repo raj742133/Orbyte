@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 pub mod context;
 pub mod inline_complete;
+pub mod mcp_memory;
 pub mod mission;
 pub mod scm_draft;
 pub mod skills;

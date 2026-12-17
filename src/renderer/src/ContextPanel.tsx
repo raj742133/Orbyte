@@ -9,6 +9,8 @@ import type { ContextFileName, ContextProposal, ContextStatus, ProjectionPlan } 
 
 type Entry = { sha256: string; approvedAt: number; source: string; current: boolean };
 type Preview = { parts: { name: string; chars: number }[]; dropped: string[]; flags: string[]; blocked: string | null; text: string; budget?: number | null };
+const MCP_EXE = '%LOCALAPPDATA%\\Programs\\Orbyte\\orbyte.exe';
+const MCP_CLAUDE = 'claude mcp add --scope local orbyte-memory -- "$env:LOCALAPPDATA\\Programs\\Orbyte\\orbyte.exe" --mcp-memory';
 /** Per-file budgets, as the Rust side sets them (context/mod.rs file_budget). */
 const FILE_BUDGET: Record<string, number> = { 'PROJECT.md': 6000, 'DECISIONS.md': 12000, 'STATE.md': 4000 };
 
@@ -179,6 +181,14 @@ export function ContextPanel({ folder = null }: { /** The project's open folder 
                 <Button variant="ghost" label={mode === 'disabled' ? 'Turn on' : 'Turn off'} isDisabled={busy} onClick={() => void act(() => (mode === 'disabled' ? api.context.init({}) : api.context.disable()))} />
                 <Button variant="ghost" label="Delete memory" isDisabled={busy} tooltip="Removes .orbyte/context/ and its approval history." onClick={() => { if (window.confirm('Delete .orbyte/context/ and its history for this project? This cannot be undone.')) void act(() => api.context.delete({ confirm: true }), 'Memory deleted'); }} />
               </div>
+                <details data-testid="ctx-mcp">
+                  <summary>Use this memory from any agent (MCP)</summary>
+                  <p className="small muted">Orbyte can serve this project&apos;s memory as an MCP server, so Claude Code, Antigravity, Cursor or any MCP client can read it even outside Orbyte. Two tools: read (approved memory only) and propose (adds a note to the inbox; you approve it here).</p>
+                  <p className="small">Claude Code: run this in PowerShell, in this project folder.</p>
+                  <pre className="proof-evidence">{MCP_CLAUDE}</pre>
+                  <p className="small">Other clients: command <code>{MCP_EXE}</code>, argument <code>--mcp-memory</code>, started in the project folder (or add <code>--root &lt;folder&gt;</code>).</p>
+                  <p className="small muted">That is the default install path; if you installed Orbyte elsewhere, use that orbyte.exe.</p>
+                </details>
                 <details>
                   <summary>Claude Code session notes (optional hook)</summary>
                   {hook ? (

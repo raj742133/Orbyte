@@ -1151,6 +1151,35 @@ impl ContextService {
         build_digest(BuildInput { project, state, decisions, handoff, flags, budget: Some(budget) })
     }
 
+    /// The approved memory, read only: no project row is created, nothing is recovered or written. For the memory
+    /// MCP server, which runs as its own process next to the app.
+    pub fn approved_view(&self, ws: &Workspace, budget: usize) -> ContextInjection {
+        let none = |flag: Option<&str>| ContextInjection { text: String::new(), parts: vec![], dropped: vec![], flags: flag.map(|f| vec![f.to_string()]).unwrap_or_default(), blocked: None, handoff_from: None, budget };
+        let pid = match Self::load_manifest(ws) {
+            Loaded::None => return none(Some("no project memory in this folder")),
+            Loaded::Invalid(_) => return none(Some("project memory is off: invalid manifest")),
+            Loaded::Ok(m) => m.project_id,
+        };
+        if self.enabled(&pid).ok().flatten() != Some(true) {
+            return none(Some("project memory is off for this folder"));
+        }
+        let mut flags = vec![];
+        let mut pick = |name: &str| -> Option<InjectionFile> {
+            let d = Self::read_disk(ws, &rel(name)).ok().flatten();
+            if let Some((c, sha)) = &d {
+                if self.is_approved(&pid, name, sha) {
+                    return Some(InjectionFile { text: c.clone(), sha256: Some(sha.clone()) });
+                }
+                flags.push(format!("{name} has unreviewed changes: showing the last approved version"));
+            }
+            self.last_snapshot(&pid, name).map(|(sha, text)| InjectionFile { text, sha256: Some(sha) })
+        };
+        let project = pick("PROJECT.md");
+        let state = pick("STATE.md");
+        let decisions = pick("DECISIONS.md");
+        build_digest(BuildInput { project, state, decisions, handoff: None, flags, budget: Some(budget) })
+    }
+
     /// True when a STATE.md proposal is waiting (used by the automatic draft gate).
     pub fn pending_state_proposal(&self, ws: &Workspace) -> bool {
         self.proposals(ws).map(|ps| ps.iter().any(|p| p.file == "STATE.md" && p.state == "pending")).unwrap_or(false)
