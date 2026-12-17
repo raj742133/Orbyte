@@ -2834,3 +2834,9 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .run-detail-text { max-height: 18vh; overflow: auto; white-space: pre-wrap; font-size: 12px; }
 .run-detail-actions { display: flex; gap: 6px; }
 .hist-foot { padding: 6px 10px 2px; border-top: 1px solid var(--border, #2a2d35); margin-top: 4px; }
+
+/* Smart context picker chips under the composer. */
+.ctx-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 0; }
+.ctx-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px dashed var(--border, #2a2d35); background: transparent; color: inherit; cursor: pointer; }
+.ctx-chip:hover { border-style: solid; border-color: var(--accent, #2a6bff); }
+.ctx-chip svg { width: 11px; height: 11px; }

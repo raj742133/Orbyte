@@ -217,5 +217,29 @@ test('Import chat: a file exported on another PC opens as a new chat in this fol
   if (d) expect(d.suggestedFilename()).toMatch(/^orbyte-chat-fix-the-cart-total-imported-\d{4}-\d{2}-\d{2}\.json$/);
 });
 
+test('Context picker suggests files for the request and adds one as an @mention', async () => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('providers:list');
+    ipcMain.handle('providers:list', () => ({ ok: true, data: [{ id: '22222222-2222-4222-8222-222222222222', label: 'Claude Code', kind: 'claude-code', target: '{"command":"claude","loginTermsAcknowledged":true}', secretRefId: null, billing: 'subscription', privacy: 'local-cli', latencyMs: null, enabled: true, capabilities: { tools: true }, createdAt: 1 }] }));
+    ipcMain.removeHandler('workspace:files');
+    ipcMain.handle('workspace:files', () => ({ ok: true, data: { files: ['README.md', 'src/cart.ts', 'src/discount-rules.ts', 'src/ui/Header.tsx'], truncated: false } }));
+    ipcMain.removeHandler('git:status');
+    ipcMain.handle('git:status', () => ({ ok: true, data: { isRepo: true, branch: 'main', files: [{ path: 'src/cart.ts', index: ' ', worktree: 'M' }] } }));
+    ipcMain.removeHandler('workspace:search');
+    ipcMain.handle('workspace:search', (_e, q) => ({ ok: true, data: { matches: q.query === 'discount' ? [{ path: 'src/checkout.ts', line: 3, text: 'discount' }] : [], truncated: false } }));
+  });
+  await page.reload();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  await page.locator('#asst-prompt').fill('make the cart discount round once');
+  const box = page.getByRole('group', { name: 'Suggested context' });
+  await expect(box.getByRole('button')).toContainText(['cart.ts', 'discount-rules.ts', 'checkout.ts']);
+  await box.getByRole('button', { name: /^cart\.ts$/ }).click();
+  await expect(page.locator('#asst-prompt')).toHaveValue('make the cart discount round once @src/cart.ts ');
+  await expect(box.getByRole('button', { name: /^cart\.ts$/ })).toHaveCount(0);
+});
+
 // Remove this file's temp dirs (workspace, user data) after the app has closed.
 test.afterAll(() => cleanupTempDirs());

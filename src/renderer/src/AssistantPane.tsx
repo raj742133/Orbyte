@@ -6,6 +6,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDictation } from './dictation';
 import { RunTimeline } from './RunTimeline';
+import { ContextSuggest } from './ContextSuggest';
 import { downloadJson, exportFileName, MAX_IMPORT_BYTES, parseExport } from './chat-transfer';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
@@ -1699,6 +1700,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             }}
             placeholder={providers.length === 0 ? 'No agent connected yet. Type your request; Send shows how to set one up.' : 'Ask anything, @file to mention. Enter to send, Shift+Enter for a new line.'}
           />
+          <ContextSuggest enabled={!active && providers.length > 0} prompt={prompt} onAdd={(path) => setPrompt((p) => `${p.replace(/\s*$/, '')} @${path} `)} />
           {(attached.length > 0 || attaching > 0) && (
             <ul className="attach-chips" aria-label="Attachments">
               {attached.map((a) => (
