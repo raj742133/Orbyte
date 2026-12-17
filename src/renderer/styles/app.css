@@ -2893,3 +2893,12 @@ form.preview-address .preview-address-input { flex: 1; min-width: 0; }
 .queue-run-pop input[type="time"] { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border-subtle); border-radius: 6px; padding: 2px 6px; }
 .mission-actions .queue-run-pop { bottom: auto; top: calc(100% + 6px); left: 0; right: auto; }
 .queued-banner { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--border-subtle); }
+
+/* Memory health (ContextPanel.tsx) */
+.ctx-health { display: grid; gap: 4px; margin: 6px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); }
+.ctx-health p { margin: 0; }
+.ctx-health-over { border-color: var(--danger, #d9534f); }
+.ctx-health-full { border-color: var(--warning, #d9a441); }
+.ctx-health-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ctx-health-bars li { display: grid; grid-template-columns: 80px 1fr auto; align-items: center; gap: 8px; }
+.ctx-health-bars meter { width: 100%; height: 8px; }

@@ -97,8 +97,8 @@ pub struct BuildInput {
     pub budget: Option<usize>,
 }
 
-/// Order: Constraints, STATE, active decisions, rest of PROJECT, handoff. Whole parts are dropped when they do not
-/// fit; constraints are never cut.
+/// Order: Constraints, STATE, active decisions, rest of PROJECT, handoff. A part that does not fit is condensed to its
+/// outline when there is room, else left out; constraints are never cut.
 pub fn build_digest(input: BuildInput) -> ContextInjection {
     let budget = input.budget.unwrap_or(DIGEST_BUDGET);
     let flags = input.flags;
@@ -137,6 +137,19 @@ pub fn build_digest(input: BuildInput) -> ContextInjection {
             if name == "PROJECT.md · Constraints" {
                 return empty(Some(format!("Constraints are {n} characters and do not fit the {budget}-character budget. Shorten them or run without project memory.")), flags);
             }
+            // Rather than leave the part out, send its outline (headings and the first line under each) when a useful
+            // amount of room is left. The full text stays in the file; the agent is told where.
+            let room = budget.saturating_sub(used + 2);
+            if room >= CONDENSE_MIN {
+                let short = condense(&text, room, name);
+                if !short.is_empty() {
+                    let m = char_len(&short);
+                    used += m + 2;
+                    parts.push(ContextPart { name: format!("{name} (condensed)"), sha256: sha, chars: m });
+                    chunks.push(short);
+                    continue;
+                }
+            }
             dropped.push(name.to_string());
             continue;
         }
@@ -149,6 +162,47 @@ pub fn build_digest(input: BuildInput) -> ContextInjection {
     }
     let handoff_from = input.handoff.filter(|_| parts.iter().any(|p| p.name == "Handoff")).map(|h| h.1);
     ContextInjection { text: head + &chunks.join("\n\n"), parts, dropped, flags, blocked: None, handoff_from, budget }
+}
+
+/// Smallest room worth filling with a condensed part.
+pub const CONDENSE_MIN: usize = 400;
+const CONDENSE_LINE: usize = 160;
+
+/// An outline of `text` within `max` characters: every heading, plus the first content line under each (each line
+/// clipped), cut at a line boundary, and a closing note naming the file that has the full text. Empty if nothing fits.
+pub fn condense(text: &str, max: usize, name: &str) -> String {
+    let file = name.split(" ·").next().unwrap_or(name);
+    let note = if file == "Handoff" { "(condensed to fit; the full handoff is in .orbyte/context/local/HANDOFF.md)".to_string() } else { format!("(condensed to fit; the full text is in .orbyte/context/{file})") };
+    let mut out: Vec<String> = vec![];
+    let mut want_line = true;
+    for line in text.lines() {
+        let t = line.trim_end();
+        if t.trim().is_empty() {
+            continue;
+        }
+        if t.starts_with('#') {
+            out.push(clip(t, CONDENSE_LINE));
+            want_line = true;
+        } else if want_line {
+            out.push(clip(t, CONDENSE_LINE));
+            want_line = false;
+        }
+    }
+    let limit = max.saturating_sub(char_len(&note) + 1);
+    let mut kept: Vec<String> = vec![];
+    let mut n = 0;
+    for l in out {
+        let c = char_len(&l) + 1;
+        if n + c > limit {
+            break;
+        }
+        n += c;
+        kept.push(l);
+    }
+    if kept.is_empty() {
+        return String::new();
+    }
+    format!("{}\n{note}", kept.join("\n"))
 }
 
 /// One recorded event, as the flight recorder keeps it.
@@ -431,6 +485,27 @@ mod tests {
         assert!(t.find("D-0003").unwrap() < t.find("D-0001").unwrap());
         assert!(!t.contains("use B"));
         assert_eq!(inj.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["PROJECT.md · Constraints", "STATE.md", "DECISIONS.md", "PROJECT.md"]);
+    }
+
+    #[test]
+    fn a_part_that_does_not_fit_is_condensed_to_its_outline() {
+        let mut state = String::from("# State\n\n## Doing\nWiring the checkout discount.\nmore detail\n\n## Next\nShip the badge.\n");
+        state.push_str(&"filler line\n".repeat(400));
+        let inj = build_digest(BuildInput { project: f("## Constraints\n- a\n"), state: f(&state), budget: Some(1500), ..Default::default() });
+        assert!(inj.dropped.is_empty(), "{:?}", inj.dropped);
+        let part = inj.parts.iter().find(|p| p.name == "STATE.md (condensed)").expect("condensed part");
+        assert!(inj.text.contains("## Doing") && inj.text.contains("Wiring the checkout discount.") && inj.text.contains("## Next"));
+        assert!(!inj.text.contains("more detail") && !inj.text.contains("filler line\nfiller line"));
+        assert!(inj.text.contains("full text is in .orbyte/context/STATE.md"));
+        assert!(char_len(&inj.text) <= 1500 && part.chars > 0);
+    }
+
+    #[test]
+    fn condense_keeps_whole_lines_within_the_limit() {
+        let t = "# A\none\ntwo\n# B\nthree\n";
+        assert_eq!(condense(t, 400, "PROJECT.md"), "# A\none\n# B\nthree\n(condensed to fit; the full text is in .orbyte/context/PROJECT.md)");
+        assert_eq!(condense(t, 20, "PROJECT.md"), "");
+        assert!(condense("note", 400, "Handoff").contains("local/HANDOFF.md"));
     }
 
     #[test]

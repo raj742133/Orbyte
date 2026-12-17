@@ -8,7 +8,24 @@ import { toast } from './Toast';
 import type { ContextFileName, ContextProposal, ContextStatus, ProjectionPlan } from '../../shared/schemas/context';
 
 type Entry = { sha256: string; approvedAt: number; source: string; current: boolean };
-type Preview = { parts: { name: string; chars: number }[]; dropped: string[]; flags: string[]; blocked: string | null; text: string };
+type Preview = { parts: { name: string; chars: number }[]; dropped: string[]; flags: string[]; blocked: string | null; text: string; budget?: number | null };
+/** Per-file budgets, as the Rust side sets them (context/mod.rs file_budget). */
+const FILE_BUDGET: Record<string, number> = { 'PROJECT.md': 6000, 'DECISIONS.md': 12000, 'STATE.md': 4000 };
+
+/** Memory health: how full each file and the per-run digest are, and what that means. */
+export function memoryHealth(files: { name: string; chars: number }[], preview: Preview | null): { level: 'ok' | 'full' | 'over'; note: string; rows: { name: string; chars: number; budget: number }[] } {
+  const budget = preview?.budget ?? 8000;
+  const sent = preview?.text.length ?? 0;
+  const rows = [...files.map((f) => ({ name: f.name.replace('.md', ''), chars: f.chars, budget: FILE_BUDGET[f.name] ?? 4000 })), { name: 'Per run', chars: sent, budget }];
+  const condensed = preview?.parts.filter((p) => p.name.endsWith('(condensed)')).map((p) => p.name.replace(' (condensed)', '')) ?? [];
+  const dropped = preview?.dropped ?? [];
+  if (preview?.blocked || dropped.length || condensed.length || rows.some((x) => x.chars > x.budget)) {
+    const what = [condensed.length ? `condensed: ${condensed.join(', ')}` : '', dropped.length ? `left out: ${dropped.join(', ')}` : ''].filter(Boolean).join('; ');
+    return { level: 'over', note: preview?.blocked ?? `Over budget${what ? ` (${what})` : ''}. Shorten the largest file, or move old notes out of STATE.md.`, rows };
+  }
+  if (rows.some((x) => x.chars > x.budget * 0.8)) return { level: 'full', note: 'Getting full. Agents still get everything; trim soon to keep it that way.', rows };
+  return { level: 'ok', note: 'Healthy. Every run gets the whole approved memory.', rows };
+}
 
 const FILES: ContextFileName[] = ['PROJECT.md', 'DECISIONS.md', 'STATE.md'];
 const STATE_LABEL = { approved: 'Approved', 'changed-outside': 'Changed outside Orbyte', missing: 'Missing' } as const;
@@ -110,6 +127,23 @@ export function ContextPanel({ folder = null }: { /** The project's open folder 
               {status?.files.some((f) => f.state === 'changed-outside') ? (
                 <p className="small proof-error" role="status">A file changed outside Orbyte. Runs still use the last approved text until you review it.{status?.files.some((f) => f.name === 'STATE.md' && f.state === 'changed-outside') ? ' Automatic run notes in STATE.md are paused until you accept the change.' : ''}</p>
               ) : null}
+              {status?.files.length ? (() => {
+                const h = memoryHealth(status.files, preview);
+                return (
+                  <div className={`ctx-health ctx-health-${h.level}`} data-testid="ctx-health" role="group" aria-label="Memory health">
+                    <p className="small">{h.note}</p>
+                    <ul className="ctx-health-bars">
+                      {h.rows.map((x) => (
+                        <li key={x.name} className="small">
+                          <span>{x.name}</span>
+                          <meter min={0} max={x.budget} low={x.budget * 0.8} high={x.budget * 0.95} optimum={0} value={Math.min(x.chars, x.budget)} aria-label={`${x.name}: ${x.chars} of ${x.budget} characters`} />
+                          <span className="muted">{x.chars.toLocaleString()} / {x.budget.toLocaleString()}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })() : null}
               <div className="ctx-row" role="tablist" aria-label="Memory files">
                 {FILES.map((f) => {
                   const fs = status?.files.find((x) => x.name === f);
