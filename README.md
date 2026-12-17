@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" width="880" alt="Orbyte: agents do the work, you get the proof">
+<img src="docs/images/banner.svg" width="880" alt="Orbyte: nothing lands until you say so">
 
 <br>
 
