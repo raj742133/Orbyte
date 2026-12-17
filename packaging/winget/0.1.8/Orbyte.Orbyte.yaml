@@ -1,0 +1,7 @@
+# winget manifest for Orbyte 0.1.8 (not submitted). To publish, submit these
+# three files to microsoft/winget-pkgs (manifests/o/Orbyte/Orbyte/0.1.8/), e.g. with `wingetcreate submit`.
+PackageIdentifier: Orbyte.Orbyte
+PackageVersion: 0.1.8
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

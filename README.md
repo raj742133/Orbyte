@@ -388,4 +388,4 @@ named hardware.
 
 ## Licence
 
-No licence has been chosen yet: all rights reserved.
+Orbyte is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). You may use, study, change and share it; if you distribute it or a modified version, you must do so under the same licence, with its source code.

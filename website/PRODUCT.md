@@ -33,7 +33,7 @@ Visitors read on desktop and phone (reel traffic is mostly phone). The product i
 - Flight Recorder, Missions (each step an agent run in its own Git worktree), Proof Mode, project memory, skills from GitHub installed disabled.
 - Editor (Monaco), terminal (ConPTY), Git, 27 built-in extensions, Live Preview with docked DevTools, Browser tab, Live Chrome, on-device voice (Parakeet via sherpa-onnx), Excalidraw boards, notes.
 - Light, dark, system; eight accents; optional see-through window (Windows 11 acrylic).
-- Windows only for now. Not code-signed. Licence not chosen (do not claim free or open source). No pricing exists.
+- Windows only for now. Not code-signed. Licensed GPL-3.0-only (open source; you may say so and link the LICENSE). No pricing exists: do not claim "free" as a price.
 - Runs use the plan or key the user's own Claude Code or Antigravity CLI is signed in with (the in-app provider notice says so); Orbyte never sees the sign-in.
 - Release: v0.1.8 (agent-drafted mission plans, run later, memory import/condense/MCP, opt-in background updates), published 2026-12-17; v0.1.0 to v0.1.7 came earlier. `Orbyte-Setup.exe`, 31.1 MB, SHA-256 772cfbb056519ec7cf75ba4b136830888f52286d2c7fddcbba2ebd7d41bde6d3.
 

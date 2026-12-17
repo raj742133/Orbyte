@@ -6,7 +6,7 @@ Thanks for helping. Issues and pull requests are welcome; please read this first
 
 - **Bugs and ideas:** open an issue with the templates. For anything security-related, see [SECURITY.md](SECURITY.md).
 - **Larger changes:** open an issue first, so we can agree on the approach before you write the code.
-- **Licence:** the repository has no licence yet. Until one is chosen, contributions can't be accepted under clear terms, so larger pull requests may wait for that decision.
+- **Licence:** Orbyte is licensed under [GPL-3.0-only](LICENSE). By opening a pull request you agree that your contribution is licensed under the same terms.
 
 ## How the code is split
 
