@@ -26,7 +26,7 @@ import { activeEditorLabel, useActiveEditor } from './active-editor';
 
 const INCLUDE_FILE_KEY = 'orbyte.includeOpenFile';
 import { CLOSE_CHAT_EVENT, closeChatKeep } from './sidebar-layout';
-import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, useProjects, type OpenChatDetail } from './projects-context';
+import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, SPEAK_LAST_EVENT, useProjects, type OpenChatDetail } from './projects-context';
 import { useProjectId } from './project-api';
 import { AGENT_NAME, agentKindOf, ProviderLogo, type AgentKind } from './provider-logos';
 import { agentModelLabel, splitFences, turnsOf, type Turn } from './assistant-turns';
@@ -90,6 +90,20 @@ const took = (summary: string) => {
 };
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const OTHER_MODEL = '__other';
+/** Reads text aloud with the browser's speech synthesis (Windows' installed voices, on this PC). Markdown is flattened. */
+export function speakText(text: string): void {
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+  if (!synth) return;
+  synth.cancel();
+  const plain = (text || 'There is no answer to read yet.')
+    .replace(/```[\s\S]*?```/g, ' (code) ')
+    .replace(/[`*_#>|]/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1500);
+  synth.speak(new SpeechSynthesisUtterance(plain));
+}
 
 /** Adds an Antigravity CLI provider. Only the mode and model are chosen here; the command is always `agy`. */
 function ConnectCli({ api, onAdded, onCancel, initialMode = 'login' }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void; initialMode?: 'login' | 'adc' | 'claude' }) {
@@ -515,6 +529,8 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   });
   const [optsOpen, setOptsOpen] = useState(false);
   const [runModel, setRunModel] = useState('');
+  const sendQueued = useRef(false);
+  const lastAnswerRef = useRef('');
   // A model the CLI supports that this list does not know yet (a newer release): typed once, remembered.
   const [customModel, setCustomModelState] = useState<string>(() => {
     try {
@@ -682,8 +698,14 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
       void refresh();
     };
     const onInsert = (e: Event) => {
-      const d = (e as CustomEvent<{ projectId: string; text: string }>).detail;
+      const d = (e as CustomEvent<{ projectId: string; text: string; send?: boolean }>).detail;
       if (d.projectId !== myProjectId) return;
+      if (d.send) {
+        // A voice "start a task" the user said yes to: replace the prompt and send it once it has rendered.
+        setPrompt(d.text.slice(0, 8000));
+        sendQueued.current = true;
+        return;
+      }
       setPrompt((cur) => (cur && !/\s$/.test(cur) ? `${cur} ${d.text} ` : `${cur}${d.text} `).slice(0, 8000));
       requestAnimationFrame(() => [...document.querySelectorAll<HTMLTextAreaElement>('#asst-prompt')].find((el) => el.offsetParent !== null)?.focus());
     };
@@ -711,7 +733,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     window.addEventListener(OPEN_CHAT_EVENT, onOpen);
     window.addEventListener(CHAT_DELETED_EVENT, onDeleted);
     window.addEventListener(INSERT_PROMPT_EVENT, onInsert);
+    const onSpeak = (e: Event) => {
+      if ((e as CustomEvent<{ projectId: string }>).detail.projectId !== myProjectId) return;
+      speakText(lastAnswerRef.current);
+    };
+    window.addEventListener(SPEAK_LAST_EVENT, onSpeak);
     return () => {
+      window.removeEventListener(SPEAK_LAST_EVENT, onSpeak);
       window.removeEventListener(STEP_CHAT_EVENT, onStep);
       window.removeEventListener(CLOSE_CHAT_EVENT, onClose);
       window.removeEventListener(INSERT_PROMPT_EVENT, onInsert);
@@ -863,6 +891,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     setAttachError(null);
   };
 
+  // Voice "start a task": send once the queued prompt is in the box (see onInsert).
+  useEffect(() => {
+    if (!sendQueued.current || !prompt.trim()) return;
+    sendQueued.current = false;
+    if (!active && hasFolder) void runTask();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompt]);
   const runTask = async () => {
     const cli: AgentCli = selected?.kind === 'agent-cli' ? 'agy' : 'claude';
     if (!providerId || !selected) {
@@ -1025,6 +1060,13 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   }, [chat, onApplied]);
   // The chat as turns: each prompt (first message or follow-up) with the replies that came after it.
   const turns: Turn<AgentEvent>[] = turnsOf(chat?.events ?? []);
+  lastAnswerRef.current = (() => {
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const r = turns[i]!.replies.filter((x) => x.trim()).at(-1);
+      if (r) return r;
+    }
+    return '';
+  })();
   // Compaction dividers ("Context compacted — N messages summarized"), placed where the summarized part ends.
   const dividers = dividerSlots(turns, compactionsOf(chat?.events ?? []));
   const divider = (marks: CompactionMark[] | undefined) =>

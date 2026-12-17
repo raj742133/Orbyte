@@ -12,7 +12,7 @@ import { DESIGNS, DESIGN_LABELS, designFromName, setDesign, type Design } from '
 import { GO_PANE_EVENT, NOTES_TAB_EVENT, NOTES_TAB_KEY } from './app-shortcuts';
 import { describeIntent, describeNotion, needsConfirm, PANEL_AREA, parseIntent, type Intent } from './intent';
 import { getModePrefs, setModePrefs } from './layout-mode';
-import { insertIntoPrompt, openChat, useProjects } from './projects-context';
+import { insertIntoPrompt, openChat, SPEAK_LAST_EVENT, useProjects } from './projects-context';
 import { answerAppQuestion, type Answer, type AppSnapshot } from './app-answers';
 import { pointAt } from './point-registry';
 import { lineItems, loadSeen } from './status-line';
@@ -112,6 +112,23 @@ export function CommandBar({ useStore }: { useStore?: AppStore }) {
           if (!r.ok && r.code !== 'NOT_FOUND') return toast(r.message || 'TODO.md could not be read.', 'error');
           const w = await ws.write({ path: TODO_PATH, content: addTodoUnder(r.ok ? r.data.content : '', i.text), expectedHash: r.ok ? r.data.hash : null });
           toast(w.ok ? `Added to the to-dos in ${i.label}.` : w.message || 'The to-do could not be added.', w.ok ? 'info' : 'error');
+        })();
+      } else if (i.kind === 'task') {
+        projects?.select(i.projectId);
+        setTimeout(() => insertIntoPrompt(i.projectId, i.text, true), 80);
+      } else if (i.kind === 'summary') {
+        projects?.select(i.projectId);
+        window.dispatchEvent(new CustomEvent(SPEAK_LAST_EVENT, { detail: { projectId: i.projectId } }));
+      } else if (i.kind === 'decide') {
+        const ap = scopedApi(window.orbyte, i.projectId).approvals;
+        void (async () => {
+          const p = await ap.pending();
+          if (!p.ok) return toast(p.message || 'The waiting changes could not be read.', 'error');
+          const first = p.data[0];
+          if (!first) return toast(`No change is waiting for approval in ${i.label}.`, 'info');
+          const r = await ap.decide({ taskId: first.taskId, patchId: first.patch.id, decision: i.decision });
+          const left = p.data.length - 1;
+          toast(r.ok ? `${i.decision === 'approve' ? 'Approved' : 'Rejected'} the change to ${first.patch.path}.${left ? ` ${left} more waiting.` : ''}` : r.message || 'That did not work.', r.ok ? 'info' : 'error');
         })();
       } else if (i.kind === 'run') {
         projects?.select(i.projectId);

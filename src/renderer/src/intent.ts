@@ -11,14 +11,20 @@ export type Intent =
   | { kind: 'todo'; projectId: string; label: string; text: string }
   | { kind: 'run'; projectId: string; label: string; command: string }
   /** One new item in the Notion database linked to the project (Notes > Notion); `date` set = a planner item for that day. */
-  | { kind: 'notion'; projectId: string; label: string; text: string; date: string | null };
+  | { kind: 'notion'; projectId: string; label: string; text: string; date: string | null }
+  /** Start an agent run with this prompt in the project's open chat (or a new one). Sent only after a yes. */
+  | { kind: 'task'; projectId: string; label: string; text: string }
+  /** Approve or reject the oldest change waiting for approval in the project. */
+  | { kind: 'decide'; projectId: string; label: string; decision: 'approve' | 'reject' }
+  /** Read the last agent answer of the open chat aloud (Windows' own on-device voices). */
+  | { kind: 'summary'; projectId: string; label: string };
 
 /**
  * Plans that change something outside the command bar (type into a prompt, write a file, run a command, write to
  * Notion). The bar shows these with Yes / No and runs them only after a yes; everything else (switching views, layouts,
  * projects) runs on Enter.
  */
-export const SIDE_EFFECT_KINDS: ReadonlySet<Intent['kind']> = new Set(['type', 'todo', 'run', 'notion']);
+export const SIDE_EFFECT_KINDS: ReadonlySet<Intent['kind']> = new Set(['type', 'todo', 'run', 'notion', 'task', 'decide']);
 export const needsConfirm = (i: Intent): boolean => SIDE_EFFECT_KINDS.has(i.kind);
 
 export interface IntentProject {
@@ -83,6 +89,17 @@ export function parseIntent(input: string, projects: readonly IntentProject[], c
     const n = parseNotion(s, current, today);
     if (n) return n;
   }
+  const bare = s.replace(/[.!]+$/, '');
+  if ((m = bare.match(/^(?:start (?:a )?task(?: to)?|ask (?:the )?(?:agent|claude|antigravity) to|tell (?:the )?(?:agent|claude|antigravity) to|have (?:the )?agent)\s+(.+)$/i)) && current) {
+    const text = m[1]!.trim().slice(0, 4000);
+    if (text) return { kind: 'task', projectId: current.id, label: current.label, text };
+  }
+  if ((m = bare.match(/^(approve|accept|reject|decline)\s+(?:the\s+|this\s+|that\s+)?(?:patch|change|changes|diff|edit|edits)$/i)) && current) {
+    return { kind: 'decide', projectId: current.id, label: current.label, decision: /^(approve|accept)$/i.test(m[1]!) ? 'approve' : 'reject' };
+  }
+  if (/^(?:read (?:me )?(?:back )?(?:the )?(?:summary|answer|last answer|reply)|what did (?:the )?(?:agent|claude|antigravity) (?:do|say)|summari[sz]e(?: (?:that|it|the (?:run|chat)))?)$/i.test(bare) && current) {
+    return { kind: 'summary', projectId: current.id, label: current.label };
+  }
   if ((m = s.match(/^(?:send|type|ask)\s+(.+?)\s+to\s+(.+)$/i))) {
     const p = matchProject(m[2]!, projects);
     if (p) return { kind: 'type', projectId: p.id, label: p.label, text: m[1]! };
@@ -138,6 +155,9 @@ export function describeIntent(i: Intent): string {
     case 'todo': return `Add “${i.text}” to the to-dos in ${i.label} (writes TODO.md)`;
     case 'run': return `Run “${i.command}” in a terminal in ${i.label}`;
     case 'notion': return describeNotion(i);
+    case 'task': return `Send “${i.text}” to the agent in ${i.label} (starts a run)`;
+    case 'decide': return `${i.decision === 'approve' ? 'Approve' : 'Reject'} the oldest change waiting in ${i.label}`;
+    case 'summary': return `Read the last agent answer in ${i.label} aloud`;
   }
 }
 

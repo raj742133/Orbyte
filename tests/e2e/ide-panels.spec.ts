@@ -130,3 +130,14 @@ test('Source control: the pull request form has a description that can be filled
   await page.getByRole('button', { name: "Fill from this branch's commits" }).click();
   await expect(page.getByText('No commits on this branch that the default branch does not already have.')).toBeVisible();
 });
+
+test('command bar: "approve the patch" asks first, and says so when nothing is waiting', async () => {
+  await page.keyboard.press('Alt+Space');
+  await page.getByLabel('What do you want to do?').fill('approve the patch');
+  await expect(page.locator('.cmdbar-plan')).toContainText('asks first');
+  await page.keyboard.press('Enter');
+  const plan = page.getByRole('alertdialog', { name: 'Confirm this plan' });
+  await expect(plan).toContainText('Approve the oldest change waiting in fixture');
+  await page.keyboard.press('Enter'); // yes
+  await expect(page.getByText('No change is waiting for approval in fixture.')).toBeVisible();
+});
