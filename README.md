@@ -204,7 +204,7 @@ message from your changes. It is only a draft: you press Commit.
 - **Code signing:** the installer is unsigned, hence the SmartScreen prompt.
 - **Windows only:** the code is cross-platform Rust, but only Windows builds are made and tested.
 - **Codex and Hugging Face models:** planned. Gradio/ZeroGPU providers are recognised but cannot run tasks yet.
-- **Automatic updates:** Orbyte can check for a new version at start (Settings, off by default) and shows a badge; installing it is still a download you run.
+- **Silent updates:** Orbyte can check for a new version at start (Settings, off by default) and shows a badge. *Install update* downloads the installer, checks it against the SHA-256 GitHub publishes, and runs it; it does not yet update in the background.
 
 ## Build from source
 
