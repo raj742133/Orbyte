@@ -141,5 +141,53 @@ test('Autonomous mode is opt-in per run and an applied chat offers Undo this run
   expect(await app.evaluate(() => (globalThis as unknown as { __undo: number }).__undo)).toBe(1);
 });
 
+test('Run timeline: scrub through the steps, undo from a message (only later changes), fork from a step', async () => {
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { __undo: unknown[]; __fork: unknown[] };
+    g.__undo = [];
+    g.__fork = [];
+    const U = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const ev = (n: number, type: string, payload: object, summary: string) => ({ id: U(n), schemaVersion: 1, taskId: 'task-1', agentId: 'a', timestamp: 1000 * n, type, summary, redactedPayloadJson: JSON.stringify(payload) });
+    const task = { id: '11111111-1111-4111-8111-111111111111', workspaceId: 'w1', mode: 'approval-first', status: 'completed', title: 'timeline chat', createdAt: 1, updatedAt: 2 };
+    ipcMain.removeHandler('providers:list');
+    ipcMain.handle('providers:list', () => ({ ok: true, data: [{ id: '22222222-2222-4222-8222-222222222222', label: 'Claude Code', kind: 'claude-code', target: '{"command":"claude","loginTermsAcknowledged":true}', secretRefId: null, billing: 'subscription', privacy: 'local-cli', latencyMs: null, enabled: true, capabilities: { tools: true }, createdAt: 1 }] }));
+    ipcMain.removeHandler('tasks:list');
+    ipcMain.handle('tasks:list', () => ({ ok: true, data: [task] }));
+    ipcMain.removeHandler('tasks:export');
+    ipcMain.handle('tasks:export', () => ({
+      ok: true,
+      data: { schemaVersion: 1, task, artifacts: [], events: [
+        ev(1, 'task.created', { prompt: 'timeline chat' }, 'created'),
+        ev(2, 'user.message', { prompt: 'make the discount 10%' }, 'make the discount 10%'),
+        ev(3, 'patch.applied', {}, 'Applied src/cart.ts'),
+        ev(4, 'user.message', { prompt: 'now add a test' }, 'now add a test'),
+        ev(5, 'patch.applied', {}, 'Applied tests/cart.test.ts'),
+      ] },
+    }));
+    ipcMain.removeHandler('tasks:undo');
+    ipcMain.handle('tasks:undo', (_e, req) => (g.__undo.push(req), { ok: true, data: { undone: 1, skipped: 0 } }));
+    ipcMain.removeHandler('tasks:fork');
+    ipcMain.handle('tasks:fork', (_e, req) => (g.__fork.push(req), { ok: false, code: 'INTERNAL', message: 'stub' }));
+  });
+  await page.reload();
+  await page.waitForSelector('.workbench');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  await page.getByRole('button', { name: 'Go to Assistant' }).click();
+  await page.getByRole('button', { name: 'Chat history' }).click();
+  await page.getByText('timeline chat').first().click();
+  await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: 'Run timeline' });
+  await expect(dlg.getByRole('list', { name: 'Steps' }).locator('li')).toHaveCount(4);
+  await dlg.getByRole('slider', { name: 'Step' }).fill('2');
+  await expect(dlg.getByLabel('Step detail')).toContainText('now add a test');
+  await dlg.getByRole('button', { name: 'Undo from here' }).click();
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __undo: Array<{ sinceEventId?: string }> }).__undo[0]?.sinceEventId)).toBe('00000000-0000-4000-8000-000000000004');
+  await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await dlg.getByRole('button', { name: /Change applied/ }).first().click();
+  await dlg.getByRole('button', { name: 'Fork from here' }).click();
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __fork: Array<{ upToEventId?: string }> }).__fork[0]?.upToEventId)).toBe('00000000-0000-4000-8000-000000000003');
+});
+
 // Remove this file's temp dirs (workspace, user data) after the app has closed.
 test.afterAll(() => cleanupTempDirs());

@@ -718,6 +718,11 @@ impl TaskRunner {
 
     /// Reverts the chat's applied patches, newest first. Files edited since are left alone and counted as skipped.
     pub async fn undo(&self, task_id: &str) -> AppResult<(usize, usize)> {
+        self.undo_since(task_id, None).await
+    }
+
+    /// Reverts the changes applied at or after `since` (ms), newest first; None reverts every change of the chat.
+    pub async fn undo_since(&self, task_id: &str, since: Option<i64>) -> AppResult<(usize, usize)> {
         {
             let s = self.state.lock();
             if s.active.contains_key(task_id) {
@@ -735,7 +740,7 @@ impl TaskRunner {
         self.state.lock().undoing.insert(task_id.into());
         let mut undone = 0;
         let mut skipped = 0;
-        for cp in self.deps.checkpoints.list(task_id) {
+        for cp in self.deps.checkpoints.list(task_id).into_iter().filter(|c| since.is_none_or(|t| c.created_at >= t)) {
             match revert_file(&ws, &cp.path, cp.before.as_deref(), &cp.new_hash).await {
                 Ok(()) => {
                     self.deps.checkpoints.remove(&cp.id);
@@ -917,6 +922,44 @@ mod tests {
         let kinds: Vec<String> = f.rec.events(&t.id).unwrap().into_iter().map(|e| e.kind).collect();
         assert!(kinds.contains(&"user.message".to_string()) && kinds.contains(&"provider.switched".to_string()));
         assert!(!r.cancel(&t.id));
+    }
+
+    #[tokio::test]
+    async fn undo_since_a_message_keeps_the_earlier_turns_changes() {
+        let turn = |from: &str, to: &str| Ok(json!({ "type": "patch", "message": "m", "ops": [{ "path": "a.txt", "search": from, "replace": to }] }));
+        let calls = Arc::new(parking_lot::Mutex::new(0usize));
+        let c2 = calls.clone();
+        let (f, r) = runner(
+            Arc::new(move || {
+                let mut n = c2.lock();
+                *n += 1;
+                if *n == 1 { vec![turn("hello", "one"), final_turn("ok")] } else { vec![turn("one", "two"), final_turn("ok")] }
+            }),
+            |_| {},
+        );
+        let t = r.start(start(CC, "first", None)).await.unwrap();
+        loop {
+            if let Some((tid, pid)) = f.broker.pending().first().cloned() {
+                f.broker.decide(&tid, &pid, Decision::Approve).unwrap();
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        r.settled(&t.id).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        r.start(start(CC, "second", Some(&t.id))).await.unwrap();
+        loop {
+            if let Some((tid, pid)) = f.broker.pending().first().cloned() {
+                f.broker.decide(&tid, &pid, Decision::Approve).unwrap();
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        r.settled(&t.id).await;
+        assert_eq!(std::fs::read_to_string(f.w.path().join("a.txt")).unwrap(), "two\n");
+        let second = f.rec.events(&t.id).unwrap().into_iter().filter(|e| e.kind == "user.message").last().unwrap();
+        assert_eq!(r.undo_since(&t.id, Some(second.timestamp)).await.unwrap(), (1, 0));
+        assert_eq!(std::fs::read_to_string(f.w.path().join("a.txt")).unwrap(), "one\n");
     }
 
     #[tokio::test]

@@ -224,7 +224,7 @@ export const CONTRACT = {
   'tasks:run': { request: scoped(TaskRunRequest), response: TaskRun, permission: 'write' },
   // Stopping only ever reduces activity, so it stays available.
   // Reverting the agent's applied patches writes files, so it is a write (blocked in safe mode).
-  'tasks:undo': { request: scoped(TaskIdRequest), response: TaskUndoResult, permission: 'write' },
+  'tasks:undo': { request: scoped(TaskIdRequest.extend({ sinceEventId: z.string().uuid().optional() })), response: TaskUndoResult, permission: 'write' },
   // Compaction runs the chat's provider once (a no-tools summary job) and records the summary, so it is a write.
   'tasks:compact': { request: scoped(TaskCompactRequest), response: TaskCompactResult, permission: 'write' },
   'context:status': { request: scopedNone, response: ContextStatus, permission: 'read' },

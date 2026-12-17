@@ -2817,3 +2817,19 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .usage-day { font-size: 10px; opacity: 0.6; }
 .usage-agents { width: 100%; border-collapse: collapse; font-size: 13px; }
 .usage-agents th, .usage-agents td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border, #2a2d35); }
+
+/* Flight Recorder timeline. */
+.run-timeline { position: fixed; left: 50%; top: 8vh; transform: translateX(-50%); width: min(760px, 94vw); max-height: 84vh; display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: 14px; background: var(--surface, #16181d); border: 1px solid var(--border, #2a2d35); box-shadow: 0 20px 60px rgb(0 0 0 / 0.45); }
+.run-scrub { width: 100%; accent-color: var(--accent, #2a6bff); }
+.run-steps { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: 34vh; border-left: 2px solid var(--border, #2a2d35); }
+.run-step button { display: grid; grid-template-columns: 56px 150px 1fr; gap: 8px; width: 100%; padding: 5px 10px; text-align: left; font-size: 12.5px; }
+.run-step[aria-current='step'] button { background: color-mix(in srgb, var(--accent, #2a6bff) 16%, transparent); }
+.run-step.you .run-step-label { color: var(--accent, #2a6bff); }
+.run-step.change .run-step-label { color: var(--success, #3fb950); }
+.run-step.bad .run-step-label { color: var(--danger, #e5484d); }
+.run-step-time { opacity: 0.6; font-variant-numeric: tabular-nums; }
+.run-step-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-detail { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, currentColor 5%, transparent); }
+.run-detail p { margin: 0 0 6px; }
+.run-detail-text { max-height: 18vh; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+.run-detail-actions { display: flex; gap: 6px; }

@@ -23,6 +23,8 @@ pub struct Checkpoint {
     pub before: Option<String>,
     pub new_hash: String,
     pub persisted: bool,
+    /// When the change was applied (ms). Lets "revert to before this message" pick the later checkpoints.
+    pub created_at: i64,
 }
 
 static HASH: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[0-9a-f]{64}$").unwrap());
@@ -41,15 +43,15 @@ impl CheckpointStore {
     fn from_db(&self, task_id: &str) -> Vec<Checkpoint> {
         let Some(db) = &self.db else { return vec![] };
         db.try_with(|c| {
-            let Ok(mut st) = c.prepare("SELECT id, task_id, seq, path, before_content, new_hash FROM task_checkpoints WHERE task_id = ? ORDER BY seq") else { return vec![] };
-            let rows = st.query_map([task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, String>(5)?)));
+            let Ok(mut st) = c.prepare("SELECT id, task_id, seq, path, before_content, new_hash, created_at FROM task_checkpoints WHERE task_id = ? ORDER BY seq") else { return vec![] };
+            let rows = st.query_map([task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, String>(5)?, r.get::<_, i64>(6)?)));
             let Ok(rows) = rows else { return vec![] };
             rows.flatten()
                 // A damaged row is ignored, never trusted.
-                .filter(|(id, tid, seq, path, before, hash)| {
+                .filter(|(id, tid, seq, path, before, hash, _)| {
                     (1..=100).contains(&id.len()) && (1..=100).contains(&tid.len()) && *seq >= 0 && (1..=4096).contains(&path.chars().count()) && before.as_ref().map(|b| b.chars().count() <= MAX_CHECKPOINT_BYTES * 4).unwrap_or(true) && HASH.is_match(hash)
                 })
-                .map(|(id, task_id, seq, path, before, new_hash)| Checkpoint { id, task_id, seq, path, before, new_hash, persisted: true })
+                .map(|(id, task_id, seq, path, before, new_hash, created_at)| Checkpoint { id, task_id, seq, path, before, new_hash, persisted: true, created_at })
                 .collect()
         })
         .unwrap_or_default()
@@ -83,7 +85,8 @@ impl CheckpointStore {
     pub fn add(&self, task_id: &str, path: &str, before: Option<&str>, new_hash: &str) -> bool {
         let seq = self.all(task_id).iter().map(|c| c.seq).max().unwrap_or(-1) + 1;
         let eligible = self.db.is_some() && !is_sensitive_path(path) && before.map(str::len).unwrap_or(0) <= MAX_CHECKPOINT_BYTES;
-        let mut cp = Checkpoint { id: new_id(), task_id: task_id.into(), seq, path: path.into(), before: before.map(str::to_string), new_hash: new_hash.into(), persisted: false };
+        let created_at = now_ms();
+        let mut cp = Checkpoint { id: new_id(), task_id: task_id.into(), seq, path: path.into(), before: before.map(str::to_string), new_hash: new_hash.into(), persisted: false, created_at };
         if eligible {
             let ok = self
                 .db
@@ -92,7 +95,7 @@ impl CheckpointStore {
                     db.try_with(|c| {
                         c.execute(
                             "INSERT INTO task_checkpoints (id, task_id, seq, path, before_content, new_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                            params![cp.id, task_id, seq, path, before, new_hash, now_ms()],
+                            params![cp.id, task_id, seq, path, before, new_hash, created_at],
                         )
                         .is_ok()
                     })

@@ -263,6 +263,14 @@ struct TaskIdReq {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct UndoReq {
+    task_id: String,
+    /// Revert only what was applied at or after this event (a user message): "undo from here".
+    #[serde(default)]
+    since_event_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct QueryReq {
     query: String,
 }
@@ -555,9 +563,17 @@ pub fn register(r: &mut Router) {
         uuid_field("taskId", &req.task_id)?;
         Ok(json!({ "cancelled": runner(&ctx.services, &ctx.project_id).cancel(&req.task_id) }))
     });
-    r.add("tasks:undo", Perm::Write, |ctx: Ctx, req: TaskIdReq| async move {
+    r.add("tasks:undo", Perm::Write, |ctx: Ctx, req: UndoReq| async move {
         uuid_field("taskId", &req.task_id)?;
-        let (undone, skipped) = runner(&ctx.services, &ctx.project_id).undo(&req.task_id).await?;
+        let since = match &req.since_event_id {
+            None => None,
+            Some(id) => {
+                uuid_field("sinceEventId", id)?;
+                let ev = recorder(&ctx.services).events(&req.task_id)?.into_iter().find(|e| &e.id == id);
+                Some(ev.ok_or_else(|| AppError::new(ErrorCode::NotFound, "That step is not in this chat"))?.timestamp)
+            }
+        };
+        let (undone, skipped) = runner(&ctx.services, &ctx.project_id).undo_since(&req.task_id, since).await?;
         Ok(json!({ "undone": undone, "skipped": skipped }))
     });
     r.add("tasks:compact", Perm::Write, |ctx: Ctx, req: CompactReq| async move {

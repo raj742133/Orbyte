@@ -5,6 +5,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDictation } from './dictation';
+import { RunTimeline } from './RunTimeline';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
 import type { Provider } from '../../shared/schemas/providers';
@@ -530,6 +531,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   const [optsOpen, setOptsOpen] = useState(false);
   const [runModel, setRunModel] = useState('');
   const sendQueued = useRef(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const lastAnswerRef = useRef('');
   // A model the CLI supports that this list does not know yet (a newer release): typed once, remembered.
   const [customModel, setCustomModelState] = useState<string>(() => {
@@ -944,9 +946,9 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     await refresh();
   };
 
-  const undoRun = async (taskId: string) => {
+  const undoRun = async (taskId: string, sinceEventId?: string) => {
     setBusy(true);
-    const r = await api.tasks.undo({ taskId });
+    const r = await api.tasks.undo({ taskId, ...(sinceEventId ? { sinceEventId } : {}) });
     setBusy(false);
     setError(r.ok ? null : r.message);
     setUndoNote(r.ok ? `Undone ${r.data.undone} change${r.data.undone === 1 ? '' : 's'}${r.data.skipped ? `, left ${r.data.skipped} you edited since` : ''}.` : null);
@@ -1905,6 +1907,20 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             ) : (
               <UsageLine usage={usage[selected?.kind === 'claude-code' ? 'claude' : 'agy']} cli={selected?.kind === 'claude-code' ? 'claude' : 'agy'} />
             )}
+            {open && chat && chat.events.length > 0 ? (
+              <p className="muted small composer-note">
+                <Button variant="ghost" label="Timeline" onClick={() => setTimelineOpen(true)} tooltip="Every recorded step of this chat on a timeline, with fork and undo from any point" />
+              </p>
+            ) : null}
+            {timelineOpen && open && chat ? (
+              <RunTimeline
+                events={chat.events}
+                busy={busy || !!active}
+                onClose={() => setTimelineOpen(false)}
+                onFork={(id) => (setTimelineOpen(false), void forkAt(id))}
+                onUndoFrom={(id) => (setTimelineOpen(false), void undoRun(open, id))}
+              />
+            ) : null}
             {open && !active && chat && canUndo(chat.events) && (
               <p className="muted small composer-note">
                 <Button variant="ghost" label="Undo this run" onClick={() => void undoRun(open)} isDisabled={busy} tooltip="Reverts this chat's applied changes, newest first. Files you edited since are left alone." />
