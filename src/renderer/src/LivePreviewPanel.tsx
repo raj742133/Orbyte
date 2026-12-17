@@ -1,7 +1,10 @@
 // Live Preview controls. The main process runs the project's dev script and opens the page in a separate,
 // isolated window; this panel only starts/stops it and shows state and captured diagnostics.
 import { Button } from '@astryxdesign/core/Button';
-import { useApi } from './project-api';
+import { useApi, useProjectId } from './project-api';
+import { insertIntoPrompt } from './projects-context';
+import { GO_PANE_EVENT } from './app-shortcuts';
+import { parsePicked, pointFixPrompt, type PickedElement } from './point-fix';
 import { useEffect, useRef, useState } from 'react';
 import type { PreviewStatus } from '../../shared/schemas/preview';
 import { Icon } from './icons';
@@ -25,11 +28,40 @@ export function LivePreviewPanel() {
   const [attach, setAttach] = useState('');
   const [page, setPage] = useState<{ url: string; title: string; text: string; truncated: boolean } | null>(null);
   const editing = useRef(false);
+  const projectId = useProjectId();
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<PickedElement | null>(null);
+  const [fixAsk, setFixAsk] = useState('');
+  const pick = async () => {
+    setError(null);
+    setPicking(true);
+    const r = await api.preview.inspect({ action: 'pick' });
+    setPicking(false);
+    if (!r.ok) return setError(r.message);
+    const el = parsePicked(r.data.content);
+    if (!el) return setError('That pick did not come back as an element. Try again.');
+    setPicked(el);
+    setFixAsk('');
+  };
+  const sendFix = () => {
+    if (!picked || !fixAsk.trim()) return;
+    window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { projectId, area: 'assistant' } }));
+    insertIntoPrompt(projectId, pointFixPrompt(picked, fixAsk, status.origin), true);
+    setPicked(null);
+  };
   const activeUrl = status.tabs?.find((t) => t.id === status.activeTab)?.url ?? '';
   useEffect(() => {
     if (!editing.current) setAddr(activeUrl);
   }, [activeUrl]);
   const live = status.state === 'starting' || status.state === 'ready';
+  // A preview started elsewhere (another panel, an agent, voice) shows its real state when this panel opens.
+  useEffect(() => {
+    let off = false;
+    void api.preview.status({}).then((r) => !off && r.ok && setStatus(r.data));
+    return () => {
+      off = true;
+    };
+  }, [api]);
 
   useEffect(() => {
     if (!live) return;
@@ -214,9 +246,33 @@ export function LivePreviewPanel() {
               <button type="button" className="icon-btn ghost" aria-label="Zoom in" title="Zoom in" onClick={() => void zoom('in')}><Icon name="plus" /></button>
             </span>
           </div>
+          {picked ? (
+            <form className="point-fix" aria-label="Fix this element" onSubmit={(e) => { e.preventDefault(); sendFix(); }}>
+              <p className="small">
+                <strong>{picked.selector.split(' > ').pop()}</strong>
+                {picked.text ? <span className="muted"> · “{picked.text.slice(0, 80)}”</span> : null}
+              </p>
+              <input
+                className="preview-address-input"
+                aria-label="What should change"
+                autoFocus
+                maxLength={2000}
+                value={fixAsk}
+                placeholder="What should change? e.g. make this button full width on mobile"
+                onChange={(e) => setFixAsk(e.target.value)}
+              />
+              <div className="point-fix-actions">
+                <button type="submit" className="btn small" disabled={!fixAsk.trim()}>Ask the agent to fix</button>
+                <button type="button" className="ghost small" onClick={() => setPicked(null)}>Cancel</button>
+              </div>
+            </form>
+          ) : null}
           <div className="preview-find" role="group" aria-label="Inspect tools">
             <button type="button" className="ghost small" aria-pressed={!!status.devtools} onClick={() => void devtools()}>DevTools</button>
             <button type="button" className="ghost small" onClick={() => void takeShot()}>Screenshot</button>
+            <button type="button" className="ghost small" aria-pressed={picking} disabled={picking} onClick={() => void pick()} title="Click an element in the preview window, then say what should change. The agent gets the element's selector, text, HTML and styles.">
+              {picking ? 'Click an element… (Esc cancels)' : 'Point and fix'}
+            </button>
             <select className="preview-device" aria-label="Inspect action" value={tool} onChange={(e) => setTool(e.target.value as typeof tool)}>
               <option value="text">Read text</option>
               <option value="ax">Accessibility tree</option>

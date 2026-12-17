@@ -39,7 +39,7 @@ export const PreviewShot = z.object({ untrusted: z.literal(true), width: z.numbe
 /** Agent-drivable page tools. Everything returned is page-controlled text and is marked untrusted. */
 export const PreviewInspect = z
   .object({
-    action: z.enum(['text', 'ax', 'click', 'type', 'console', 'network']),
+    action: z.enum(['text', 'ax', 'click', 'type', 'console', 'network', 'pick']),
     selector: z.string().min(1).max(300).optional(),
     text: z.string().max(2000).optional(),
   })

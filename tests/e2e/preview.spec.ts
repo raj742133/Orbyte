@@ -202,3 +202,44 @@ test('DevTools open docked under the page in the preview window and close again'
 
 // Remove this file's temp dirs (workspace, user data) after the app has closed.
 test.afterAll(() => cleanupTempDirs());
+
+test('Point and fix: the element clicked in the preview comes back, and its fix request lands in the Assistant', async () => {
+  test.setTimeout(180_000);
+  await boot(PORT + 7);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await expect(page.locator('.explorer-root')).toContainText('fixture');
+  const call = (ch: string, a: object = {}) => page.evaluate(([c, x]) => (window as unknown as { orbyte: { preview: Record<string, (a: object) => Promise<{ ok: boolean; data: any; message?: string }>> } }).orbyte.preview[c as string]!(x as object), [ch, a] as const);
+  await call('start');
+  await expect.poll(async () => (await call('status')).data.state, { timeout: 45_000 }).toBe('ready');
+  const clickInPreview = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.title === 'Orbyte Preview')!;
+      const v = w.contentView.children[0] as unknown as { webContents: { executeJavaScript(s: string): Promise<string> } };
+      return v.webContents.executeJavaScript("(() => { const b = document.getElementById('b'); b.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); return document.title; })()");
+    });
+  // API: pick waits for the click; the page's own onclick does not run (the picker swallows it).
+  const picked = call('inspect', { action: 'pick' });
+  await page.waitForTimeout(800);
+  expect(await clickInPreview()).not.toBe('7');
+  const r = await picked;
+  expect(r.ok, r.message).toBe(true);
+  expect(r.data.content).toContain('button#b');
+  expect(r.data.content).toContain('"text":"go"');
+  // UI: Browser > Live Chrome > Point and fix, then the request is sent to the Assistant's composer.
+  await page.getByRole('button', { name: 'Go to Browser' }).click();
+  await page.getByRole('button', { name: 'Live Chrome' }).click();
+  await page.getByRole('button', { name: 'Point and fix' }).click();
+  await page.waitForTimeout(800);
+  await clickInPreview();
+  const form = page.getByRole('form', { name: 'Fix this element' });
+  await expect(form).toContainText('button#b');
+  await form.getByLabel('What should change').fill('make this button blue');
+  let sent = '';
+  await page.exposeFunction('__sawPrompt', (t: string) => (sent = t));
+  await page.evaluate(() => window.addEventListener('orbyte:insert-prompt', (e) => (window as unknown as { __sawPrompt(t: string): void }).__sawPrompt((e as CustomEvent<{ text: string }>).detail.text)));
+  await form.getByRole('button', { name: 'Ask the agent to fix' }).click();
+  await expect.poll(() => sent).toContain('make this button blue');
+  expect(sent).toContain('selector: button#b');
+  await call('stop');
+});
+

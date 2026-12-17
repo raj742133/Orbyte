@@ -175,6 +175,8 @@ pub struct FakeViews {
     pub calls: Mutex<Vec<String>>,
     /// Answers for `cdp` by method; missing methods answer `{}`.
     pub cdp_answers: Mutex<HashMap<String, Value>>,
+    /// One-shot answers by method, used before `cdp_answers` (for calls that must answer differently in turn).
+    pub cdp_queue: Mutex<HashMap<String, std::collections::VecDeque<Value>>>,
     pub fail_create: Mutex<bool>,
     /// What `devtools_frontend` answers.
     pub frontend: Mutex<Option<String>>,
@@ -296,6 +298,9 @@ impl EmbeddedViews for FakeViews {
     }
     async fn cdp(&self, id: ViewId, method: &str, params: Value) -> AppResult<Value> {
         self.rec(format!("cdp {id} {method} {params}"));
+        if let Some(v) = self.cdp_queue.lock().get_mut(method).and_then(|q| q.pop_front()) {
+            return Ok(v);
+        }
         Ok(self.cdp_answers.lock().get(method).cloned().unwrap_or_else(|| serde_json::json!({})))
     }
     async fn clear_profile(&self, profile: &Profile) -> AppResult<()> {

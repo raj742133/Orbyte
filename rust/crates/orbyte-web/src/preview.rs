@@ -1000,6 +1000,33 @@ impl Preview {
                 i.diag.snapshot().0.into_iter().filter(|d| matches!(d.kind, DiagKind::Console | DiagKind::Error)).map(|d| format!("{}: {}", if d.kind == DiagKind::Error { "error" } else { "console" }, d.text)).collect::<Vec<_>>().join("\n")
             }
             InspectAction::Network => self.inner.lock().net_log.iter().cloned().collect::<Vec<_>>().join("\n"),
+            InspectAction::Pick => {
+                // The picker lives in an isolated world (the page's scripts cannot call it); the one click it waits for
+                // comes back through an attribute on <html>, read and removed here. A CDP call is capped at 20 s, so
+                // the wait is polled: 60 s, then it gives up and removes its outline.
+                let started = in_page(&*v, view, PICKER_JS).await?;
+                if started != "ready" {
+                    return Err(AppError::new(ErrorCode::Busy, "Could not start picking in this page."));
+                }
+                let mut got = String::new();
+                for _ in 0..200 {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    let r = in_page(&*v, view, PICK_READ_JS).await.unwrap_or_default();
+                    if !r.is_empty() {
+                        got = r;
+                        break;
+                    }
+                }
+                if got.is_empty() {
+                    let _ = in_page(&*v, view, "(document.documentElement.setAttribute('data-orbyte-pick', '\"timed out\"'), 'ok')").await;
+                    let _ = in_page(&*v, view, PICK_READ_JS).await;
+                    return Err(AppError::new(ErrorCode::Busy, "Nothing was picked within a minute."));
+                }
+                if got == "\"cancelled\"" || got == "\"timed out\"" {
+                    return Err(AppError::new(ErrorCode::Busy, "Picking was cancelled."));
+                }
+                got
+            }
             InspectAction::Click | InspectAction::Type => {
                 let name = if action == InspectAction::Click { "click" } else { "type" };
                 let Some(sel) = selector else { return Err(AppError::validation(format!("{name} needs a selector."))) };
@@ -1023,6 +1050,70 @@ impl Preview {
         Ok(InspectResult { untrusted: true, action: action.name().into(), content: format!("{UNTRUSTED}{}", cut(&red, OUT_MAX)), truncated })
     }
 }
+
+/// Outlines the element under the pointer; one click (or Esc, or a minute) ends it and stores the result on <html>.
+const PICKER_JS: &str = r#"(() => {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-orbyte-picking')) return 'ready';
+  root.setAttribute('data-orbyte-picking', '');
+  const box = document.createElement('div');
+  box.setAttribute('aria-hidden', 'true');
+  box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #2a6bff;background:rgba(42,107,255,.12);border-radius:3px;transition:all 60ms;display:none';
+  const tag = document.createElement('div');
+  tag.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;font:12px system-ui;background:#2a6bff;color:#fff;padding:2px 6px;border-radius:3px;display:none';
+  document.documentElement.append(box, tag);
+  const sel = (el) => {
+    const out = [];
+    for (let e = el; e && e.nodeType === 1 && out.length < 6; e = e.parentElement) {
+      let s = e.tagName.toLowerCase();
+      if (e.id) { out.unshift(s + '#' + CSS.escape(e.id)); break; }
+      const cls = [...e.classList].filter((c) => /^[A-Za-z][\w-]{0,40}$/.test(c)).slice(0, 2);
+      if (cls.length) s += '.' + cls.map((c) => CSS.escape(c)).join('.');
+      const p = e.parentElement;
+      if (p) { const same = [...p.children].filter((c) => c.tagName === e.tagName); if (same.length > 1) s += ':nth-of-type(' + (same.indexOf(e) + 1) + ')'; }
+      out.unshift(s);
+    }
+    return out.join(' > ');
+  };
+  const describe = (el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const styles = {};
+    for (const k of ['display', 'position', 'color', 'background-color', 'font-size', 'font-weight', 'margin', 'padding', 'width', 'height', 'border-radius', 'gap']) styles[k] = cs.getPropertyValue(k);
+    return { selector: sel(el), tag: el.tagName.toLowerCase(), text: (el.innerText || '').trim().slice(0, 300), html: el.outerHTML.slice(0, 1500), rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }, styles, url: location.pathname + location.search };
+  };
+  let cur = null;
+  const move = (e) => {
+    const el = e.target;
+    if (!(el instanceof Element) || el === box || el === tag) return;
+    cur = el;
+    const r = el.getBoundingClientRect();
+    Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    tag.textContent = sel(el).split(' > ').pop();
+    Object.assign(tag.style, { display: 'block', left: r.left + 'px', top: Math.max(0, r.top - 22) + 'px' });
+  };
+  const stop = (e) => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); };
+  const finish = (v) => {
+    removeEventListener('mousemove', move, true);
+    removeEventListener('click', click, true);
+    removeEventListener('mousedown', stop, true);
+    removeEventListener('mouseup', stop, true);
+    removeEventListener('keydown', key, true);
+    box.remove();
+    tag.remove();
+    root.removeAttribute('data-orbyte-picking');
+    document.documentElement.setAttribute('data-orbyte-pick', JSON.stringify(v));
+  };
+  const click = (e) => { stop(e); finish(describe(cur || e.target)); };
+  const key = (e) => { if (e.key === 'Escape') { stop(e); finish('cancelled'); } };
+  addEventListener('mousemove', move, true);
+  addEventListener('click', click, true);
+  addEventListener('mousedown', stop, true);
+  addEventListener('mouseup', stop, true);
+  addEventListener('keydown', key, true);
+  return 'ready';
+})()"#;
+const PICK_READ_JS: &str = "(() => { const d = document.documentElement; const v = d.getAttribute('data-orbyte-pick'); if (v === null) return ''; d.removeAttribute('data-orbyte-pick'); return v; })()";
 
 /// Runs a fixed script in an isolated world of the page (the page's own scripts cannot see or patch it).
 pub(crate) async fn in_page(v: &dyn EmbeddedViews, view: ViewId, code: &str) -> AppResult<String> {
@@ -1102,6 +1193,8 @@ pub enum InspectAction {
     Type,
     Console,
     Network,
+    /// "Point and fix": the user clicks an element in the preview; its selector, text, HTML and styles come back.
+    Pick,
 }
 impl InspectAction {
     pub fn name(self) -> &'static str {
@@ -1112,6 +1205,7 @@ impl InspectAction {
             InspectAction::Type => "type",
             InspectAction::Console => "console",
             InspectAction::Network => "network",
+            InspectAction::Pick => "pick",
         }
     }
 }
@@ -1373,6 +1467,15 @@ mod tests {
         assert_eq!(v["data"]["untrusted"], true);
         let v = r.dispatch(&s, "preview:inspect", true, json!({ "action": "click", "projectId": "p1" })).await;
         assert_eq!(v["code"], "VALIDATION");
+        // Point and fix: the picked element comes back as untrusted, redacted data; Esc is reported as cancelled.
+        fake.cdp_queue.lock().insert("Runtime.evaluate".into(), [json!({ "result": { "value": "ready" } }), json!({ "result": { "value": "" } })].into());
+        fake.cdp_answers.lock().insert("Runtime.evaluate".into(), json!({ "result": { "value": "{\"selector\":\"button.buy\",\"text\":\"Buy ghp_abcdefghijklmnopqrstuvwxyz0123456789\"}" } }));
+        let v = r.dispatch(&s, "preview:inspect", true, json!({ "action": "pick", "projectId": "p1" })).await;
+        let c = v["data"]["content"].as_str().unwrap();
+        assert!(c.starts_with("[untrusted page content") && c.contains("button.buy") && !c.contains("ghp_"), "{v}");
+        fake.cdp_queue.lock().insert("Runtime.evaluate".into(), [json!({ "result": { "value": "ready" } })].into());
+        fake.cdp_answers.lock().insert("Runtime.evaluate".into(), json!({ "result": { "value": "\"cancelled\"" } }));
+        assert_eq!(r.dispatch(&s, "preview:inspect", true, json!({ "action": "pick", "projectId": "p1" })).await["code"], "BUSY");
         fake.cdp_answers.lock().insert("Accessibility.getFullAXTree".into(), json!({ "nodes": [{ "role": { "value": "button" }, "name": { "value": "Go" } }, { "role": { "value": "generic" } }] }));
         let v = r.dispatch(&s, "preview:inspect", true, json!({ "action": "ax", "projectId": "p1" })).await;
         assert!(v["data"]["content"].as_str().unwrap().ends_with("button \"Go\""));
