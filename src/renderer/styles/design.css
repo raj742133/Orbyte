@@ -2787,3 +2787,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 /* Title-bar badge from the opt-in update check. */
 .update-badge { margin-right: 8px; padding: 3px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent, #2a6bff) 55%, transparent); background: color-mix(in srgb, var(--accent, #2a6bff) 16%, transparent); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .update-badge:hover { background: color-mix(in srgb, var(--accent, #2a6bff) 26%, transparent); }
+
+/* Missions: template picker above the plan box. */
+.mission-templates { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.mission-templates input.pill-select { min-width: 140px; padding: 4px 10px; font: inherit; color: inherit; }

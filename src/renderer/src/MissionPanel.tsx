@@ -11,12 +11,23 @@ import { AGENT_NAME, ProviderLogo } from './provider-logos';
 import { planRouting, routeModelLabel, setPlanNodeAgent, setPlanRouting } from './mission-routing';
 import type { PatchArtifact } from '../../shared/schemas/agent';
 
+import { BUILT_IN, deleteTemplate, fillTemplate, loadSaved, saveTemplate, type MissionTemplate } from './mission-templates';
+
 const SAMPLE = JSON.stringify({ title: 'Example mission', nodes: [{ id: 'docs', title: 'Update the docs', prompt: 'Improve README.md wording.', ownedPaths: ['README.md'] }] }, null, 2);
 
 export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } = {}) {
   const api = useApi();
   const [open, setOpen] = useState(defaultOpen);
   const [text, setText] = useState(SAMPLE);
+  const [saved, setSaved] = useState<MissionTemplate[]>(() => loadSaved());
+  const [tplId, setTplId] = useState('');
+  const [tplParams, setTplParams] = useState<Record<string, string>>({});
+  const templates = [...BUILT_IN, ...saved];
+  const tpl = templates.find((t) => t.id === tplId) ?? null;
+  const useTemplate = () => {
+    if (!tpl) return;
+    setText(fillTemplate(tpl.plan, tpl.params.map((p) => ({ ...p, value: tplParams[p.key] ?? p.value }))));
+  };
   const [providerId, setProviderId] = useState<string | null>(null);
   const [agyId, setAgyId] = useState<string | null>(null);
   const [preview, setPreview] = useState<Record<string, NodeRoute> | null>(null);
@@ -132,6 +143,40 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
       {open ? (
         <>
           <p className="small muted">One agent at a time, each in its own git worktree outside your project. A worktree isolates changes for review; it is not a sandbox. Nothing is merged without your yes.</p>
+          <div className="mission-templates" role="group" aria-label="Mission templates">
+            <select className="pill-select" aria-label="Template" value={tplId} onChange={(e) => (setTplId(e.target.value), setTplParams({}))}>
+              <option value="">Start from a template…</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.builtIn ? t.name : `${t.name} (yours)`}
+                </option>
+              ))}
+            </select>
+            {tpl?.params.map((p) => (
+              <input key={p.key} className="pill-select" aria-label={p.label} placeholder={p.label} value={tplParams[p.key] ?? p.value} spellCheck={false} onChange={(e) => setTplParams((x) => ({ ...x, [p.key]: e.target.value }))} />
+            ))}
+            <button type="button" className="btn small" disabled={!tpl} onClick={useTemplate}>Use template</button>
+            {tpl && !tpl.builtIn ? (
+              <button type="button" className="btn small ghost" onClick={() => (setSaved(deleteTemplate(tpl.id)), setTplId(''))}>Delete</button>
+            ) : null}
+            <button
+              type="button"
+              className="btn small ghost"
+              title="Keep the plan below as one of your templates"
+              onClick={() => {
+                let name = 'My mission';
+                try {
+                  name = String((JSON.parse(text) as { title?: unknown }).title ?? name);
+                } catch {
+                  /* not valid JSON yet: keep the default name */
+                }
+                setSaved(saveTemplate(name, text));
+                setNote(`Saved “${name}” as a template.`);
+              }}
+            >
+              Save as template
+            </button>
+          </div>
           <textarea className="mission-plan" aria-label="Mission plan (JSON)" value={text} spellCheck={false} rows={8} onChange={(e) => setText(e.target.value)} />
           <div className="mission-routing" role="group" aria-label="Step routing">
             <label className="small" title={agyId ? 'Steps whose files are all frontend run on Antigravity; planning and the rest on Claude Code.' : 'Connect Antigravity in the Assistant to route frontend steps to it.'}>

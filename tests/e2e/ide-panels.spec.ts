@@ -105,3 +105,17 @@ test('Settings > Updates: the opt-in start-up check is off by default and can be
   await sw.click();
   await expect(sw).toBeChecked();
 });
+
+test('Missions: a template fills the plan, and the plan can be saved as your own template', async () => {
+  await page.keyboard.press('Control+Shift+p');
+  await page.getByRole('textbox', { name: 'Command' }).fill('Open Missions');
+  await page.keyboard.press('Enter');
+  const fold = page.getByRole('button', { name: 'Missions', exact: true });
+  if ((await fold.count()) && (await fold.first().getAttribute('aria-expanded')) === 'false') await fold.first().click();
+  await page.getByRole('combobox', { name: 'Template' }).selectOption('upgrade-dep');
+  await page.getByRole('textbox', { name: 'Package' }).fill('zod');
+  await page.getByRole('button', { name: 'Use template' }).click();
+  await expect(page.getByLabel('Mission plan (JSON)')).toHaveValue(/"Upgrade zod"/);
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  await expect(page.getByRole('combobox', { name: 'Template' }).locator('option', { hasText: 'Upgrade zod (yours)' })).toHaveCount(1);
+});
