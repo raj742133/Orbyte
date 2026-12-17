@@ -581,6 +581,10 @@
    "perm": "write"
   },
   {
+   "name": "providers:catalog",
+   "perm": "read"
+  },
+  {
    "name": "usage:agy",
    "perm": "read"
   },

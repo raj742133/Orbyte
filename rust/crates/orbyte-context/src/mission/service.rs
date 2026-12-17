@@ -70,9 +70,15 @@ struct Targets {
     routing: Option<MissionRouting>,
     mission_kind: AgentKind,
     provider_id: String,
+    /// The first enabled connected provider of each kind: runs a step the user set to that agent when the plan's
+    /// routing names no provider for it (so any step can be put on any connected agent).
+    connected: Vec<(AgentKind, String)>,
 }
 impl Targets {
     fn provider_for(&self, kind: AgentKind) -> Option<String> {
+        self.planned_for(kind).or_else(|| self.connected.iter().find(|(k, _)| *k == kind).map(|(_, id)| id.clone()))
+    }
+    fn planned_for(&self, kind: AgentKind) -> Option<String> {
         match &self.routing {
             Some(r) if r.mode != RoutingMode::Off => match kind {
                 AgentKind::AgentCli => r.frontend.as_ref().and_then(|f| f.provider_id.clone()),
@@ -343,7 +349,16 @@ impl MissionService {
         // Routing: each step's agent is decided now; the providers it names must be connected and of the right kind.
         let services = ctx.services.clone();
         let mission_kind = if kind_of(&services, provider_id).as_deref() == Some("agent-cli") { AgentKind::AgentCli } else { AgentKind::ClaudeCode };
-        let targets = Targets { routing: plan.routing.clone(), mission_kind, provider_id: provider_id.to_string() };
+        let connected = crate::providers(&services)
+            .into_iter()
+            .filter(|p| p.enabled)
+            .filter_map(|p| match p.kind.as_str() {
+                "claude-code" => Some((AgentKind::ClaudeCode, p.id)),
+                "agent-cli" => Some((AgentKind::AgentCli, p.id)),
+                _ => None,
+            })
+            .collect();
+        let targets = Targets { routing: plan.routing.clone(), mission_kind, provider_id: provider_id.to_string(), connected };
         let planned = route_plan(&plan.nodes, plan.routing.as_ref(), mission_kind);
         for (id, r) in &planned {
             let Some(pid) = targets.provider_for(r.kind) else {
@@ -558,3 +573,17 @@ impl MissionService {
     }
 }
 
+
+#[cfg(test)]
+mod targets_tests {
+    use super::*;
+
+    #[test]
+    fn a_step_set_to_another_agent_runs_on_that_agents_connected_provider() {
+        let t = Targets { routing: None, mission_kind: AgentKind::ClaudeCode, provider_id: "claude".into(), connected: vec![(AgentKind::ClaudeCode, "claude".into()), (AgentKind::AgentCli, "agy".into())] };
+        assert_eq!(t.provider_for(AgentKind::ClaudeCode).as_deref(), Some("claude"));
+        assert_eq!(t.provider_for(AgentKind::AgentCli).as_deref(), Some("agy"));
+        let none = Targets { connected: vec![(AgentKind::ClaudeCode, "claude".into())], ..t.clone() };
+        assert_eq!(none.provider_for(AgentKind::AgentCli), None);
+    }
+}

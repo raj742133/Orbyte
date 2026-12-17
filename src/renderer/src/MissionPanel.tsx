@@ -8,7 +8,8 @@ import { Icon } from './icons';
 import type { MissionStatus, NodeRoute } from '../../shared/schemas/mission';
 import { AGY_EFFORTS } from '../../shared/agy-models';
 import { AGENT_NAME, ProviderLogo } from './provider-logos';
-import { planRouting, routeModelLabel, setPlanNodeAgent, setPlanRouting } from './mission-routing';
+import { planLabel, planRouting, routeModelLabel, setAllNodesChoice, setPlanNodeChoice, setPlanRouting, type CatalogAgent } from './mission-routing';
+import { StepAgentPicker, usableAgents } from './StepAgentPicker';
 import type { PatchArtifact } from '../../shared/schemas/agent';
 
 import { BUILT_IN, deleteTemplate, fillTemplate, loadSaved, saveTemplate, type MissionTemplate } from './mission-templates';
@@ -30,6 +31,8 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
   };
   const [providerId, setProviderId] = useState<string | null>(null);
   const [agyId, setAgyId] = useState<string | null>(null);
+  const [connected, setConnected] = useState<Set<string>>(new Set());
+  const [catalog, setCatalog] = useState<CatalogAgent[] | null>(null);
   const [preview, setPreview] = useState<Record<string, NodeRoute> | null>(null);
   const routing = planRouting(text);
   const [missions, setMissions] = useState<MissionStatus[]>([]);
@@ -64,7 +67,10 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
       const on = r.data.filter((p) => p.enabled);
       setProviderId((on.find((p) => p.kind === 'claude-code') ?? on.find((p) => p.kind === 'agent-cli'))?.id ?? null);
       setAgyId(on.find((p) => p.kind === 'agent-cli')?.id ?? null);
+      setConnected(new Set(on.map((p) => p.kind)));
     });
+    // What each CLI offers the signed-in account: plan, models, efforts. Read once per opening (agy models takes a moment).
+    void api.providers.catalog().then((r) => setCatalog(r.ok ? r.data.agents : []));
     const t = setInterval(() => void refresh(), 2000);
     return () => clearInterval(t);
   }, [open, api, refresh]);
@@ -83,6 +89,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
     }, 250);
     return () => clearTimeout(t);
   }, [open, text, providerId, api]);
+  const agents = usableAgents(catalog, connected);
   const edit = (next: string | null) => (next === null ? setNote('The plan is not valid JSON.') : setText(next));
   const setNodeAgent = async (missionId: string, nodeId: string, agent: { kind: 'claude-code' | 'agent-cli' } | null) => {
     const r = await api.missions.setNodeAgent({ missionId, nodeId, agent });
@@ -192,6 +199,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
               </select>
             ) : null}
           </div>
+          <AgentPlans catalog={catalog} agents={agents} onAll={(c) => edit(setAllNodesChoice(text, c))} />
           {preview ? (
             <ul className="mission-route-list" aria-label="Where each step runs" data-testid="mission-route-preview">
               {Object.entries(preview).map(([id, r]) => (
@@ -201,18 +209,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
                   <span className="small muted mission-route-why" title={r.reason}>
                     Why: {r.reason}
                   </span>
-                  <select
-                    className="pill-select"
-                    aria-label={`Agent for ${id}`}
-                    value={r.source === 'locked' ? r.kind : 'auto'}
-                    onChange={(e) => edit(setPlanNodeAgent(text, id, e.target.value as 'auto' | 'claude-code' | 'agent-cli', e.target.value === 'agent-cli' ? (routing.effort ?? 'high') : undefined))}
-                  >
-                    <option value="auto">Auto</option>
-                    <option value="claude-code">Claude Code</option>
-                    <option value="agent-cli" disabled={!agyId}>
-                      Antigravity
-                    </option>
-                  </select>
+                  <StepAgentPicker id={id} route={r} agents={agents} onChange={(c) => edit(setPlanNodeChoice(text, id, c))} />
                 </li>
               ))}
             </ul>
@@ -308,5 +305,52 @@ function RouteBadge({ route }: { route: Pick<NodeRoute, 'kind' | 'model' | 'effo
       <ProviderLogo kind={route.kind} size="sm" label={AGENT_NAME[route.kind]} />
       <span>{routeModelLabel(route)}</span>
     </span>
+  );
+}
+
+/** What each CLI's account offers, and one control to put every step on the same agent. */
+function AgentPlans({ catalog, agents, onAll }: { catalog: CatalogAgent[] | null; agents: CatalogAgent[]; onAll: (c: { kind: 'claude-code' | 'agent-cli'; model?: string; effort?: string } | null) => void }) {
+  if (!catalog) return <p className="small muted" data-testid="agent-plans">Checking which models your agents offer…</p>;
+  const shown = catalog.filter((a) => a.installed);
+  return (
+    <div className="agent-plans" data-testid="agent-plans">
+      <ul className="agent-plan-list" aria-label="Your agents">
+        {shown.length === 0 ? <li className="small muted">No agent CLI found. Install Claude Code or Antigravity to run missions.</li> : null}
+        {shown.map((a) => (
+          <li key={a.kind} className="small" title={a.note ?? undefined}>
+            <ProviderLogo kind={a.kind} size="sm" label={AGENT_NAME[a.kind]} /> <strong>{AGENT_NAME[a.kind]}</strong>{' '}
+            <span className="muted">{a.signedIn === false ? 'signed out' : planLabel(a)}{agents.some((x) => x.kind === a.kind) ? '' : a.signedIn === false ? '' : ' · not connected in the Assistant'}</span>
+          </li>
+        ))}
+      </ul>
+      {agents.length ? (
+        <label className="small">
+          Every step:{' '}
+          <select
+            className="pill-select"
+            aria-label="Agent for every step"
+            value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              if (v === 'auto') return onAll(null);
+              const [kind, model] = v.split('|') as ['claude-code' | 'agent-cli', string];
+              const m = agents.find((a) => a.kind === kind)?.models.find((x) => x.id === model);
+              onAll({ kind, ...(m ? { model: m.id } : {}), ...(m?.efforts.length ? { effort: m.efforts.includes('high') ? 'high' : m.efforts[m.efforts.length - 1] } : {}) });
+            }}
+          >
+            <option value="">Choose…</option>
+            <option value="auto">Auto (by area)</option>
+            {agents.map((a) =>
+              a.models.map((m) => (
+                <option key={`${a.kind}|${m.id}`} value={`${a.kind}|${m.id}`}>
+                  {AGENT_NAME[a.kind]}: {m.label}
+                </option>
+              )),
+            )}
+          </select>
+        </label>
+      ) : null}
+    </div>
   );
 }

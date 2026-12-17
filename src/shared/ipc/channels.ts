@@ -85,6 +85,7 @@ export const CHANNELS = [
   'providers:remove',
   'providers:setEnabled',
   'providers:route',
+  'providers:catalog',
   'tasks:list',
   'usage:history',
   'tasks:search',

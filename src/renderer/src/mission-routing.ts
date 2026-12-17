@@ -49,3 +49,50 @@ export function routeModelLabel(r: Pick<NodeRoute, 'kind' | 'model' | 'effort'>)
   }
   return `${r.model ?? 'Claude Code'}${r.effort ? ` · ${r.effort}` : ''}`;
 }
+
+/** A model an agent CLI offers the signed-in account (providers:catalog), and the efforts it takes. */
+export type CatalogModel = { id: string; label: string; efforts: string[] };
+export type CatalogAgent = { kind: 'claude-code' | 'agent-cli'; installed: boolean; signedIn: boolean | null; plan: string | null; models: CatalogModel[]; source: 'cli' | 'built-in' | 'none'; note: string | null };
+
+/** The effort to keep when the model changes: the same level if the model takes it, else the closest lower one, else its highest. */
+export function fitEffort(model: CatalogModel | undefined, wanted: string | null | undefined): string | undefined {
+  const ef = model?.efforts ?? [];
+  if (!ef.length) return undefined;
+  if (wanted && ef.includes(wanted)) return wanted;
+  const order = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const w = wanted ? order.indexOf(wanted) : order.indexOf('high');
+  const lower = ef.filter((e) => order.indexOf(e) <= w);
+  return lower.length ? lower[lower.length - 1] : ef[ef.length - 1];
+}
+
+/**
+ * Puts one step on an agent, model and effort the user chose (locked, so routing never moves it); null = Auto.
+ * Unlike setPlanNodeAgent, the model comes from what the CLI offers the account, not a fixed id.
+ */
+export function setPlanNodeChoice(text: string, nodeId: string, choice: { kind: 'claude-code' | 'agent-cli'; model?: string; effort?: string } | null): string | null {
+  const p = parse(text);
+  const n = p?.nodes?.find((x) => x && x['id'] === nodeId);
+  if (!p || !n) return null;
+  if (!choice) delete n['agent'];
+  else n['agent'] = { kind: choice.kind, ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}), locked: true };
+  return dump(p);
+}
+
+/** Puts every step on the same choice (or back to Auto). */
+export function setAllNodesChoice(text: string, choice: { kind: 'claude-code' | 'agent-cli'; model?: string; effort?: string } | null): string | null {
+  const p = parse(text);
+  if (!p || !Array.isArray(p.nodes)) return null;
+  let out: string | null = text;
+  for (const n of p.nodes) {
+    const id = n && typeof n['id'] === 'string' ? (n['id'] as string) : null;
+    if (id && out) out = setPlanNodeChoice(out, id, choice);
+  }
+  return out;
+}
+
+/** "Pro plan", "plan not reported": what a picker says about the account a CLI is signed in with. */
+export function planLabel(a: Pick<CatalogAgent, 'plan' | 'source' | 'models'>): string {
+  const plan = a.plan ? `${a.plan.charAt(0).toUpperCase()}${a.plan.slice(1)} plan` : null;
+  const models = a.source === 'cli' ? `${a.models.length} model${a.models.length === 1 ? '' : 's'} listed for your account` : a.source === 'built-in' ? "Orbyte's model list" : 'models unknown';
+  return plan ? `${plan} · ${models}` : models;
+}

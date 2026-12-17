@@ -51,6 +51,9 @@ test('Missions panel: opens, validates a plan over IPC, rejects bad JSON, refuse
   await expect(panel.getByTestId('mission-note')).not.toContainText('Plan is valid');
   await panel.getByRole('button', { name: 'Start mission' }).click();
   await expect(panel.getByTestId('mission-note')).toBeVisible();
+  // The agents block reads the real CLIs on this PC (claude auth status, agy models); it must finish, never hang.
+  await expect(panel.getByTestId('agent-plans')).not.toContainText('Checking which models', { timeout: 45_000 });
+  console.log('agent-plans:', await panel.getByTestId('agent-plans').textContent());
 });
 
 // Remove this file's temp dirs (workspace, user data) after the app has closed.

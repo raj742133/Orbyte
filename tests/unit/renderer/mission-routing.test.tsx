@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MissionPanel } from '../../../src/renderer/src/MissionPanel';
 import { ApiContext } from '../../../src/renderer/src/project-api';
-import { planRouting, routeModelLabel, setPlanNodeAgent, setPlanRouting } from '../../../src/renderer/src/mission-routing';
+import { fitEffort, planLabel, planRouting, routeModelLabel, setAllNodesChoice, setPlanNodeAgent, setPlanNodeChoice, setPlanRouting } from '../../../src/renderer/src/mission-routing';
 import type { OrbyteBridge } from '../../../src/shared/ipc/api';
 
 const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data });
@@ -34,6 +34,12 @@ describe('plan helpers', () => {
 
 afterEach(cleanup);
 
+// An Antigravity account on a plan that lists Neon and Carbon, and a Claude Pro account.
+const CATALOG = [
+  { kind: 'claude-code', installed: true, signedIn: true, plan: 'pro', source: 'built-in', note: null, models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', efforts: [] }] },
+  { kind: 'agent-cli', installed: true, signedIn: true, plan: null, source: 'cli', note: null, models: [{ id: 'gemini-4-neon', label: 'Gemini 4 Neon', efforts: ['low', 'high'] }, { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', efforts: [] }] },
+];
+
 function mount(missions: unknown[]) {
   const setNodeAgent = vi.fn(() => ok({ missionId: 'm1', running: true, nodes: {} }));
   const api = {
@@ -46,7 +52,10 @@ function mount(missions: unknown[]) {
       cancel: vi.fn(() => ok({ cancelled: true })),
     },
     approvals: { pending: vi.fn(() => ok([])), decide: vi.fn() },
-    providers: { list: vi.fn(() => ok([{ id: CLAUDE, kind: 'claude-code', enabled: true }, { id: AGY, kind: 'agent-cli', enabled: true }])) },
+    providers: {
+      list: vi.fn(() => ok([{ id: CLAUDE, kind: 'claude-code', enabled: true }, { id: AGY, kind: 'agent-cli', enabled: true }])),
+      catalog: vi.fn(() => ok({ agents: CATALOG })),
+    },
   } as unknown as OrbyteBridge;
   render(
     <ApiContext.Provider value={api}>
@@ -60,13 +69,14 @@ describe('MissionPanel routing', () => {
   it('shows each step with its provider logo, model, effort and why', async () => {
     mount([]);
     const list = await screen.findByTestId('mission-route-preview');
+    await screen.findByLabelText('Agent for every step');
     expect(list.textContent).toContain('Hydrogen high');
     expect(list.textContent).toContain('Why: matched src/renderer/a.tsx');
     expect(screen.getAllByRole('img', { name: 'Antigravity' }).length).toBeGreaterThan(0);
     // Locking a step to Claude Code rewrites the plan JSON.
     fireEvent.change(screen.getByLabelText('Mission plan (JSON)'), { target: { value: PLAN } });
     fireEvent.change(screen.getByLabelText('Agent for ui'), { target: { value: 'claude-code' } });
-    expect(JSON.parse((screen.getByLabelText('Mission plan (JSON)') as HTMLTextAreaElement).value).nodes[0].agent).toEqual({ kind: 'claude-code', locked: true });
+    expect(JSON.parse((screen.getByLabelText('Mission plan (JSON)') as HTMLTextAreaElement).value).nodes[0].agent).toEqual({ kind: 'claude-code', model: 'claude-opus-5-5', effort: 'high', locked: true });
   });
 
   it('a step paused after an Antigravity failure asks first: Retry on Claude Code', async () => {
@@ -79,5 +89,43 @@ describe('MissionPanel routing', () => {
     await waitFor(() => expect(setNodeAgent).toHaveBeenCalledWith({ missionId: 'm1', nodeId: 'ui', agent: { kind: 'claude-code' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Give up' }));
     await waitFor(() => expect(setNodeAgent).toHaveBeenCalledWith({ missionId: 'm1', nodeId: 'ui', agent: null }));
+  });
+
+  it('lists what each account offers and lets every step pick any agent, model and effort', async () => {
+    mount([]);
+    await waitFor(() => expect(screen.getByTestId('agent-plans').textContent).toContain('Pro plan'));
+    expect(screen.getByTestId('agent-plans').textContent).toContain('2 models listed for your account');
+    const every = screen.getByLabelText('Agent for every step') as HTMLSelectElement;
+    expect([...every.options].map((o) => o.textContent)).toEqual(['Choose…', 'Auto (by area)', 'Claude Code: Opus 5.5', 'Claude Code: Haiku 4.5', 'Antigravity: Gemini 4 Neon', 'Antigravity: Gemini 4 Carbon']);
+    fireEvent.change(screen.getByLabelText('Mission plan (JSON)'), { target: { value: PLAN } });
+    fireEvent.change(every, { target: { value: 'agent-cli|gemini-4-neon' } });
+    expect(JSON.parse((screen.getByLabelText('Mission plan (JSON)') as HTMLTextAreaElement).value).nodes[0].agent).toEqual({ kind: 'agent-cli', model: 'gemini-4-neon', effort: 'high', locked: true });
+  });
+});
+
+describe('per-step choice helpers', () => {
+  const plan = JSON.stringify({ title: 't', nodes: [{ id: 'a', title: 'A', prompt: 'p' }, { id: 'b', title: 'B', prompt: 'p' }] });
+  it('locks one step to a chosen agent, model and effort, and Auto unlocks it', () => {
+    const t = setPlanNodeChoice(plan, 'a', { kind: 'agent-cli', model: 'gemini-4-neon', effort: 'low' })!;
+    expect(JSON.parse(t).nodes[0].agent).toEqual({ kind: 'agent-cli', model: 'gemini-4-neon', effort: 'low', locked: true });
+    expect(JSON.parse(setPlanNodeChoice(t, 'a', null)!).nodes[0].agent).toBeUndefined();
+    expect(setPlanNodeChoice(plan, 'zz', null)).toBeNull();
+    expect(setPlanNodeChoice('{', 'a', null)).toBeNull();
+  });
+  it('puts every step on one choice', () => {
+    const t = JSON.parse(setAllNodesChoice(plan, { kind: 'claude-code', model: 'claude-opus-5-5', effort: 'max' })!);
+    expect(t.nodes.map((n: { agent: { model: string } }) => n.agent.model)).toEqual(['claude-opus-5-5', 'claude-opus-5-5']);
+  });
+  it('keeps the effort the new model takes, else the closest lower one', () => {
+    const m = { id: 'x', label: 'x', efforts: ['low', 'high'] };
+    expect(fitEffort(m, 'high')).toBe('high');
+    expect(fitEffort(m, 'xhigh')).toBe('high');
+    expect(fitEffort(m, 'medium')).toBe('low');
+    expect(fitEffort({ ...m, efforts: [] }, 'high')).toBeUndefined();
+    expect(fitEffort(undefined, 'high')).toBeUndefined();
+  });
+  it('names the plan and where the model list came from', () => {
+    expect(planLabel({ plan: 'max', source: 'built-in', models: [] })).toBe("Max plan · Orbyte's model list");
+    expect(planLabel({ plan: null, source: 'cli', models: [{ id: 'a', label: 'a', efforts: [] }] })).toBe('1 model listed for your account');
   });
 });

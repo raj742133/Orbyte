@@ -52,7 +52,7 @@ import {
   TerminalWriteRequest,
 } from '../schemas/terminal';
 import { Provider, ProviderIdRequest, ProviderInput, RouteDecision, RouteRequest } from '../schemas/providers';
-import { AgentEvent, ApprovalDecisionRequest, ApprovalPreview, ApprovalPreviewRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskCompactRequest, TaskCompactResult, TaskForkRequest, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
+import { AgentEvent, ApprovalDecisionRequest, ApprovalPreview, ApprovalPreviewRequest, PatchArtifact, TaskExport, TaskCancelResult, TaskCompactRequest, TaskCompactResult, TaskEffort, TaskForkRequest, TaskIdRequest, TaskRun, TaskRunRequest, TaskUndoResult } from '../schemas/agent';
 import { BrowserReadRequest, BrowserReadResult } from '../schemas/browser';
 import { WebBounds, WebClear, WebEmpty, WebGo, WebNav, WebState, WebTabAction } from '../schemas/web';
 import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
@@ -95,6 +95,22 @@ const scoped = <S extends z.core.$ZodShape>(schema: z.ZodObject<S, z.core.$stric
 /** Same for channels that take no arguments: the argument may now be `{ projectId }`. */
 const scopedNone = z.object({ projectId: ProjectId.optional() }).strict().optional();
 
+/** What each agent CLI can run for the signed-in account (providers:catalog). source: cli = listed by the CLI, built-in = Orbyte's list. */
+const CatalogModel = z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/), label: z.string().max(80), efforts: z.array(TaskEffort).max(5) }).strict();
+export const AgentCatalogEntry = z
+  .object({
+    kind: z.enum(['claude-code', 'agent-cli']),
+    installed: z.boolean(),
+    signedIn: z.boolean().nullable(),
+    plan: z.string().max(40).nullable(),
+    models: z.array(CatalogModel).max(40),
+    source: z.enum(['cli', 'built-in', 'none']),
+    note: z.string().max(300).nullable(),
+  })
+  .strict();
+export type AgentCatalogEntry = z.infer<typeof AgentCatalogEntry>;
+export const AgentCatalog = z.object({ agents: z.array(AgentCatalogEntry).max(8) }).strict();
+export type AgentCatalog = z.infer<typeof AgentCatalog>;
 const CliStatus = z.object({ installed: z.boolean(), version: z.string().max(40).nullable(), signedIn: z.boolean().nullable() }).strict();
 
 export const CONTRACT = {
@@ -286,6 +302,7 @@ export const CONTRACT = {
   'skills:setToggles': { request: ClaudeTogglesChange, response: ClaudeToggles.extend({ saved: z.boolean() }), permission: 'write' },
   'skills:readConfig': { request: z.object({ id: z.string().min(1).max(300) }).strict(), response: ClaudeItemText, permission: 'read' },
   // Runs `agy usage --json` (fixed argv, the user's own CLI and sign-in). Orbyte never reads that sign-in.
+  'providers:catalog': { request: NoArgs, response: AgentCatalog, permission: 'read' },
   'usage:agy': { request: NoArgs, response: AgyQuota, permission: 'read' },
   // Antigravity's browser testing tools (agy-test-tools.ts). Status runs `agy mcp list`; set changes agy's own MCP config
   // (after a native confirm dialog when turning on), so it is a click-only write.

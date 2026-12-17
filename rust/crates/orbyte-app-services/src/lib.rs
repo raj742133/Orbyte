@@ -13,6 +13,7 @@
 //! `"confirm"` `{type, message, detail, buttons:[yes, "Cancel"], defaultId, cancelId}` → `true` (or `{response:0}`)
 //! when the first button was chosen; `"translucent"` `{on}` → `{applied}`; `"attention"` `{badge, flash, notify}`
 //! (flash/notify only when the window is not focused); `"theme"` `"dark"|"light"|"system"`; `"quit"`.
+pub mod catalog;
 pub mod db;
 pub mod diagnostics;
 pub mod http;
@@ -540,6 +541,13 @@ fn register_storage_usage(r: &mut Router) {
         }
         let s = storage_of(&ctx);
         blocking(move || s.clean(&req.ids)).await
+    });
+
+    // Plan, models and efforts each agent CLI offers the signed-in account (per-step pickers in Missions).
+    r.add("providers:catalog", Perm::Read, |ctx: Ctx, _: Empty| async move {
+        let st = state(&ctx.services);
+        let (resolve, exec) = (st.resolve.read().clone(), st.exec.read().clone());
+        Ok(catalog::read_agent_catalog(&resolve, exec.as_ref()).await)
     });
 
     r.add("usage:agy", Perm::Read, |ctx: Ctx, _: Empty| async move {

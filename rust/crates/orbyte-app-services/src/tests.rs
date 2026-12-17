@@ -284,7 +284,7 @@ async fn permissions_match_the_contract() {
     let a = boot();
     let contract: Value = serde_json::from_str(orbyte_core::CONTRACT_JSON).unwrap();
     let mine: Vec<String> = a.router.channels().map(String::from).collect();
-    assert_eq!(mine.len(), 23);
+    assert_eq!(mine.len(), 24);
     a.services.set_safe_mode(true);
     for ch in contract["channels"].as_array().unwrap() {
         let name = ch["name"].as_str().unwrap();
