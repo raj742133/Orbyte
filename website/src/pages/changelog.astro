@@ -13,6 +13,23 @@ import Cta from '../components/Cta';
       <p class="lede">What changed in each release. Newest first.</p>
     </header>
 
+    <section class="rel" id="v0-1-6">
+      <div>
+        <time datetime="2026-12-17">17 December 2026</time>
+        <span class="tag">0.1.6</span>
+      </div>
+      <div>
+        <h2 style="font-size:clamp(1.75rem,3vw,2.25rem)">Any agent on any step</h2>
+        <p class="lede" style="margin-top:12px">Missions no longer decide for you that frontend means Antigravity and backend means Claude Code.</p>
+        <ul>
+          <li><strong>Per-step choice:</strong> every mission step has its own agent, model and effort, and one control sets every step at once. Auto, by area, is still there.</li>
+          <li><strong>From your own account:</strong> Antigravity's models are read with <code>agy models</code>, so your plan's models are the ones you see. Claude Code reports your plan; it has no command that lists models, so Orbyte shows its own list and says so.</li>
+          <li><strong>Fixed:</strong> a step set to Antigravity failed to start when area routing was off.</li>
+        </ul>
+        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.6" /></div>
+      </div>
+    </section>
+
     <section class="rel" id="v0-1-5">
       <div>
         <time datetime="2026-12-17">17 December 2026</time>
@@ -30,7 +47,7 @@ import Cta from '../components/Cta';
           <li><strong>Problem reports:</strong> crashes and freezes are noted on your PC, and Settings builds a redacted report. Nothing is sent on its own.</li>
           <li><strong>Updating:</strong> open Settings and press <strong>Check for updates</strong>, or turn on the check at start.</li>
         </ul>
-        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.5" /></div>
+        <p style="margin-top:22px"><a class="ghost-link" href="https://github.com/raj742133/Orbyte/releases/tag/v0.1.5" style="color:var(--on-dark)">The 0.1.5 release on GitHub</a></p>
       </div>
     </section>
 

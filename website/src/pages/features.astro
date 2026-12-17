@@ -13,7 +13,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
       ['Any model the CLI has', 'Pick a model from the list, or choose “Other model…” and type the id of a newer one. Orbyte passes it to the CLI, which decides whether it exists. Leave it on Default and you get whatever the CLI currently defaults to.'],
       ['Ask or Auto', 'Ask, the default, waits for your approval on every patch. Auto is opt-in for each run, bounded by time and tool calls, and offers “Undo this run” afterwards.'],
       ['Chats that branch', '“Fork from here” on any answer starts a new chat from that point. “Ask in side chat” opens a drawer for a quick question without derailing the main one.'],
-      ['Missions', 'A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout.'],
+      ['Missions', 'A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. Each step can run on any connected agent, with the models and efforts that agent’s account offers.'],
       ['Flight Recorder', 'Every run keeps a timeline of what was read, proposed, approved and run, with secrets redacted. “Timeline” puts a chat’s steps on a scrubber, with “Undo from here” on any message and “Fork from here” on any step.'],
       ['Context picker', 'While you type, files that match the request, by name, by what they contain and by what you changed in Git, show up under the box. A click adds one as @file.'],
       ['Mission templates', 'Five built-in recipes, such as upgrade a dependency or add tests, with fill-in fields. Save your own plans as templates too.'],
@@ -108,7 +108,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
   <div class="wrap">
     <header class="page-head">
       <h1>Features</h1>
-      <p class="lede">Everything in the 0.1.5 release, in plain words. Screenshots of the same features are on the <a href="/">home page</a>.</p>
+      <p class="lede">Everything in the 0.1.6 release, in plain words. Screenshots of the same features are on the <a href="/">home page</a>.</p>
     </header>
 
     {groups.map((g) => (
