@@ -428,3 +428,19 @@ async fn blames_lines_and_graphs_a_merge() {
     assert_eq!(graph[0].parents.len(), 2);
     assert!(graph[0].refs.contains(&"HEAD → main".to_string()));
 }
+
+#[tokio::test]
+async fn log_since_default_lists_only_this_branchs_commits() {
+    let t = temp();
+    let repo = t.path();
+    init(repo);
+    commit_file(repo, "a.txt", "one\n", "init");
+    let git = Git::new(repo);
+    assert!(git.log_since_default(None).await.unwrap().is_empty(), "no origin refs: nothing");
+    let ok = Command::new("git").args(["update-ref", "refs/remotes/origin/main", "HEAD"]).current_dir(repo).status().unwrap();
+    assert!(ok.success());
+    commit_file(repo, "b.txt", "two\n", "add b");
+    commit_file(repo, "c.txt", "three\n", "add c");
+    let subjects: Vec<String> = git.log_since_default(None).await.unwrap().into_iter().map(|c| c.subject).collect();
+    assert_eq!(subjects, vec!["add c", "add b"]);
+}

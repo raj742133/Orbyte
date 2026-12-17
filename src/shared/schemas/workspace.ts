@@ -72,7 +72,7 @@ export const GitDiscardResult = z.object({ ok: z.literal(true), discarded: z.num
 // G4: history, stash, conflicts.
 export const GitCommit = z.object({ hash: z.string(), short: z.string(), author: z.string(), date: z.string(), subject: z.string() }).strict();
 export const GitLog = z.object({ commits: z.array(GitCommit) }).strict();
-export const GitLogRequest = z.object({ limit: z.number().int().min(1).max(200).optional() }).strict();
+export const GitLogRequest = z.object({ limit: z.number().int().min(1).max(200).optional(), sinceDefault: z.boolean().optional() }).strict();
 export const GitBlame = z.object({ hash: z.string(), short: z.string(), author: z.string(), date: z.string(), summary: z.string(), uncommitted: z.boolean() }).strict();
 export const GitBlameRequest = z.object({ path: z.string().max(1024), line: z.number().int().min(1).max(10_000_000) }).strict();
 export const GitGraphCommit = z.object({ hash: z.string(), short: z.string(), parents: z.array(z.string()).max(64), author: z.string(), date: z.string(), refs: z.array(z.string()).max(20), subject: z.string() }).strict();

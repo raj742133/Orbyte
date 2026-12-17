@@ -119,3 +119,14 @@ test('Missions: a template fills the plan, and the plan can be saved as your own
   await page.getByRole('button', { name: 'Save as template' }).click();
   await expect(page.getByRole('combobox', { name: 'Template' }).locator('option', { hasText: 'Upgrade zod (yours)' })).toHaveCount(1);
 });
+
+test('Source control: the pull request form has a description that can be filled from the branch commits', async () => {
+  await page.keyboard.press('Control+Shift+p');
+  await page.getByRole('textbox', { name: 'Command' }).fill('Open Source Control');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /Pull requests & issues/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Pull request description' })).toBeVisible();
+  // The fixture has no origin, so there is no default branch to compare with; the form says so instead of guessing.
+  await page.getByRole('button', { name: "Fill from this branch's commits" }).click();
+  await expect(page.getByText('No commits on this branch that the default branch does not already have.')).toBeVisible();
+});

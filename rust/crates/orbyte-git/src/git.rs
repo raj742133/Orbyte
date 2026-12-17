@@ -761,8 +761,29 @@ impl Git {
     }
 
     pub async fn log(&self, limit: Option<i64>) -> AppResult<Vec<GitCommit>> {
+        self.log_range(limit, None).await
+    }
+
+    /// Commits on this branch that the remote's default branch (origin/HEAD, else origin/main or origin/master) does not
+    /// have. Empty when none of those exist.
+    pub async fn log_since_default(&self, limit: Option<i64>) -> AppResult<Vec<GitCommit>> {
+        for base in ["origin/HEAD", "origin/main", "origin/master"] {
+            let r = self.git(&["rev-parse".into(), "--verify".into(), "--quiet".into(), format!("{base}^{{commit}}")]).await?;
+            if r.success() {
+                return self.log_range(limit, Some(format!("{base}..HEAD"))).await;
+            }
+        }
+        Ok(vec![])
+    }
+
+    async fn log_range(&self, limit: Option<i64>, range: Option<String>) -> AppResult<Vec<GitCommit>> {
         let n = limit.filter(|&l| l != 0).unwrap_or(50).clamp(1, 200);
-        let r = self.git(&["log".to_string(), format!("-n{n}"), "--no-show-signature".into(), "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e".into()]).await?;
+        let mut args = vec!["log".to_string(), format!("-n{n}"), "--no-show-signature".into(), "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e".into()];
+        if let Some(r) = range {
+            args.push(r);
+            args.push("--".into());
+        }
+        let r = self.git(&args).await?;
         if !r.success() {
             return Ok(vec![]); // no commits yet
         }

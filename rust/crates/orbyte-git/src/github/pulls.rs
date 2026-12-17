@@ -26,6 +26,9 @@ pub struct PullItem {
     pub head: String,
     pub base: String,
     pub url: String,
+    /// CI on the head commit: "passed", "failed" or "pending"; absent when there are no checks or they could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -162,10 +165,42 @@ pub async fn list_pulls(http: &dyn Http, token: &str, r: &RepoRef, page: u32) ->
                 head: st(p.pointer("/head/ref"), 200),
                 base: st(p.pointer("/base/ref"), 200),
                 url,
+                checks: None,
             })
         })
-        .collect();
+        .collect::<Vec<_>>();
+    // CI status for the first few pull requests (one request each); a failure here leaves the status out.
+    let shas: Vec<String> = arr.iter().filter(|p| !link(p.get("html_url")).is_empty() && int(p.get("number")).is_some()).map(|p| st(p.pointer("/head/sha"), 64)).collect();
+    let mut items = items;
+    for (item, sha) in items.iter_mut().zip(shas).take(CHECKS_FOR) {
+        if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if let Ok(j) = call(http, token, &format!("/repos/{}/{}/commits/{sha}/check-runs?per_page=100", r.owner, r.repo), "reading checks", None).await {
+                item.checks = summarize_checks(&j);
+            }
+        }
+    }
     Ok(Page { items, more: arr.len() >= PER_PAGE })
+}
+
+const CHECKS_FOR: usize = 10;
+
+/// One word for a commit's check runs: any failure wins, then anything still running, else passed.
+pub fn summarize_checks(j: &Value) -> Option<String> {
+    let runs = j.get("check_runs")?.as_array()?;
+    if runs.is_empty() {
+        return None;
+    }
+    let mut pending = false;
+    for c in runs {
+        if c.get("status").and_then(Value::as_str) != Some("completed") {
+            pending = true;
+            continue;
+        }
+        if matches!(c.get("conclusion").and_then(Value::as_str), Some("failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure")) {
+            return Some("failed".into());
+        }
+    }
+    Some(if pending { "pending" } else { "passed" }.into())
 }
 
 pub async fn list_issues(http: &dyn Http, token: &str, r: &RepoRef, page: u32) -> AppResult<Page<IssueItem>> {
@@ -261,6 +296,16 @@ mod tests {
         assert_eq!(parse_github_remote("https://github.com.evil.example/me/proj"), None);
         assert_eq!(parse_github_remote("https://github.com/me/proj/../x"), None);
     }
+    #[test]
+    fn summarizes_check_runs() {
+        assert_eq!(summarize_checks(&json!({ "check_runs": [] })), None);
+        assert_eq!(summarize_checks(&json!([])), None);
+        let done = |c: &str| json!({ "status": "completed", "conclusion": c });
+        assert_eq!(summarize_checks(&json!({ "check_runs": [done("success"), done("skipped")] })).as_deref(), Some("passed"));
+        assert_eq!(summarize_checks(&json!({ "check_runs": [done("success"), { "status": "in_progress" }] })).as_deref(), Some("pending"));
+        assert_eq!(summarize_checks(&json!({ "check_runs": [{ "status": "queued" }, done("failure")] })).as_deref(), Some("failed"));
+    }
+
     #[test]
     fn error_mapping() {
         assert!(github_error(403, &json!({"message": "rate limit"}), "x").message.contains("rate limit"));

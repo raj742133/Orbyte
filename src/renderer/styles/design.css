@@ -2791,3 +2791,11 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 /* Missions: template picker above the plan box. */
 .mission-templates { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
 .mission-templates input.pill-select { min-width: 140px; padding: 4px 10px; font: inherit; color: inherit; }
+
+/* Source control: pull request description and CI status. */
+.pr-body { resize: vertical; min-height: 64px; }
+.pr-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pr-checks { margin-right: 6px; font-weight: 600; }
+.pr-checks-passed { color: var(--success, #3fb950); }
+.pr-checks-failed { color: var(--danger, #e5484d); }
+.pr-checks-pending { color: var(--warning, #d29922); }

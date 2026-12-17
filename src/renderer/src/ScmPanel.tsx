@@ -340,6 +340,16 @@ function GithubPanel() {
   const [more, setMore] = useState({ pulls: false, issues: false });
   const [pages, setPages] = useState({ pulls: 1, issues: 1 });
   const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  // A description from this branch's commits (the ones the default branch does not have). Editable before opening.
+  const fillFromCommits = async () => {
+    const r = await api.git.log({ limit: 50, sinceDefault: true });
+    if (!r.ok) return setNote(r.message);
+    if (!r.data.commits.length) return setNote('No commits on this branch that the default branch does not already have.');
+    const cs = [...r.data.commits].reverse();
+    if (!title.trim()) setTitle(cs.length === 1 ? cs[0]!.subject : cs[cs.length - 1]!.subject);
+    setBody(`## Changes\n\n${cs.map((c) => `- ${c.subject}`).join('\n')}\n`);
+  };
   const [draft, setDraft] = useState(true);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -376,11 +386,12 @@ function GithubPanel() {
   }, [open]);
   const create = async () => {
     setBusy(true);
-    const r = await api.github.createPull({ title: title.trim(), draft });
+    const r = await api.github.createPull({ title: title.trim(), draft, ...(body.trim() ? { body: body.trim() } : {}) });
     setBusy(false);
     if (!r.ok) return setNote(r.message);
     if (r.data.cancelled) return setNote('Cancelled.');
     setTitle('');
+    setBody('');
     setNote('Pull request opened.');
     if (r.data.url) void openItem(r.data.url);
     void load();
@@ -395,9 +406,15 @@ function GithubPanel() {
       {open && (
         <>
           <input className="scm-message" aria-label="Pull request title" placeholder="Title for a new pull request from this branch" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <label className="small">
-            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} /> Draft
-          </label>
+          <textarea className="scm-message pr-body" aria-label="Pull request description" placeholder="Description (optional)" rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+          <div className="pr-tools">
+            <button type="button" className="linklike small" onClick={() => void fillFromCommits()}>
+              Fill from this branch's commits
+            </button>
+            <label className="small">
+              <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} /> Draft
+            </label>
+          </div>
           <button type="button" className="scm-commit" disabled={busy || !title.trim()} onClick={() => void create()}>
             Open pull request
           </button>
@@ -409,6 +426,11 @@ function GithubPanel() {
                   #{p.number} {p.title}
                 </button>
                 <span className="scm-dir">
+                  {p.checks ? (
+                    <span className={`pr-checks pr-checks-${p.checks}`} title={`CI checks: ${p.checks}`}>
+                      {p.checks === 'passed' ? '✓ checks' : p.checks === 'failed' ? '✗ checks' : '… checks'}
+                    </span>
+                  ) : null}
                   {p.draft ? 'draft · ' : ''}
                   {p.author}
                 </span>

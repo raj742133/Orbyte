@@ -134,6 +134,9 @@ fn branch_name(n: &str) -> AppResult<String> {
 struct LimitReq {
     #[serde(default)]
     limit: Option<i64>,
+    /// Only commits not on the remote's default branch (what a pull request from this branch would contain).
+    #[serde(default)]
+    since_default: bool,
 }
 
 #[derive(Deserialize)]
@@ -276,7 +279,8 @@ fn register_git(r: &mut Router) {
         if q.limit.is_some_and(|l| !(1..=200).contains(&l)) {
             return Err(AppError::validation("Invalid request at limit"));
         }
-        Ok(json!({ "commits": git_for(&ctx)?.log(q.limit).await? }))
+        let g = git_for(&ctx)?;
+        Ok(json!({ "commits": if q.since_default { g.log_since_default(q.limit).await? } else { g.log(q.limit).await? } }))
     });
     r.add("git:show", Perm::Read, |ctx: Ctx, q: ShowReq| async move { git_for(&ctx)?.show(&q.hash).await });
     r.add("git:blame", Perm::Read, |ctx: Ctx, q: BlameReq| async move {
