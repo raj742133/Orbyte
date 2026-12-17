@@ -12,6 +12,7 @@ pub mod stream;
 pub mod todo;
 pub mod usage_history;
 pub mod chat_import;
+pub mod scratch;
 pub mod util;
 pub mod validate;
 pub mod ws;

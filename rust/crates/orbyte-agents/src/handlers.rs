@@ -263,6 +263,13 @@ struct TaskIdReq {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct CheckReq {
+    task_id: String,
+    patch_id: String,
+    checks: Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ImportReq {
     /// A file made by "Export chat" (tasks:export) on this or another PC.
     data: Value,
@@ -642,6 +649,32 @@ pub fn register(r: &mut Router) {
         broker(&ctx.services).preview(&req.task_id, &req.patch_id)
     });
 
+    // "Check before approving": the project's checks on a scratch copy with the waiting change applied.
+    r.add("approvals:check", Perm::Write, |ctx: Ctx, req: CheckReq| async move {
+        uuid_field("taskId", &req.task_id)?;
+        uuid_field("patchId", &req.patch_id)?;
+        if req.checks.is_empty() || req.checks.len() > 4 || req.checks.iter().any(|c| !crate::proof::CHECK_IDS.contains(&c.as_str())) {
+            return Err(AppError::validation("Invalid request at checks: 1-4 of lint, typecheck, test, build"));
+        }
+        let root = ctx.services.root(&ctx.project_id).ok_or_else(|| AppError::new(ErrorCode::NoWorkspace, "Open a folder before running checks"))?;
+        let pv = broker(&ctx.services).preview(&req.task_id, &req.patch_id)?;
+        let p = proofs(&ctx.services).lock().entry(ctx.project_id.clone()).or_insert_with(|| Arc::new(Proof::default())).clone();
+        if p.active() {
+            return Err(AppError::busy("Checks are already running."));
+        }
+        let (path, proposed) = (pv.path.clone(), pv.proposed);
+        let scratch = tokio::task::spawn_blocking(move || crate::scratch::make(&root, &path, &proposed)).await.map_err(AppError::internal)??;
+        let result = p.run(&scratch.dir, &req.checks).await;
+        let _ = tokio::task::spawn_blocking(move || drop(scratch)).await;
+        let mut result = result?;
+        result.dirty = Some(true); // the scratch copy is never a clean commit
+        let _ = recorder(&ctx.services).append(
+            &req.task_id,
+            Append::new("patch.checked", format!("Checks with the change to {} applied: {}", pv.path, result.verdict)).payload(json!({ "patchId": req.patch_id, "path": pv.path, "verdict": result.verdict, "counts": result.counts })),
+        );
+        Ok(result)
+    });
+
     // proof:*
     r.add("proof:run", Perm::Write, |ctx: Ctx, req: ProofRunReq| async move {
         if req.checks.is_empty() || req.checks.len() > 4 || req.checks.iter().any(|c| !crate::proof::CHECK_IDS.contains(&c.as_str())) {
@@ -759,7 +792,7 @@ mod tests {
         for ch in [
             "providers:list", "providers:add", "providers:remove", "providers:setEnabled", "providers:route", "tasks:list", "tasks:search", "tasks:fork", "tasks:external", "tasks:searchExternal", "tasks:events",
             "tasks:export", "tasks:import", "tasks:delete", "tasks:rename", "tasks:run", "tasks:cancel", "tasks:undo", "tasks:compact", "proof:run", "proof:history", "proof:shots", "testing:agyStatus", "testing:agySet",
-            "approvals:pending", "approvals:decide", "approvals:preview",
+            "approvals:pending", "approvals:decide", "approvals:preview", "approvals:check",
         ] {
             assert!(r.has(ch), "{ch}");
         }
@@ -811,6 +844,8 @@ mod tests {
         let u = "00000000-0000-4000-8000-000000000001";
         assert_eq!(call(&r, &s, "approvals:decide", json!({ "taskId": u, "patchId": u, "decision": "approve" })).await["code"], "NOT_FOUND");
         assert_eq!(call(&r, &s, "approvals:decide", json!({ "taskId": u, "patchId": u, "decision": "maybe" })).await["code"], "VALIDATION");
+        assert_eq!(call(&r, &s, "approvals:check", json!({ "projectId": "p1", "taskId": u, "patchId": u, "checks": ["test"] })).await["code"], "NOT_FOUND");
+        assert_eq!(call(&r, &s, "approvals:check", json!({ "projectId": "p1", "taskId": u, "patchId": u, "checks": ["deploy"] })).await["code"], "VALIDATION");
 
         // Proof history and shots accept an absent request.
         assert_eq!(call(&r, &s, "proof:history", Value::Null).await["data"], json!([]));

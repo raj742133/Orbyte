@@ -21,11 +21,14 @@ export function SideChat({
   providerId: initialProvider,
   Text,
   initialPrompt = '',
+  autoSend = false,
   onClose,
   onBringBack,
 }: {
   /** Text moved over from the main composer (Ctrl+Shift+Enter). */
   initialPrompt?: string;
+  /** Send the initial prompt at once (Second opinion). */
+  autoSend?: boolean;
   api: Api;
   sideId: string;
   /** Runnable providers (Claude Code / Antigravity), as in the main composer. */
@@ -82,6 +85,14 @@ export function SideChat({
     if (r.ok) setPrompt('');
     await load();
   };
+  const autoSent = useRef(false);
+  useEffect(() => {
+    if (!autoSend || autoSent.current || events === null || !selected || !initialPrompt.trim()) return;
+    autoSent.current = true;
+    void send();
+    // send once, when the side chat has loaded
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSend, events, selected]);
 
   return (
     <aside className="side-chat" role="complementary" aria-label="Side chat" data-testid="side-chat">

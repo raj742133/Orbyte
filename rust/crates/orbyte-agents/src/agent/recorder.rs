@@ -20,12 +20,12 @@ const OPEN: [&str; 3] = ["queued", "running", "awaiting-approval"];
 const NEED: &str = "The Flight Recorder is unavailable in safe mode, so agent tasks cannot run";
 
 /// Every recorded event type (shared/schemas/agent.ts `EventType`).
-pub const EVENT_TYPES: [&str; 32] = [
+pub const EVENT_TYPES: [&str; 34] = [
     "task.created", "user.message", "task.undone", "checkpoint.not-persisted", "task.status", "task.interrupted", "model.response", "patch.prepared",
     "patch.rejected-by-engine", "approval.requested", "approval.granted", "approval.rejected", "approval.partial", "patch.applied", "patch.failed",
     "patch.expired", "provider.run", "provider.switched", "route.decided", "route.fallback", "skills.used", "attachments.added", "agent.direct-edit",
     "context.supplied", "context.external-change", "context.open-file", "context.compacted", "context.compact-failed", "fork.created", "fork.resumed",
-    "chat.side", "error",
+    "chat.side", "chat.imported", "patch.checked", "error",
 ];
 
 /// Redacts known secret patterns and registered values in every string, and the whole value of secret-named keys.

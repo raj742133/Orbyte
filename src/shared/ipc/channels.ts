@@ -201,6 +201,7 @@ export const CHANNELS = [
   'approvals:pending',
   'approvals:decide',
   'approvals:preview',
+  'approvals:check',
   'ide:status',
   'ide:selection',
   'ide:atMention',

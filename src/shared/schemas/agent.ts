@@ -42,6 +42,10 @@ export const EventType = z.enum([
   'fork.resumed',
   /** "Ask in side chat": the quoted text the side question is about. */
   'chat.side',
+  /** A chat file exported on another PC was imported as this chat. */
+  'chat.imported',
+  /** Checks ran on a scratch copy with a waiting change applied ("Check before approving"). */
+  'patch.checked',
   'error',
 ]);
 export type EventType = z.infer<typeof EventType>;

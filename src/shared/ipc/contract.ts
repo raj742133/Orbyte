@@ -58,7 +58,7 @@ import { WebBounds, WebClear, WebEmpty, WebGo, WebNav, WebState, WebTabAction } 
 import { ChromeEmpty, ChromeGo, ChromeInput, ChromeNav, ChromeOpen, ChromeState, ChromeTab } from '../schemas/chrome';
 import { VoiceAudio, VoiceEmpty, VoiceStatus } from '../schemas/voice';
 import { PreviewDevice, PreviewDevtools, PreviewEmpty, PreviewFind, PreviewGo, PreviewInspect, PreviewInspectResult, PreviewNav, PreviewOpen, PreviewFullscreen, PreviewShot, PreviewStatus, PreviewTab, PreviewZoom } from '../schemas/preview';
-import { ProofHistoryRequest, ProofResult, ProofRunRequest, ProofShots, ProofShotsRequest } from '../schemas/proof';
+import { ProofCheckId, ProofHistoryRequest, ProofResult, ProofRunRequest, ProofShots, ProofShotsRequest } from '../schemas/proof';
 import { MissionApplyResult, MissionCheckRequest, MissionCheckResult, MissionDiscardResult, MissionIdRequest, MissionList, MissionNodeRef, MissionReview, MissionRouteRequest, MissionRouteResult, MissionSetNodeAgentRequest, MissionStarted, MissionStartRequest, MissionStatus } from '../schemas/mission';
 import { LocalSkillList, ClaudeItemList, ClaudeItemText, ClaudeToggles, ClaudeTogglesChange, SkillInspectRequest, SkillInstallRequest, SkillList, SkillPreview, SkillRef, SkillSetEnabledRequest } from '../schemas/skills';
 import { ContextDecideRequest, ContextDeleteRequest, ContextFileRequest, ContextHistoryEntry, ContextInitRequest, ContextInjection, ContextPreviewRequest, ContextProposal, ContextProposalsResult, ContextProposeRequest, ContextReadResult, ContextRestoreRequest, ContextStatus, HookInstallRequest, HookStatus, HookUninstallResult, DraftInfo, DraftInfoRequest, DraftRunRequest, InboxResult, OutsideChanges, ProjectionApplyRequest, ProjectionItem, ProjectionPlan } from '../schemas/context';
@@ -359,6 +359,7 @@ export const CONTRACT = {
   // A decision lets a staged patch reach disk, so it is a write.
   'approvals:decide': { request: ApprovalDecisionRequest, response: z.null(), permission: 'write' },
   // Reads the waiting patch's base and proposed text for the in-editor diff; only patches still waiting in the broker.
+  'approvals:check': { request: scoped(ApprovalPreviewRequest.extend({ checks: z.array(ProofCheckId).min(1).max(4) })), response: ProofResult, permission: 'write' },
   'approvals:preview': { request: ApprovalPreviewRequest, response: ApprovalPreview, permission: 'read' },
   // Claude Code IDE bridge (src/main/ide-bridge). Selection and @-mention send the open file to connected CLI sessions.
   'ide:status': { request: NoArgs, response: IdeStatus, permission: 'read' },

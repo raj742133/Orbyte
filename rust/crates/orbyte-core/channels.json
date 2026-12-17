@@ -801,6 +801,10 @@
    "perm": "write"
   },
   {
+   "name": "approvals:check",
+   "perm": "write"
+  },
+  {
    "name": "approvals:preview",
    "perm": "read"
   },

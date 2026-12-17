@@ -7,6 +7,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import { useDictation } from './dictation';
 import { RunTimeline } from './RunTimeline';
 import { ContextSuggest } from './ContextSuggest';
+import { PatchChecks, secondOpinionPrompt } from './PatchChecks';
 import { downloadJson, exportFileName, MAX_IMPORT_BYTES, parseExport } from './chat-transfer';
 import type { OrbyteBridge, UsageEvent } from '../../shared/ipc/api';
 import type { AgentEvent, PatchArtifact, TaskRun } from '../../shared/schemas/agent';
@@ -349,7 +350,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function PatchCard({ patch, pending, busy, onDecide, onReview }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject', keep?: number[]) => void; onReview?: () => void }) {
+function PatchCard({ patch, pending, busy, onDecide, onReview, checks }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject', keep?: number[]) => void; onReview?: () => void; checks?: ReactNode }) {
   const lines = patch.diff.split(String.fromCharCode(10));
   // Per-change accept or skip: each run of changed lines is one block.
   const blocks = useMemo(() => {
@@ -400,6 +401,7 @@ function PatchCard({ patch, pending, busy, onDecide, onReview }: { patch: PatchA
           ))}
         </ol>
       ) : null}
+      {pending ? checks : null}
       {pending && (
         <div className="msg-card-actions">
           <Button
@@ -650,7 +652,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     };
   }, [optsOpen, histOpen]);
   // Side chat drawer ("Ask in side chat"): the side chat's id, and text moved over from the main composer.
-  const [side, setSide] = useState<{ id: string; prompt: string } | null>(null);
+  const [side, setSide] = useState<{ id: string; prompt: string; providerId?: string; autoSend?: boolean } | null>(null);
   const [compacting, setCompacting] = useState(false);
   // A short note under one chat (fork made, compaction done); shown only while that chat is open.
   const [note, setNote] = useState<{ taskId: string; text: string } | null>(null);
@@ -1005,6 +1007,22 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     if (!r.ok) return;
     saveSideChat(r.data.id, open);
     setSide({ id: r.data.id, prompt: carry });
+    await refresh();
+  };
+
+  /** "Second opinion": a side chat where the other agent (when both are connected) reviews this diff, sent at once. */
+  const secondOpinion = async (p: PatchArtifact) => {
+    if (!open) return;
+    const mine = agentKindOf(selected);
+    const other = providers.find((x) => agentKindOf(x) !== mine) ?? selected;
+    if (!other) return;
+    setBusy(true);
+    const r = await api.tasks.fork({ taskId: open, side: true, quote: quoteOf(`Proposed change to ${p.path}:\n${p.diff}`) });
+    setBusy(false);
+    setError(r.ok ? null : r.message);
+    if (!r.ok) return;
+    saveSideChat(r.data.id, open);
+    setSide({ id: r.data.id, prompt: secondOpinionPrompt(p.path), providerId: other.id, autoSend: true });
     await refresh();
   };
 
@@ -1476,6 +1494,16 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                                 window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { projectId: myProjectId, area: 'editor' } }));
                                 openReview({ projectId: myProjectId, taskId: item.taskId, patchId: p.id, path: p.path });
                               }}
+                              checks={
+                                item ? (
+                                  <PatchChecks
+                                    taskId={item.taskId}
+                                    patchId={p.id}
+                                    busy={busy}
+                                    onSecondOpinion={() => void secondOpinion(p)}
+                                  />
+                                ) : undefined
+                              }
                             />
                           );
                         })}
@@ -1581,9 +1609,10 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             api={api}
             sideId={side.id}
             providers={providers}
-            providerId={providerId}
+            providerId={side.providerId ?? providerId}
             Text={RichText}
             initialPrompt={side.prompt}
+            autoSend={side.autoSend}
             onClose={() => setSide(null)}
             onBringBack={(draft) => {
               setPrompt((cur) => `${cur}${cur && !/\n$/.test(cur) ? '\n\n' : ''}${draft}`.slice(0, 8000));
