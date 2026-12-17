@@ -2,6 +2,7 @@
 // Context column (current file, project, the fixed tool policy, approvals and chat history).
 // Everything shown here (prompts, paths, diffs, messages) is rendered as text only. Approve/Reject/Delete go
 // through the validated IPC contract; main decides what happens.
+import { QueuedBanner, QueueRunButton, useQueuedRun } from './QueuedRun';
 import { Button } from '@astryxdesign/core/Button';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDictation } from './dictation';
@@ -921,6 +922,18 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
     if (!active && hasFolder) void runTask();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prompt]);
+  // "Run later" (for example when the usage limit resets): the message waits in the box, then runs as if sent.
+  const queuedRun = useQueuedRun(
+    `chat:${myProjectId}`,
+    (text) => {
+      if (prompt.trim() === text.trim()) void runTask();
+      else {
+        sendQueued.current = true;
+        setPrompt(text);
+      }
+    },
+    (text) => setPrompt((p) => (p.trim() ? p : text)),
+  );
   const runTask = async () => {
     const cli: AgentCli = selected?.kind === 'agent-cli' ? 'agy' : 'claude';
     if (!providerId || !selected) {
@@ -1656,6 +1669,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
             ) : null}
           </section>
         ) : null}
+        {queuedRun.queued ? <QueuedBanner queued={queuedRun.queued} what="This message runs" onCancel={queuedRun.cancel} /> : null}
         <form
           className="composer"
           aria-label={open ? 'Follow-up' : 'New task'}
@@ -1958,9 +1972,12 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 <Icon name="square" />
               </button>
             ) : (
+              <>
+              <QueueRunButton kind={selected?.kind === 'agent-cli' ? 'agent-cli' : selected?.kind === 'claude-code' ? 'claude-code' : undefined} what="Run" disabled={!prompt.trim() || !!queuedRun.queued} onQueue={(at) => queuedRun.queue(at, prompt.trim())} />
               <button type="submit" className="icon-btn primary send" aria-label="Run" title={active ? 'Run (another chat is still working, so this one waits its turn)' : 'Run'} disabled={busy || (!prompt.trim() && !attached.length) || attaching > 0 || (attached.length > 0 && !!selected && !canSee(selected))}>
                 <Icon name="send" />
               </button>
+              </>
             )}
           </div>
           </div>

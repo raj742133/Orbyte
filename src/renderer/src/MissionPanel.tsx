@@ -3,7 +3,8 @@
 // All privileged work and every confirmation happen in the main process; this panel only shows state.
 import { Button } from '@astryxdesign/core/Button';
 import { useCallback, useEffect, useState } from 'react';
-import { useApi } from './project-api';
+import { useApi, useProjectId } from './project-api';
+import { QueuedBanner, QueueRunButton, useQueuedRun } from './QueuedRun';
 import { Icon } from './icons';
 import type { MissionStatus, NodeRoute } from '../../shared/schemas/mission';
 import { AGY_EFFORTS } from '../../shared/agy-models';
@@ -99,9 +100,9 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
     void refresh();
   };
 
-  const parse = (): unknown | null => {
+  const parse = (from = text): unknown | null => {
     try {
-      return JSON.parse(text);
+      return JSON.parse(from);
     } catch {
       setNote('The plan is not valid JSON.');
       return null;
@@ -113,8 +114,8 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
     const r = await api.missions.check({ plan: plan as never });
     setNote(!r.ok ? r.message : r.data.ok ? `Plan is valid. Order: ${r.data.order.join(' → ')}` : r.data.errors.join(' '));
   };
-  const start = async () => {
-    const plan = parse();
+  const start = async (from = text) => {
+    const plan = parse(from);
     if (!plan || !providerId) return setNote(providerId ? null : 'Connect an agent in the Assistant first.');
     setBusy(true);
     const r = await api.missions.start({ providerId, plan: plan as never });
@@ -122,6 +123,17 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
     setNote(r.ok ? `Started ${r.data.missionId}` : r.message);
     void refresh();
   };
+  // "Start later", for example when the usage limit resets. Starting still asks you to confirm, as it always does.
+  const projectId = useProjectId();
+  const queuedStart = useQueuedRun(
+    `mission:${projectId}`,
+    (planText) => {
+      setText(planText);
+      void start(planText);
+    },
+    (planText) => setText(planText),
+  );
+  const startKind = providers.find((p) => p.id === providerId)?.kind;
   const review = async (missionId: string, nodeId: string) => {
     const r = await api.missions.review({ missionId, nodeId });
     if (r.ok) setDiff({ key: `${missionId}/${nodeId}`, patch: r.data.patch, truncated: r.data.truncated });
@@ -227,7 +239,9 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
           <div className="mission-actions">
             <Button variant="secondary" label="Check plan" onClick={() => void check()} />
             <Button variant="primary" label={busy ? 'Starting…' : 'Start mission'} onClick={() => void start()} isDisabled={busy} />
+            <QueueRunButton kind={startKind === 'agent-cli' ? 'agent-cli' : startKind === 'claude-code' ? 'claude-code' : undefined} what="Start" disabled={busy || !!queuedStart.queued} onQueue={(at) => queuedStart.queue(at, text)} />
           </div>
+          {queuedStart.queued ? <QueuedBanner queued={queuedStart.queued} what="This mission starts (you confirm it then)" onCancel={queuedStart.cancel} /> : null}
           {note ? <p className="small" role="status" data-testid="mission-note">{note}</p> : null}
           {pending.length > 0 ? (
             <div className="mission-card" data-testid="mission-approvals">
