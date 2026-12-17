@@ -33,6 +33,10 @@
    "perm": "read"
   },
   {
+   "name": "app:prepareUpdate",
+   "perm": "write"
+  },
+  {
    "name": "app:installUpdate",
    "perm": "write"
   },

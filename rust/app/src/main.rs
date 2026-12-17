@@ -171,12 +171,18 @@ fn main() {
     app.run(|app, e| {
         if let RunEvent::Exit = e {
             let services = app.state::<AppState>().services.clone();
+            let after = services.clone();
             tauri::async_runtime::block_on(async move {
                 // Like Electron's before-quit: no terminal shell or agent run outlives the app.
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(5), orbyte_workspace::pty::kill_everything(&services)).await;
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(5), orbyte_agents::cancel_all(&services)).await;
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(5), orbyte_web::shutdown(&services)).await;
             });
+            // Background update (opt-in): a downloaded, checksum-verified installer runs silently once Orbyte is gone.
+            // The installer waits for orbyte.exe to be released before replacing it.
+            if let Some(installer) = orbyte_app_services::installer_for_exit(&after, &orbyte_app_services::app_version(&after)) {
+                let _ = orbyte_app_services::update::start_installer(&installer, true);
+            }
         }
     });
 }

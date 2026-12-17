@@ -197,14 +197,13 @@ message from your changes. It is only a draft: you press Commit.
 | **SmartScreen** | Not code-signed yet, so Windows may say *unknown publisher*: **More info → Run anyway**. The SHA-256 is in the [release notes](https://github.com/raj742133/Orbyte/releases/latest). |
 | **Agents** | Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and/or the Antigravity CLI and sign in to them. Orbyte finds them by itself. |
 | **Your data** | Settings, chats and project memory live in `%APPDATA%\orbyte-ide` on your PC. Secrets are encrypted with Windows DPAPI. Uninstalling keeps them. |
-| **Updates** | **Settings → Check for updates** asks GitHub for a newer release; **Install** downloads it, asks once more, and runs it. Nothing happens until you press the button. |
+| **Updates** | **Settings → Check for updates** asks GitHub for a newer release; **Install** downloads it, checks it against the SHA-256 GitHub publishes, asks once more, and runs it. Opt-in: **Download updates in the background** does the download and check on its own and installs quietly when you close Orbyte. |
 
 ### Not there yet
 
 - **Code signing:** the installer is unsigned, hence the SmartScreen prompt.
 - **Windows only:** the code is cross-platform Rust, but only Windows builds are made and tested.
 - **Codex and Hugging Face models:** planned. Gradio/ZeroGPU providers are recognised but cannot run tasks yet.
-- **Silent updates:** Orbyte can check for a new version at start (Settings, off by default) and shows a badge. *Install update* downloads the installer, checks it against the SHA-256 GitHub publishes, and runs it; it does not yet update in the background.
 
 ## Build from source
 

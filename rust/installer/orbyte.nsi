@@ -58,6 +58,18 @@ FunctionEnd
 
 Section "Orbyte" SecMain
   SetOutPath "$INSTDIR"
+  ; An update started by Orbyte runs while Orbyte is still closing: wait (up to 15 s) until orbyte.exe can be removed,
+  ; so it is replaced rather than failing on a locked file.
+  StrCpy $1 0
+  wait_for_orbyte:
+    ClearErrors
+    Delete "$INSTDIR\orbyte.exe"
+    IfErrors 0 orbyte_free
+    IntOp $1 $1 + 1
+    IntCmp $1 60 orbyte_free
+    Sleep 250
+    Goto wait_for_orbyte
+  orbyte_free:
   File "${SRC}\orbyte.exe"
   File "${SRC}\sherpa-onnx-c-api.dll"
   File "${SRC}\onnxruntime.dll"

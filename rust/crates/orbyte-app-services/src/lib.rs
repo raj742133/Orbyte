@@ -251,6 +251,28 @@ struct AppInfo {
 }
 
 #[derive(Serialize)]
+struct UpdatePrepared {
+    ready: bool,
+    version: Option<String>,
+    note: String,
+}
+
+/// The installer to run when Orbyte closes: only with "Download updates in the background" on, and only a ready
+/// installer for a newer version whose file still matches the checked SHA-256.
+pub fn installer_for_exit(services: &orbyte_core::Services, current: &str) -> Option<PathBuf> {
+    let s = settings::normalize(&services.settings.get());
+    if s.get("updateDownload").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    update::ready_installer(&services.user_data.join("updates"), current).map(|(_, p)| p)
+}
+
+/// The version string this build reports (for `installer_for_exit`).
+pub fn app_version(services: &orbyte_core::Services) -> String {
+    state(services).version.read().clone()
+}
+
+#[derive(Serialize)]
 struct UpdateStarted {
     started: bool,
     note: String,
@@ -397,6 +419,42 @@ fn register_app(r: &mut Router) {
         Ok(update::check_for_update(&version, http.as_ref()).await)
     });
 
+    // Background update (opt-in setting): download and verify the newer installer now; it runs when Orbyte closes.
+    // Nothing is installed here and no dialog is shown.
+    r.add("app:prepareUpdate", Perm::Write, |ctx: Ctx, _: Empty| async move {
+        let on = settings::normalize(&ctx.services.settings.get()).get("updateDownload").and_then(Value::as_bool) == Some(true);
+        if !on {
+            return Ok(UpdatePrepared { ready: false, version: None, note: "Background download is off (Settings, Updates).".into() });
+        }
+        let st = state(&ctx.services);
+        let (version, http) = (st.version.read().clone(), st.http.read().clone());
+        let dir = ctx.services.user_data.join("updates");
+        let Some((latest, asset)) = update::latest_installer(&version, http.as_ref()).await else {
+            update::clear_ready(&dir);
+            return Ok(UpdatePrepared { ready: false, version: None, note: "You have the latest version.".into() });
+        };
+        let d = dir.clone();
+        let cur = version.clone();
+        if let Some((v, _)) = blocking(move || update::ready_installer(&d, &cur)).await? {
+            if v == latest {
+                return Ok(UpdatePrepared { ready: true, version: Some(latest), note: "Ready: it installs when you close Orbyte.".into() });
+            }
+        }
+        let Some(sha) = asset.sha256.clone() else {
+            return Ok(UpdatePrepared { ready: false, version: Some(latest), note: "The release lists no checksum, so it was not downloaded.".into() });
+        };
+        match update::download_installer(&asset, &dir).await {
+            Ok(file) => {
+                let rec = update::ReadyUpdate { version: latest.clone(), file: file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), sha256: sha };
+                if let Err(e) = update::mark_ready(&dir, &rec) {
+                    return Ok(UpdatePrepared { ready: false, version: Some(latest), note: clip(&format!("Downloaded, but could not be marked ready: {e}"), 300) });
+                }
+                Ok(UpdatePrepared { ready: true, version: Some(latest), note: "Downloaded and checked. It installs when you close Orbyte.".into() })
+            }
+            Err(e) => Ok(UpdatePrepared { ready: false, version: Some(latest), note: clip(&e, 300) }),
+        }
+    });
+
     // Install update: only on this click, only this repository's release installer, and only after a native yes.
     r.add("app:installUpdate", Perm::Write, |ctx: Ctx, _: Empty| async move {
         let st = state(&ctx.services);
@@ -416,11 +474,21 @@ fn register_app(r: &mut Router) {
         if !yes {
             return Ok(UpdateStarted { started: false, note: "Cancelled.".into() });
         }
-        let file = match update::download_installer(&asset, &ctx.services.user_data.join("updates")).await {
-            Ok(f) => f,
-            Err(e) => return Ok(UpdateStarted { started: false, note: clip(&e, 300) }),
+        // A background download that is ready for this version (and still matches its checksum) is used as is.
+        let dir = ctx.services.user_data.join("updates");
+        let (d, cur) = (dir.clone(), version.clone());
+        let ready = blocking(move || update::ready_installer(&d, &cur)).await?.filter(|(v, _)| *v == latest).map(|(_, p)| p);
+        let file = match ready {
+            Some(f) => f,
+            None => match update::download_installer(&asset, &dir).await {
+                Ok(f) => f,
+                Err(e) => return Ok(UpdateStarted { started: false, note: clip(&e, 300) }),
+            },
         };
-        let spawned = orbyte_core::process::command(&file.to_string_lossy(), Vec::<String>::new()).spawn();
+        update::clear_ready_record(&dir);
+        // std, not orbyte_core::process::command: that one kills the child when its handle is dropped, and the
+        // installer must outlive this handler and Orbyte itself.
+        let spawned = update::start_installer(&file, false);
         if let Err(e) = spawned {
             return Ok(UpdateStarted { started: false, note: clip(&format!("Downloaded to {}, but it could not be started: {e}", file.display()), 300) });
         }

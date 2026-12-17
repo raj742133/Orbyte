@@ -191,6 +191,62 @@ pub async fn download_installer(asset: &UpdateAsset, dir: &Path) -> Result<PathB
     }
 }
 
+/// A downloaded, verified installer waiting for Orbyte to close (`updates/ready.json`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct ReadyUpdate {
+    pub version: String,
+    pub file: String,
+    pub sha256: String,
+}
+const READY: &str = "ready.json";
+
+pub fn mark_ready(dir: &Path, r: &ReadyUpdate) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(READY), serde_json::to_vec(r).unwrap_or_default())
+}
+/// Starts the installer detached from Orbyte (it keeps running after Orbyte exits). `silent` passes /S.
+pub fn start_installer(file: &Path, silent: bool) -> std::io::Result<()> {
+    let mut cmd = std::process::Command::new(file);
+    if silent {
+        cmd.arg("/S");
+    }
+    cmd.spawn().map(|_| ())
+}
+
+/// Forgets the ready record but keeps the file (the installer is about to run from it).
+pub fn clear_ready_record(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join(READY));
+}
+pub fn clear_ready(dir: &Path) {
+    if let Ok(r) = serde_json::from_slice::<ReadyUpdate>(&std::fs::read(dir.join(READY)).unwrap_or_default()) {
+        if is_plain_name(&r.file) {
+            let _ = std::fs::remove_file(dir.join(&r.file));
+        }
+    }
+    let _ = std::fs::remove_file(dir.join(READY));
+}
+fn is_plain_name(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 120 && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) && n.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// The ready installer, if there is one for a version newer than `current` and the file on disk still has the
+/// SHA-256 that was checked at download. Anything else (older, missing, changed) is cleared and None returned.
+pub fn ready_installer(dir: &Path, current: &str) -> Option<(String, PathBuf)> {
+    let raw = std::fs::read(dir.join(READY)).ok()?;
+    let ok = serde_json::from_slice::<ReadyUpdate>(&raw).ok().and_then(|r| {
+        if !is_plain_name(&r.file) || compare_versions(&r.version, current) <= 0 {
+            return None;
+        }
+        let path = dir.join(&r.file);
+        let bytes = std::fs::read(&path).ok()?;
+        (hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) == r.sha256).then_some((r.version, path))
+    });
+    if ok.is_none() {
+        clear_ready(dir);
+    }
+    ok
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -290,5 +346,32 @@ mod real_tests {
         assert!(e.contains("does not match"), "{e}");
         assert!(!dir.join(&bad.name).exists(), "a mismatching download is deleted");
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn a_ready_installer_is_used_only_while_newer_and_unchanged() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let bytes = b"installer bytes";
+        std::fs::write(dir.join("Orbyte-Setup.exe"), bytes).unwrap();
+        let sha = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(bytes));
+        let rec = ReadyUpdate { version: "0.1.8".into(), file: "Orbyte-Setup.exe".into(), sha256: sha.clone() };
+        mark_ready(dir, &rec).unwrap();
+        assert_eq!(ready_installer(dir, "0.1.7"), Some(("0.1.8".into(), dir.join("Orbyte-Setup.exe"))));
+        // Already on that version (or newer): cleared.
+        assert_eq!(ready_installer(dir, "0.1.8"), None);
+        assert!(!dir.join("ready.json").exists() && !dir.join("Orbyte-Setup.exe").exists());
+        // Changed on disk after the check: cleared, not run.
+        std::fs::write(dir.join("Orbyte-Setup.exe"), b"something else").unwrap();
+        mark_ready(dir, &rec).unwrap();
+        assert_eq!(ready_installer(dir, "0.1.7"), None);
+        assert!(!dir.join("Orbyte-Setup.exe").exists());
+        // A record pointing outside the folder is refused (and nothing outside is touched).
+        std::fs::write(d.path().join("keep.txt"), b"x").unwrap();
+        mark_ready(dir, &ReadyUpdate { version: "9.9.9".into(), file: "../keep.txt".into(), sha256: sha }).unwrap();
+        assert_eq!(ready_installer(dir, "0.1.7"), None);
+        assert!(d.path().join("keep.txt").exists());
+        // No record at all.
+        assert_eq!(ready_installer(dir, "0.1.7"), None);
     }
 }

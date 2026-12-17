@@ -552,7 +552,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
               </div>
             </div>
           )}
-          <UpdateBadge enabled={settings.updateCheck} />
+          <UpdateBadge enabled={settings.updateCheck || settings.updateDownload} download={settings.updateDownload} />
           <button
             type="button"
             className="icon-btn ghost voice-btn"

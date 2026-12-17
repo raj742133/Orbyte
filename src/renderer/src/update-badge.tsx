@@ -1,6 +1,7 @@
 // Opt-in background update check (Settings > Updates > Check for updates at start). At most once a day it asks GitHub
 // for the latest release, using the same app:checkUpdate call as the button, and shows a title-bar badge when a newer
-// version exists. It never downloads or installs anything; the badge only opens Settings.
+// version exists. With "Download updates in the background" also on, it then downloads and checks the installer
+// (app:prepareUpdate); that one installs when Orbyte closes. The badge only opens Settings.
 import { useEffect, useState } from 'react';
 import { OPEN_SETTINGS_EVENT } from './CommandPalette';
 
@@ -13,8 +14,23 @@ export function dueForCheck(last: string | null, now: number): boolean {
   return !Number.isFinite(t) || now - t >= DAY || t > now;
 }
 
-export function UpdateBadge({ enabled }: { enabled: boolean }) {
+export function UpdateBadge({ enabled, download = false }: { enabled: boolean; download?: boolean }) {
   const [latest, setLatest] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  // Background download: once a newer version is known, fetch and verify it (the backend skips it if already ready).
+  useEffect(() => {
+    if (!enabled || !download || !latest) {
+      setReady(false);
+      return;
+    }
+    let live = true;
+    void window.orbyte?.app?.prepareUpdate?.().then((r) => {
+      if (live && r?.ok) setReady(r.data.ready && r.data.version === latest);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled, download, latest]);
   useEffect(() => {
     if (!enabled) {
       setLatest(null);
@@ -62,10 +78,11 @@ export function UpdateBadge({ enabled }: { enabled: boolean }) {
       type="button"
       className="update-badge"
       data-point="update-badge"
-      title={`Orbyte ${latest} is available. Open Settings to install it.`}
+      data-ready={ready ? 'true' : undefined}
+      title={ready ? `Orbyte ${latest} is downloaded and checked. It installs when you close Orbyte.` : `Orbyte ${latest} is available. Open Settings to install it.`}
       onClick={() => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT))}
     >
-      Update {latest}
+      {ready ? `Update ${latest} ready` : `Update ${latest}`}
     </button>
   );
 }
