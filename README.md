@@ -221,8 +221,8 @@ npm run dev                        # the app, with hot reload
 | `npm run dev` | Runs the app with the UI on the Vite dev server (hot reload). |
 | `npm run build` | Builds the UI into `out/renderer`; the app embeds it. |
 | `cargo build -p orbyte` *(in `rust/`)* | The debug app, `rust/target/debug/orbyte.exe`. |
-| `npm test` · `npm run test:rust` | UI unit tests (Vitest) · backend tests (500, `cargo test`). |
-| `npm run test:e2e` | Builds everything, then drives the real app with Playwright (105 UI tests). |
+| `npm test` · `npm run test:rust` | UI unit tests (Vitest) · backend tests (500+, `cargo test`). |
+| `npm run test:e2e` | Builds everything, then drives the real app with Playwright (122 UI tests). |
 | `npm run dist` | The release app and installer, `rust/target/Orbyte-<version>-setup.exe`. |
 
 ## Architecture

@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in Orbyte does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please do not paste tokens, passwords or private code. For a security problem, use the Security tab instead.
+  - type: input
+    id: version
+    attributes:
+      label: Orbyte version
+      description: Settings shows it.
+      placeholder: "0.1.7"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent involved
+      options: [None, Claude Code, Antigravity, Both]
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps to reproduce, what you expected and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Problem report
+      description: Optional. Settings, Problem reports, builds a redacted report you can read before pasting it here.
+      render: text
