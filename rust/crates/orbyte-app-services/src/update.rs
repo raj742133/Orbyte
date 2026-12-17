@@ -61,6 +61,14 @@ pub struct UpdateAsset {
     pub name: String,
     pub url: String,
     pub size: u64,
+    /// SHA-256 (64 lower-case hex) GitHub computed for the asset (`digest: "sha256:…"`); the download must match it.
+    pub sha256: Option<String>,
+}
+
+/// GitHub's asset digest, `sha256:<64 hex>`, as lower-case hex. Anything else is None.
+pub fn sha256_of_digest(d: Option<&str>) -> Option<String> {
+    let hex = d?.strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
 }
 
 /// This platform's installer among a release's assets: right extension, served from this repository's releases, sane size.
@@ -86,7 +94,8 @@ pub fn pick_installer(assets: &Value, platform: &str) -> Option<UpdateAsset> {
         if size <= 0.0 || size > MAX_INSTALLER_BYTES as f64 || size.fract() != 0.0 {
             continue;
         }
-        return Some(UpdateAsset { name: name.into(), url: url.into(), size: size as u64 });
+        let sha256 = sha256_of_digest(a.get("digest").and_then(Value::as_str));
+        return Some(UpdateAsset { name: name.into(), url: url.into(), size: size as u64, sha256 });
     }
     None
 }
@@ -137,8 +146,12 @@ pub async fn check_for_update(current: &str, http: &dyn Http) -> UpdateInfo {
     UpdateInfo { current: current.into(), latest: Some(strip_v(&tag)), newer, url, note: if newer { None } else { Some("You have the latest version.".into()) } }
 }
 
-/// Streams the installer to `dir`, refusing anything larger than the release said or than the cap. Returns its path.
+/// Streams the installer to `dir`, refusing anything larger than the release said or than the cap, and anything whose
+/// SHA-256 differs from the one GitHub published for the asset (an asset without one is not installed). Returns its path.
 pub async fn download_installer(asset: &UpdateAsset, dir: &Path) -> Result<PathBuf, String> {
+    let Some(expected) = asset.sha256.clone() else {
+        return Err("The release lists no checksum for the installer, so it was not downloaded. Get it from the website instead.".into());
+    };
     tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
     let file = dir.join(&asset.name);
     let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).build().map_err(|e| e.to_string())?;
@@ -150,16 +163,21 @@ pub async fn download_installer(asset: &UpdateAsset, dir: &Path) -> Result<PathB
         use tokio::io::AsyncWriteExt;
         let mut out = tokio::fs::File::create(&file).await.map_err(|e| e.to_string())?;
         let mut got: u64 = 0;
+        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
         while let Some(chunk) = res.chunk().await.map_err(|_| "The download failed.".to_string())? {
             got += chunk.len() as u64;
             if got > asset.size || got > MAX_INSTALLER_BYTES {
                 return Err("The download was larger than the release said; it was discarded.".to_string());
             }
+            sha2::Digest::update(&mut hasher, &chunk);
             out.write_all(&chunk).await.map_err(|e| e.to_string())?;
         }
         out.flush().await.map_err(|e| e.to_string())?;
         if got != asset.size {
             return Err("The download was incomplete; it was discarded.".to_string());
+        }
+        if hex::encode(sha2::Digest::finalize(hasher)) != expected {
+            return Err("The download's SHA-256 does not match the one GitHub published; it was discarded and nothing was installed.".to_string());
         }
         Ok(())
     }
@@ -220,10 +238,57 @@ pub mod tests {
         ]);
         assert_eq!(
             pick_installer(&assets, "win32"),
-            Some(UpdateAsset { name: "Orbyte-Setup-2.0.0.exe".into(), url: format!("{base}Orbyte-Setup-2.0.0.exe"), size: 1234 })
+            Some(UpdateAsset { name: "Orbyte-Setup-2.0.0.exe".into(), url: format!("{base}Orbyte-Setup-2.0.0.exe"), size: 1234, sha256: None })
         );
         assert_eq!(pick_installer(&assets, "darwin").unwrap().name, "Orbyte-2.0.0.dmg");
         assert!(pick_installer(&assets, "linux").is_none());
         assert!(pick_installer(&json!("nope"), "win32").is_none());
+    }
+
+    #[test]
+    fn reads_githubs_sha256_digest_only() {
+        let h = "872BCA98cced48592c26c19f3951bc27a707363da6c1be2593a11ed5f4549011";
+        assert_eq!(sha256_of_digest(Some(&format!("sha256:{h}"))).as_deref(), Some(h.to_ascii_lowercase().as_str()));
+        assert_eq!(sha256_of_digest(Some("sha512:abcd")), None);
+        assert_eq!(sha256_of_digest(Some("sha256:xyz")), None);
+        assert_eq!(sha256_of_digest(Some(&format!("sha256:{}", &h[..63]))), None);
+        assert_eq!(sha256_of_digest(None), None);
+        let base = format!("https://github.com/{UPDATE_REPO}/releases/download/v2/");
+        let assets = serde_json::json!([{ "name": "Orbyte-Setup.exe", "browser_download_url": format!("{base}Orbyte-Setup.exe"), "size": 5, "digest": format!("sha256:{h}") }]);
+        assert_eq!(pick_installer(&assets, "win32").unwrap().sha256.as_deref(), Some(h.to_ascii_lowercase().as_str()));
+    }
+
+    #[tokio::test]
+    async fn an_installer_without_a_checksum_is_not_downloaded() {
+        let a = UpdateAsset { name: "x.exe".into(), url: "https://example.invalid/x.exe".into(), size: 1, sha256: None };
+        let dir = std::env::temp_dir().join(format!("orbyte-upd-{}", std::process::id()));
+        let e = download_installer(&a, &dir).await.unwrap_err();
+        assert!(e.contains("no checksum"), "{e}");
+        assert!(!dir.join("x.exe").exists());
+        let _ = std::fs::remove_dir(&dir);
+    }
+}
+
+/// Manual: downloads the real latest installer through `download_installer`, once with GitHub's hash and once with a
+/// wrong one. `cargo test -p orbyte-app-services real_download -- --ignored`
+#[cfg(test)]
+mod real_tests {
+    use super::*;
+    #[tokio::test]
+    #[ignore]
+    async fn real_download_checks_the_published_sha256() {
+        let text = reqwest::Client::new().get(latest_url()).header("user-agent", "Orbyte-IDE").send().await.unwrap().text().await.unwrap();
+        let body: Value = serde_json::from_str(&text).unwrap();
+        let asset = pick_installer(&body["assets"], "win32").expect("an installer");
+        assert!(asset.sha256.is_some(), "GitHub lists a digest");
+        let dir = std::env::temp_dir().join(format!("orbyte-real-upd-{}", std::process::id()));
+        let ok = download_installer(&asset, &dir).await.expect("matching hash is accepted");
+        assert!(ok.exists());
+        std::fs::remove_file(&ok).unwrap();
+        let bad = UpdateAsset { sha256: Some("0".repeat(64)), ..asset };
+        let e = download_installer(&bad, &dir).await.unwrap_err();
+        assert!(e.contains("does not match"), "{e}");
+        assert!(!dir.join(&bad.name).exists(), "a mismatching download is deleted");
+        let _ = std::fs::remove_dir(&dir);
     }
 }
