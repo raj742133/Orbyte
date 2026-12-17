@@ -13,6 +13,27 @@ import Cta from '../components/Cta';
       <p class="lede">What changed in each release. Newest first.</p>
     </header>
 
+    <section class="rel" id="v0-1-5">
+      <div>
+        <time datetime="2026-12-17">17 December 2026</time>
+        <span class="tag">0.1.5</span>
+      </div>
+      <div>
+        <h2 style="font-size:clamp(1.75rem,3vw,2.25rem)">Check a change before you approve it</h2>
+        <p class="lede" style="margin-top:12px">More ways to see what an agent did before you let it land, and to point it at the right thing.</p>
+        <ul>
+          <li><strong>Check before approving:</strong> runs your lint, typecheck and test scripts on a scratch copy with the change applied. Your files are not touched. <strong>Second opinion</strong> sends the diff to the other agent.</li>
+          <li><strong>Run timeline:</strong> every step of a chat on a slider, with “Undo from here” and “Fork from here”.</li>
+          <li><strong>Point and fix:</strong> click an element in Live Preview and say what should change.</li>
+          <li><strong>Context picker:</strong> files that match your request show up under the box. One click adds them.</li>
+          <li><strong>Usage history, mission templates, chat export and import,</strong> pull request descriptions and CI status, more voice commands, and a command palette that reaches every setting.</li>
+          <li><strong>Problem reports:</strong> crashes and freezes are noted on your PC, and Settings builds a redacted report. Nothing is sent on its own.</li>
+          <li><strong>Updating:</strong> open Settings and press <strong>Check for updates</strong>, or turn on the check at start.</li>
+        </ul>
+        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.5" /></div>
+      </div>
+    </section>
+
     <section class="rel" id="v0-1-4">
       <div>
         <time datetime="2026-12-17">17 December 2026</time>
@@ -27,7 +48,7 @@ import Cta from '../components/Cta';
           <li><strong>Any model:</strong> choose “Other model…” in the composer and type the id of a newer one. The CLI decides whether it exists.</li>
           <li><strong>Updating:</strong> open Settings and press <strong>Check for updates</strong>.</li>
         </ul>
-        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.4" /></div>
+        <p style="margin-top:22px"><a class="ghost-link" href="https://github.com/raj742133/Orbyte/releases/tag/v0.1.4" style="color:var(--on-dark)">The 0.1.4 release on GitHub</a></p>
       </div>
     </section>
 
