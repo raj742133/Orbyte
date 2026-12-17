@@ -2,8 +2,8 @@
 import CountUp from '../rb/CountUp/CountUp';
 
 const stats = [
-  { to: 488, label: 'Rust tests, all passing' },
-  { to: 105, label: 'interface tests that drive the real app' },
+  { to: 500, label: 'Rust tests, all passing' },
+  { to: 122, label: 'interface tests that drive the real app' },
   { to: 27, label: 'editor extensions, each a switch' },
   { to: 31, label: 'MB installer, no admin prompt' },
 ];

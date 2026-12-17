@@ -16,7 +16,7 @@
 ![Platform](https://img.shields.io/badge/app-Windows%2010%20%C2%B7%2011-0078d4)
 ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Antigravity-185bc5)
 ![Voice](https://img.shields.io/badge/voice-on%20device-238a4f)
-![Checks](https://img.shields.io/badge/Rust%20checks-488%20passing-2e7d32)
+![Checks](https://img.shields.io/badge/Rust%20checks-500%20passing-2e7d32)
 ![UI tests](https://img.shields.io/badge/UI%20tests-Playwright%20on%20the%20real%20app-6f42c1)
 
 <img src="docs/images/tour.gif" width="880" alt="A tour of Orbyte: the editor with an agent's answer, the Assistant, a Board, Extensions, Notes and the Agent layout">
@@ -104,7 +104,12 @@ message from your changes. It is only a draft: you press Commit.
 | **Ask or Auto** | *Ask* (the default) waits for your approval on every patch. *Auto* is opt-in per run, bounded by time and tool calls, and offers **Undo this run** afterwards. |
 | **Chats that branch** | **Fork from here** on any answer starts a new chat from that point. **Ask in side chat** opens a drawer for a quick question without derailing the main one. |
 | **Missions** | A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. |
-| **Flight Recorder** | Every run keeps a timeline of what was read, proposed, approved and run, with secrets redacted. |
+| **Flight Recorder** | Every run keeps a timeline of what was read, proposed, approved and run, with secrets redacted. **Timeline** puts a chat's steps on a scrubber, with **Undo from here** on any message (later changes are reverted, earlier ones stay) and **Fork from here** on any step. |
+| **Before you approve** | **Check before approving** runs the project's lint, typecheck and test scripts on a scratch copy with the change applied; your files are untouched. **Second opinion** sends the diff to the other agent in a side chat. Tick *Check every change* to run checks on each one. |
+| **Context picker** | While you type, files that match the request (by name, by what they contain, and what you changed in Git) show up under the box; a click adds them as `@file`. |
+| **Mission templates** | Five built-in recipes (upgrade a dependency, add tests, fix lint, write docs, an accessibility pass) with fill-in fields, and your own saved plans. |
+| **Usage history** | Runs, tokens and agent time per day and per agent, for this project or all of them, with a warning when a 5-hour window is nearly used up. |
+| **Move a chat** | **Export** a chat to a file and **Import chat…** on another PC; it opens as a new chat in that folder. |
 | **Proof Mode** | Runs the project's checks and marks a change `passed`, `failed`, `skipped` or `unverified`, with the evidence. |
 | **Project memory** | Decisions and facts you approve are stored with the project and given to every run. |
 | **Skills** | Agent Skills from GitHub are inspected without running anything, installed switched off, and enabled after review. |
@@ -118,14 +123,16 @@ message from your changes. It is only a draft: you press Commit.
 | **Search everything** | `Ctrl+P` is one box for files, chats, what was said in them and text inside your code. `Ctrl+Shift+F` searches every file, `Ctrl+Shift+P` runs any command. |
 | **Extensions** | Orbyte's own versions of Prettier, ESLint, ES7 React snippets, Auto Rename Tag, Path IntelliSense, Error Lens, a REST client, SQL tools and more (27 in all), each one a switch. |
 | **Terminal** | Real Windows terminals (ConPTY), PowerShell by default, several tabs, find, and clickable links. |
-| **Git** | Diffs, staging, commit, amend, undo last commit, branches, publish, a Git graph, and drafted commit messages. |
+| **Git** | Diffs, staging, commit, amend, undo last commit, branches, publish, a Git graph, and drafted commit messages. Pull requests get a description drafted from the branch's commits, and each open PR shows its CI status. |
 | **Problems** | ESLint and TypeScript problems inline (Error Lens) and in one list. |
+| **Command palette** | `Ctrl+Shift+P` reaches every panel, layout, theme, accent, editor option and settings switch. |
+| **Problem reports** | Crashes, window errors and freezes are noted on your PC. Settings > *Make a report* builds a redacted report you can copy or attach to a new GitHub issue; nothing is sent on its own. |
 
 ### 🔍 Preview and browser
 
 | | |
 |---|---|
-| **Live Preview** | Starts your dev server, opens it isolated, docks DevTools, captures console errors, and stops the server when you close it. |
+| **Live Preview** | Starts your dev server, opens it isolated, docks DevTools, captures console errors, and stops the server when you close it. **Point and fix**: click an element in the page, say what should change, and the agent gets its selector, text, HTML and styles. |
 | **Browser** | A built-in browser with real tabs, history and `Ctrl+T` / `Ctrl+W` / `Ctrl+L`, also while a page has focus. |
 | **Live Chrome** | A real Chrome running in the background, streamed into Orbyte with mouse and keys passed through, for pages that need a full browser. External sites are refused unless you allow them. |
 
@@ -133,7 +140,7 @@ message from your changes. It is only a draft: you press Commit.
 
 | | |
 |---|---|
-| **Voice commands** | Hold the microphone in the title bar, or hold `Ctrl+Alt+Space`, say *"open the Settings panel and turn on dark mode"*, let go. Parakeet runs on your PC; no audio leaves it. |
+| **Voice commands** | Hold the microphone in the title bar, or hold `Ctrl+Alt+Space`, say *"open the Settings panel and turn on dark mode"*, let go. Parakeet runs on your PC; no audio leaves it. Also *"ask the agent to…"*, *"approve the change"* and *"read the summary"*. |
 | **Dictation** | Dictate into the chat or your notes, with live partial text. |
 | **Boards** | Excalidraw boards saved as `.excalidraw` files in your project. Agents can draw diagrams on them. |
 | **Notes** | A notepad per project, plus Today and To-do lists. |
@@ -197,7 +204,7 @@ message from your changes. It is only a draft: you press Commit.
 - **Code signing:** the installer is unsigned, hence the SmartScreen prompt.
 - **Windows only:** the code is cross-platform Rust, but only Windows builds are made and tested.
 - **Codex and Hugging Face models:** planned. Gradio/ZeroGPU providers are recognised but cannot run tasks yet.
-- **Background updates:** updates are checked only when you press the button.
+- **Automatic updates:** Orbyte can check for a new version at start (Settings, off by default) and shows a badge; installing it is still a download you run.
 
 ## Build from source
 
@@ -214,7 +221,7 @@ npm run dev                        # the app, with hot reload
 | `npm run dev` | Runs the app with the UI on the Vite dev server (hot reload). |
 | `npm run build` | Builds the UI into `out/renderer`; the app embeds it. |
 | `cargo build -p orbyte` *(in `rust/`)* | The debug app, `rust/target/debug/orbyte.exe`. |
-| `npm test` · `npm run test:rust` | UI unit tests (Vitest) · backend tests (488, `cargo test`). |
+| `npm test` · `npm run test:rust` | UI unit tests (Vitest) · backend tests (500, `cargo test`). |
 | `npm run test:e2e` | Builds everything, then drives the real app with Playwright (105 UI tests). |
 | `npm run dist` | The release app and installer, `rust/target/Orbyte-<version>-setup.exe`. |
 

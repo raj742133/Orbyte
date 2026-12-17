@@ -91,6 +91,10 @@ test('View > Voice commands off: the hold shortcut does nothing; the choice is k
   const sw = page.getByRole('menuitemcheckbox', { name: /Voice commands/ });
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   await sw.click();
+  // Wait until the switch has saved (under load the key press could otherwise arrive first).
+  if (!(await sw.isVisible())) await view().click();
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
   await page.keyboard.down('Control');
   await page.keyboard.down('Alt');
   await page.keyboard.down('Space');
