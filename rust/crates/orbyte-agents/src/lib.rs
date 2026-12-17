@@ -10,6 +10,7 @@ pub mod proof;
 pub mod providers;
 pub mod stream;
 pub mod todo;
+pub mod usage_history;
 pub mod util;
 pub mod validate;
 pub mod ws;

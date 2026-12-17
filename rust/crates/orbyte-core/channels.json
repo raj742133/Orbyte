@@ -341,6 +341,10 @@
    "perm": "read"
   },
   {
+   "name": "usage:history",
+   "perm": "read"
+  },
+  {
    "name": "tasks:list",
    "perm": "read"
   },

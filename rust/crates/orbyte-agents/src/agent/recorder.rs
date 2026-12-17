@@ -326,6 +326,21 @@ impl Recorder {
         })
     }
 
+    /// Every agent run recorded since `since` (ms): (workspace id, time, provider.run payload). For the usage view.
+    pub fn run_rows(&self, since: i64) -> AppResult<Vec<(String, i64, Value)>> {
+        self.db.with(NEED, |c| {
+            let mut st = c
+                .prepare("SELECT t.workspace_id, e.timestamp, e.payload_json FROM events e JOIN tasks t ON t.id = e.task_id WHERE e.type = 'provider.run' AND e.timestamp >= ? ORDER BY e.seq")
+                .map_err(sql_err)?;
+            let v = st
+                .query_map([since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))
+                .map_err(sql_err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql_err)?;
+            Ok(v.into_iter().map(|(w, t, p)| (w, t, Value::Object(payload_of(&p)))).collect())
+        })
+    }
+
     pub fn events(&self, task_id: &str) -> AppResult<Vec<AgentEvent>> {
         self.db.with(NEED, |c| {
             let mut st = c.prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq").map_err(sql_err)?;

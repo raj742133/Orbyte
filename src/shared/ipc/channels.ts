@@ -86,6 +86,7 @@ export const CHANNELS = [
   'providers:setEnabled',
   'providers:route',
   'tasks:list',
+  'usage:history',
   'tasks:search',
   'tasks:fork',
   'tasks:external',

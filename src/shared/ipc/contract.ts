@@ -86,6 +86,9 @@ const QuotaWindow = z.object({ used: z.number().min(0).max(1), resetsAt: z.numbe
 const AgyQuota = z.object({ available: z.boolean(), fiveHour: QuotaWindow.optional(), sevenDay: QuotaWindow.optional(), message: z.string().max(300).optional() }).strict();
 
 /** Which open project a scoped call is for. Omitted means the default project (single-project behaviour). */
+/** Runs, tokens and time for a period (usage:history). */
+const UsageTally = z.object({ runs: z.number().int(), failed: z.number().int(), inputTokens: z.number(), outputTokens: z.number(), durationMs: z.number().int() }).strict();
+
 export const ProjectId = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 /** A project-scoped request: the channel's own fields plus an optional projectId. */
 const scoped = <S extends z.core.$ZodShape>(schema: z.ZodObject<S, z.core.$strict>) => schema.extend({ projectId: ProjectId.optional() });
@@ -203,6 +206,11 @@ export const CONTRACT = {
   'providers:route': { request: RouteRequest, response: RouteDecision, permission: 'read' },
   // Flight Recorder reads are allowed in safe mode (they fail with SAFE_MODE when there is no DB at all).
   'tasks:list': { request: scopedNone, response: z.array(TaskRun), permission: 'read' },
+  'usage:history': {
+    request: scoped(z.object({ days: z.number().int().min(1).max(90), all: z.boolean().optional() }).strict()),
+    response: z.object({ days: z.array(z.object({ day: z.string(), total: UsageTally }).strict()), total: UsageTally, byAgent: z.record(z.string(), UsageTally) }).strict(),
+    permission: 'read',
+  },
   'tasks:searchExternal': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ id: z.string().max(40), title: z.string().max(120), snippet: z.string().max(400) }).strict()).max(10), permission: 'read' },
   'tasks:search': { request: scoped(z.object({ query: z.string().trim().min(2).max(200) }).strict()), response: z.array(z.object({ taskId: z.string(), snippet: z.string() }).strict()), permission: 'read' },
   'tasks:external': { request: scopedNone, response: z.array(z.object({ id: z.string().uuid(), title: z.string().max(100), updatedAt: z.number() }).strict()), permission: 'read' },

@@ -181,6 +181,9 @@ impl TaskRunner {
                 if let Some(c) = u.input_tokens.filter(|c| *c > 0.0) {
                     p["inputUsed"] = json!(c);
                 }
+                if let Some(c) = u.output_tokens.filter(|c| *c > 0.0) {
+                    p["outputUsed"] = json!(c);
+                }
                 if let Some(c) = u.context_window.filter(|c| *c > 0.0) {
                     p["contextWindow"] = json!(c);
                 }

@@ -406,6 +406,14 @@ impl RunReq {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UsageHistoryReq {
+    days: u32,
+    #[serde(default)]
+    all: bool,
+}
+
 fn mine(ctx: &Ctx) -> AppResult<Vec<crate::agent::recorder::TaskRun>> {
     let Some(root) = ctx.services.root(&ctx.project_id) else { return Ok(vec![]) };
     let key = workspace_key(&root);
@@ -449,6 +457,16 @@ pub fn register(r: &mut Router) {
 
     // tasks:* (list/search/fork/external are scoped to the project's folder)
     r.add("tasks:list", Perm::Read, |ctx: Ctx, _: Empty| async move { mine(&ctx) });
+    // Runs, tokens and time per day from the Flight Recorder (this project, or every project with all: true).
+    r.add("usage:history", Perm::Read, |ctx: Ctx, q: UsageHistoryReq| async move {
+        if !(1..=90).contains(&q.days) {
+            return Err(AppError::validation("Invalid request at days"));
+        }
+        let now = now_ms();
+        let rows = recorder(&ctx.services).run_rows(now - i64::from(q.days) * 86_400_000)?;
+        let only = if q.all { None } else { Some(ctx.services.root(&ctx.project_id).map(|r| workspace_key(&r)).unwrap_or_default()) };
+        Ok(crate::usage_history::summarize(&rows, only.as_deref(), q.days, now))
+    });
     r.add("tasks:external", Perm::Read, |ctx: Ctx, _: Empty| async move {
         Ok(match (ctx.services.root(&ctx.project_id), claude_home()) {
             (Some(root), Some(home)) => tokio::task::spawn_blocking(move || list_claude_sessions(&home, &root.to_string_lossy())).await.unwrap_or_default(),

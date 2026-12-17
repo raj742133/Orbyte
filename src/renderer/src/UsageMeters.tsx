@@ -205,6 +205,7 @@ function UsageMetersOn({ usage, agyDay, onHide }: { usage: Partial<Record<'claud
         <p className="muted small meter-note">Token use shows after a run.</p>
       )}
       {quota && !quota.available ? <p className="muted small meter-note">{quota.message ?? 'Antigravity limits are not available.'}</p> : null}
+      <button type="button" className="link-btn small" onClick={() => window.dispatchEvent(new CustomEvent('orbyte:open-usage'))}>Usage history</button>
       <button type="button" className="link-btn small usage-hide" onClick={onHide}>Hide usage limits</button>
       </div>
       ) : null}

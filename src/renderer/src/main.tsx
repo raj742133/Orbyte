@@ -8,6 +8,7 @@ import { Explorer } from './Explorer';
 import { Finder } from './Finder';
 import { CommandPalette } from './CommandPalette';
 import { installDiagnostics } from './diagnostics';
+import { UsageHistory } from './UsageHistory';
 import { MenuBar } from './MenuBar';
 import { ConfirmHost, choiceDialog, confirmDialog } from './ConfirmDialog';
 import { ToastHost, toast } from './Toast';
@@ -219,6 +220,7 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
             <>
               <Finder useWs={useWs} api={api} />
               <CommandPalette useWs={useWs} useStore={useStore} />
+              <UsageHistory />
             </>
           ) : null}
         </div>

@@ -11,6 +11,7 @@ import { TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT } from './layout-mode';
 import { OPEN_ONBOARDING_EVENT } from './Onboarding';
 import { OPEN_SETUP_EVENT } from './sign-in';
 import { ACCENTS, THEMES } from '../../shared/schemas/app';
+import { OPEN_USAGE_EVENT } from './UsageHistory';
 
 /** Opens the Settings panel (App listens). */
 export const OPEN_SETTINGS_EVENT = 'orbyte:open-settings';
@@ -81,6 +82,7 @@ export function CommandPalette({ useWs, useStore }: { useWs: WorkspaceStore; use
       })),
       { id: 'font-up', label: 'Editor: Increase Font Size', run: () => void setEditorSetting({ fontSize: Math.min(32, editorSettings().fontSize + 1) }) },
       { id: 'font-down', label: 'Editor: Decrease Font Size', run: () => void setEditorSetting({ fontSize: Math.max(8, editorSettings().fontSize - 1) }) },
+      { id: 'usage', label: 'View: Usage History', run: () => void window.dispatchEvent(new CustomEvent(OPEN_USAGE_EVENT)) },
       { id: 'settings', label: 'Preferences: Open Settings', run: () => void window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
       { id: 'updates', label: 'Help: Check for Updates', run: () => void window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
       { id: 'tour', label: 'Help: Welcome Tour', run: () => void window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT)) },

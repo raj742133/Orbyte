@@ -155,3 +155,16 @@ test('Settings > Report a problem: a redacted report you can read and copy', asy
   await expect(report).toHaveValue(/test boom/);
   await expect(report).not.toHaveValue(/sk-ant-api03-abcdefghijklmnopqrstuvwxyz/);
 });
+
+test('Usage history opens from the palette and shows totals per period', async () => {
+  await page.keyboard.press('Control+Shift+p');
+  await page.getByRole('textbox', { name: 'Command' }).fill('Usage History');
+  await page.keyboard.press('Enter');
+  const dlg = page.getByRole('dialog', { name: 'Usage history' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByLabel('Totals')).toContainText('runs');
+  await expect(dlg.getByRole('list', { name: 'Tokens per day' }).locator('li')).toHaveCount(7);
+  await dlg.getByLabel('Period').selectOption('30');
+  await expect(dlg.getByRole('list', { name: 'Tokens per day' }).locator('li')).toHaveCount(30);
+  await expect(dlg).toContainText('No runs recorded in this period.');
+});

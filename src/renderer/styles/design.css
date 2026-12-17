@@ -2800,3 +2800,20 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .pr-checks-failed { color: var(--danger, #e5484d); }
 .pr-checks-pending { color: var(--warning, #d29922); }
 .diag-report { width: 100%; margin-top: 8px; font: 12px/1.45 var(--mono, ui-monospace, monospace); resize: vertical; }
+
+/* Usage history dialog. */
+.usage-history { position: fixed; left: 50%; top: 10vh; transform: translateX(-50%); width: min(720px, 92vw); max-height: 80vh; overflow: auto; padding: 18px 20px; border-radius: 14px; background: var(--surface, #16181d); border: 1px solid var(--border, #2a2d35); box-shadow: 0 20px 60px rgb(0 0 0 / 0.45); }
+.usage-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.usage-history-head h2 { margin: 0; font-size: 16px; }
+.usage-history-tools { display: flex; gap: 6px; }
+.usage-warn { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warning, #d29922) 16%, transparent); }
+.usage-totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
+.usage-totals div { display: grid; padding: 10px; border-radius: 10px; background: color-mix(in srgb, currentColor 5%, transparent); }
+.usage-totals strong { font-size: 18px; }
+.usage-totals span { font-size: 12px; opacity: 0.7; }
+.usage-bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; margin: 0 0 16px; padding: 0; list-style: none; }
+.usage-bars li { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.usage-bar { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--accent, #2a6bff); }
+.usage-day { font-size: 10px; opacity: 0.6; }
+.usage-agents { width: 100%; border-collapse: collapse; font-size: 13px; }
+.usage-agents th, .usage-agents td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border, #2a2d35); }
