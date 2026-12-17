@@ -42,13 +42,133 @@ pub type StepRunner = Arc<dyn Fn(StepRequest, orbyte_core::CancellationToken) ->
 /// Adds a `route.fallback` record to a task: (task id, info).
 pub type RecordFallback = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
-/// Seams: a fake worktree manager and a fixed worker cap (tests); the agent task runner for steps (the app).
+/// One project check run in a step's worktree (Proof Mode's result, trimmed).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct CheckOutcome {
+    pub id: String,
+    /// "passed" | "failed" | "skipped" | "unverified".
+    pub state: String,
+    /// The end of its output (already redacted by the runner).
+    pub evidence: String,
+}
+/// Runs the named checks (npm scripts) in a folder.
+pub type CheckRunner = Arc<dyn Fn(PathBuf, Vec<String>) -> futures::future::BoxFuture<'static, Vec<CheckOutcome>> + Send + Sync>;
+
+/// Seams: a fake worktree manager and a fixed worker cap (tests); the agent task runner for steps and the project
+/// check runner (the app).
 #[derive(Clone, Default)]
 pub struct MissionDeps {
     pub worktrees: Option<WorktreeFactory>,
     pub max_concurrency: Option<usize>,
     pub step: Option<StepRunner>,
     pub record_fallback: Option<RecordFallback>,
+    pub checks: Option<CheckRunner>,
+}
+
+/// What happened after a step's agent finished: its checks, the fixes it was asked for, and the second opinion.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepVerify {
+    /// "checking" | "fixing" | "reviewing" while it runs; absent when finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    pub checks: Vec<CheckState>,
+    /// "passed" | "failed" | "incomplete" | "unavailable" (no check runner) once checks ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<String>,
+    pub fixes: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewNote>,
+}
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct CheckState {
+    pub id: String,
+    pub state: String,
+}
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ReviewNote {
+    /// The reviewing agent: "claude-code" | "agent-cli"; absent when no review ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// "ok" | "changes" | "unclear" | "skipped".
+    pub verdict: String,
+    pub notes: String,
+}
+
+/// The step settings that apply after each agent run.
+#[derive(Debug, Clone, Default)]
+struct VerifyCfg {
+    checks: Vec<String>,
+    fix_attempts: u32,
+    review: bool,
+}
+
+const FIX_EVIDENCE_CHARS: usize = 3000;
+const REVIEW_PATCH_CHARS: usize = 40_000;
+
+/// The prompt that sends failing checks back to the step's agent.
+pub fn fix_prompt(node: &MissionNode, failed: &[CheckOutcome]) -> String {
+    let mut s = format!(
+        "You are continuing this step: {}\n\nIts task was:\n{}\n\nThe project's checks now fail in this folder:\n",
+        clip_chars(&node.title, 120),
+        clip_chars(&node.prompt, 2000)
+    );
+    for c in failed {
+        let ev = c.evidence.chars().rev().take(FIX_EVIDENCE_CHARS).collect::<String>().chars().rev().collect::<String>();
+        s.push_str(&format!("\n### npm run {} (failed)\n```\n{}\n```\n", c.id, ev));
+    }
+    s.push_str("\nFix the code so these checks pass, staying within the task. Do not delete, skip or weaken tests or checks to make them pass.");
+    s
+}
+
+/// The second-opinion prompt for the other agent (it gets the diff as text and runs isolated, without tools).
+pub fn review_prompt(node: &MissionNode, patch: &str, truncated: bool) -> String {
+    format!(
+        "You are reviewing a change another coding agent made for this task:\n{}\n{}\n\nThe diff{}:\n```diff\n{}\n```\n\nLook for bugs, missed requirements, security problems and broken edge cases. Ignore style. Your first line must be exactly `VERDICT: OK` if the change is ready, or `VERDICT: CHANGES` if something must be fixed. Then list at most 8 short bullets, each naming the file and the problem.",
+        clip_chars(&node.title, 120),
+        clip_chars(&node.prompt, 2000),
+        if truncated || patch.chars().count() > REVIEW_PATCH_CHARS { " (cut to fit)" } else { "" },
+        clip_chars(patch, REVIEW_PATCH_CHARS)
+    )
+}
+
+/// "ok" | "changes" | "unclear", from the reviewer's reply, plus the notes after the verdict line (clipped).
+pub fn parse_review(reply: &str) -> (String, String) {
+    let mut verdict = "unclear".to_string();
+    let mut notes = vec![];
+    for line in reply.lines() {
+        let t = line.trim().trim_matches('`').trim();
+        let up = t.to_ascii_uppercase();
+        if verdict == "unclear" && up.starts_with("VERDICT:") {
+            let v = up["VERDICT:".len()..].trim().to_string();
+            verdict = if v.starts_with("OK") { "ok" } else if v.starts_with("CHANGES") { "changes" } else { "unclear" }.into();
+            continue;
+        }
+        if !t.is_empty() {
+            notes.push(t.to_string());
+        }
+    }
+    (verdict, clip_chars(&notes.join("\n"), 1500))
+}
+
+/// The fix prompt for issues the reviewer found.
+pub fn review_fix_prompt(node: &MissionNode, notes: &str) -> String {
+    format!(
+        "You are continuing this step: {}\n\nIts task was:\n{}\n\nA second agent reviewed your change and found these problems:\n{}\n\nFix the real problems. If a point is wrong, leave the code as it is.",
+        clip_chars(&node.title, 120),
+        clip_chars(&node.prompt, 2000),
+        clip_chars(notes, 1500)
+    )
+}
+
+fn verdict_of(c: &[CheckOutcome]) -> &'static str {
+    if c.iter().any(|c| c.state == "failed") {
+        "failed"
+    } else if !c.is_empty() && c.iter().all(|c| c.state == "passed") {
+        "passed"
+    } else {
+        "incomplete"
+    }
 }
 
 pub fn set_mission_deps(services: &Services, deps: MissionDeps) {
@@ -107,6 +227,8 @@ struct Inner {
     recovered: Option<PathBuf>,
     /// "missionId/nodeId" -> the running step's task id.
     tasks: HashMap<String, String>,
+    /// "missionId/nodeId" -> checks, fixes and review after the step's run.
+    verify: HashMap<String, StepVerify>,
 }
 
 pub struct MissionService {
@@ -116,12 +238,11 @@ pub struct MissionService {
     inner: Mutex<Inner>,
 }
 
-/// Workers that may run at once: two when the plan routes steps between agents and every step declares ownedPaths
-/// (checkPlan already rejects overlapping unordered steps); otherwise one. The plan's concurrency still caps this.
+/// Workers that may run at once: when every step declares ownedPaths (checkPlan already rejects overlapping
+/// unordered steps), independent steps run side by side, up to the plan's concurrency (at most 3); otherwise one.
 pub fn mission_workers(plan: &MissionPlan) -> usize {
-    let routed = plan.routing.as_ref().is_some_and(|r| r.mode != RoutingMode::Off);
-    if routed && plan.nodes.len() > 1 && plan.nodes.iter().all(|n| !n.owned_paths.is_empty()) {
-        2
+    if plan.nodes.len() > 1 && plan.nodes.iter().all(|n| !n.owned_paths.is_empty()) {
+        (plan.concurrency.min(super::plan::MISSION_HARD_CAP) as usize).max(1)
     } else {
         1
     }
@@ -186,6 +307,9 @@ impl MissionService {
             }
             if let Some(route) = inner.routes.get(id).and_then(|m| m.get(k)) {
                 o["route"] = serde_json::to_value(route).unwrap_or(Value::Null);
+            }
+            if let Some(v) = inner.verify.get(&format!("{id}/{k}")) {
+                o["verify"] = serde_json::to_value(v).unwrap_or(Value::Null);
             }
             nodes.insert(k.clone(), o);
         }
@@ -335,12 +459,21 @@ impl MissionService {
         let d = deps(&ctx.services);
         let workers = d.max_concurrency.unwrap_or_else(|| mission_workers(&plan));
         let dirty = &pf.primary_dirty;
+        let mut after = vec![];
+        if !plan.checks.is_empty() {
+            after.push(format!("runs npm run {} in its worktree (your node_modules is linked in while they run) and asks the agent to fix failures, up to {} time(s)", plan.checks.join(", "), plan.fix_attempts));
+        }
+        if plan.review {
+            after.push("the other connected agent reviews the diff".to_string());
+        }
+        let after = if after.is_empty() { String::new() } else { format!("After each step, Orbyte {}.\n", after.join("; then ")) };
         let detail = format!(
-            "{}: {} step(s), {}, each in its own git worktree outside this project.\n{}\n\n{}A worktree isolates changes for review; it is not a sandbox. Agents can still run commands and reach the network. Nothing is merged until you review it.",
+            "{}: {} step(s), {}, each in its own git worktree outside this project.\n{}\n{}\n{}A worktree isolates changes for review; it is not a sandbox. Agents can still run commands and reach the network. Nothing is merged until you review it.",
             clip_chars(&plan.title, 120),
             plan.nodes.len(),
             if workers > 1 { format!("up to {workers} agents at once") } else { "one agent at a time".into() },
             root.display(),
+            after,
             if dirty.is_empty() { String::new() } else { format!("Uncommitted files are NOT in the workers' copy ({}): {}\n\n", dirty.len(), dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ")) }
         );
         if !crate::confirm(ctx, "question", "Start a mission?", &detail, "Start mission").await {
@@ -393,7 +526,8 @@ impl MissionService {
                 i.pinned.insert(mission_id.clone(), p);
             }
         }
-        let run_worker = self.worker(services.clone(), mission_id.clone(), plan.nodes.clone(), targets);
+        let cfg = VerifyCfg { checks: plan.checks.clone(), fix_attempts: plan.fix_attempts, review: plan.review };
+        let run_worker = self.worker(services.clone(), mission_id.clone(), plan.nodes.clone(), targets, cfg, root.clone(), wt.clone());
         let me = self.clone();
         let mid = mission_id.clone();
         let save: super::runner::Save = Arc::new(move |r: &MissionResult| {
@@ -419,17 +553,18 @@ impl MissionService {
         Ok(json!({ "missionId": mission_id }))
     }
 
-    fn worker(self: &Arc<Self>, services: Arc<Services>, mission_id: String, nodes: Vec<MissionNode>, targets: Targets) -> RunWorker {
+    #[allow(clippy::too_many_arguments)]
+    fn worker(self: &Arc<Self>, services: Arc<Services>, mission_id: String, nodes: Vec<MissionNode>, targets: Targets, cfg: VerifyCfg, root: PathBuf, wt: Arc<dyn WorktreeManager>) -> RunWorker {
         let me = self.clone();
         Arc::new(move |w: WorkerContext| {
-            let (me, services, mission_id, targets) = (me.clone(), services.clone(), mission_id.clone(), targets.clone());
+            let (me, services, mission_id, targets, cfg, root, wt) = (me.clone(), services.clone(), mission_id.clone(), targets.clone(), cfg.clone(), root.clone(), wt.clone());
             let node = nodes.iter().find(|n| n.id == w.node_id).cloned();
             Box::pin(async move {
                 let Some(node) = node else { return Err("Unknown step".to_string()) };
                 let key = format!("{mission_id}/{}", node.id);
                 let last_task: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-                let run_on = |route: NodeRoute| {
-                    let (me, services, targets, w_path, prompt, cancel, mid, nid) = (me.clone(), services.clone(), targets.clone(), w.tree.path.clone(), w.prompt.clone(), w.cancel.clone(), mission_id.clone(), node.id.clone());
+                let run_on = |route: NodeRoute, prompt: String| {
+                    let (me, services, targets, w_path, cancel, mid, nid) = (me.clone(), services.clone(), targets.clone(), w.tree.path.clone(), w.cancel.clone(), mission_id.clone(), node.id.clone());
                     let (key, last_task) = (key.clone(), last_task.clone());
                     async move {
                         let Some(pid) = targets.provider_for(route.kind) else {
@@ -464,10 +599,10 @@ impl MissionService {
                 };
                 let route = me.inner.lock().routes.get(&mission_id).and_then(|m| m.get(&node.id)).cloned();
                 let route = route.unwrap_or_else(|| route_node(&node, targets.routing.as_ref(), targets.mission_kind));
-                let s = run_on(route.clone()).await?;
-                if s == "completed" {
-                    return Ok(());
-                }
+                let s = run_on(route.clone(), w.prompt.clone()).await?;
+                let used = if s == "completed" {
+                    route
+                } else {
                 let error = format!("Agent run {s}");
                 // Antigravity failed: ASK FIRST. The step pauses until the user picks "Retry on Claude Code" or gives up.
                 if route.kind != AgentKind::AgentCli || s == "cancelled" || w.cancel.is_cancelled() || targets.provider_for(AgentKind::ClaudeCode).is_none() {
@@ -508,15 +643,103 @@ impl MissionService {
                     fallback: Some(fallback),
                 };
                 me.inner.lock().routes.entry(mission_id.clone()).or_default().insert(node.id.clone(), retry.clone());
-                let s2 = run_on(retry).await?;
+                let s2 = run_on(retry.clone(), w.prompt.clone()).await?;
                 if let (Some(t), Some(rec)) = (last_task.lock().clone(), deps(&services).record_fallback) {
                     rec(&t, json!({ "nodeId": node.id, "missionId": mission_id, "fromKind": "agent-cli", "error": error }));
                 }
-                if s2 == "completed" {
-                    Ok(())
-                } else {
-                    Err(format!("Agent run {s2} (retried on Claude Code)"))
+                if s2 != "completed" {
+                    return Err(format!("Agent run {s2} (retried on Claude Code)"));
                 }
+                retry
+                };
+
+                // ---- after the run: checks (with fixes) and a second opinion ----
+                if cfg.checks.is_empty() && !cfg.review {
+                    return Ok(());
+                }
+                let tree_path = PathBuf::from(&w.tree.path);
+                let mut rec = StepVerify::default();
+                let save = |rec: &StepVerify| {
+                    me.inner.lock().verify.insert(key.clone(), rec.clone());
+                };
+                let mut reviewed = false;
+                loop {
+                    if w.cancel.is_cancelled() {
+                        rec.phase = None;
+                        save(&rec);
+                        return Err("Agent run cancelled".into());
+                    }
+                    if !cfg.checks.is_empty() {
+                        match deps(&services).checks {
+                            None => rec.verdict = Some("unavailable".into()),
+                            Some(runner) => {
+                                rec.phase = Some("checking".into());
+                                save(&rec);
+                                let outcomes = {
+                                    let _link = super::worktree::link_node_modules(&root, &tree_path).await;
+                                    runner(tree_path.clone(), cfg.checks.clone()).await
+                                };
+                                rec.checks = outcomes.iter().map(|c| CheckState { id: c.id.clone(), state: c.state.clone() }).collect();
+                                let verdict = verdict_of(&outcomes);
+                                rec.verdict = Some(verdict.into());
+                                if verdict == "failed" {
+                                    if rec.fixes >= cfg.fix_attempts {
+                                        break; // the work is kept; the step shows its checks failing
+                                    }
+                                    rec.fixes += 1;
+                                    rec.phase = Some("fixing".into());
+                                    save(&rec);
+                                    let failed: Vec<CheckOutcome> = outcomes.into_iter().filter(|c| c.state == "failed").collect();
+                                    let s = run_on(used.clone(), fix_prompt(&node, &failed)).await?;
+                                    if s != "completed" {
+                                        rec.phase = None;
+                                        save(&rec);
+                                        return Err(format!("Fix attempt {} {s}", rec.fixes));
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if cfg.review && !reviewed {
+                        reviewed = true;
+                        let other = if used.kind == AgentKind::ClaudeCode { AgentKind::AgentCli } else { AgentKind::ClaudeCode };
+                        let pid = targets.provider_for(other).filter(|p| kind_of(&services, p).as_deref() == Some(other.as_str()));
+                        let Some(pid) = pid else {
+                            rec.review = Some(ReviewNote { by: None, verdict: "skipped".into(), notes: format!("{} is not connected, so no second opinion.", kind_label(other)) });
+                            break;
+                        };
+                        rec.phase = Some("reviewing".into());
+                        save(&rec);
+                        let (patch, truncated) = wt.diff(&w.tree).await.map_err(|e| e.message)?;
+                        if patch.trim().is_empty() {
+                            rec.review = Some(ReviewNote { by: None, verdict: "skipped".into(), notes: "The step changed nothing to review.".into() });
+                            break;
+                        }
+                        let req = ModelRequest { provider: Some(pid), prompt: review_prompt(&node, &patch, truncated), cwd: Some(tree_path.clone()), isolated: true, model: None };
+                        let (verdict, notes) = match services.models().complete(req, w.cancel.clone()).await {
+                            Ok(reply) => parse_review(&reply),
+                            Err(e) => ("unclear".to_string(), clip_chars(&format!("The review did not finish: {}", e.message), 300)),
+                        };
+                        rec.review = Some(ReviewNote { by: Some(other.as_str().into()), verdict: verdict.clone(), notes: notes.clone() });
+                        if verdict == "changes" && rec.fixes < cfg.fix_attempts {
+                            rec.fixes += 1;
+                            rec.phase = Some("fixing".into());
+                            save(&rec);
+                            let s = run_on(used.clone(), review_fix_prompt(&node, &notes)).await?;
+                            if s != "completed" {
+                                rec.phase = None;
+                                save(&rec);
+                                return Err(format!("Fix attempt {} {s}", rec.fixes));
+                            }
+                            continue; // re-run the checks on the fixed code
+                        }
+                    }
+                    break;
+                }
+                rec.phase = None;
+                save(&rec);
+                Ok(())
             })
         })
     }

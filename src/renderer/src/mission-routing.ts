@@ -96,3 +96,40 @@ export function planLabel(a: Pick<CatalogAgent, 'plan' | 'source' | 'models'>): 
   const models = a.source === 'cli' ? `${a.models.length} model${a.models.length === 1 ? '' : 's'} listed for your account` : a.source === 'built-in' ? "Orbyte's model list" : 'models unknown';
   return plan ? `${plan} · ${models}` : models;
 }
+
+export type StepCheckId = 'lint' | 'typecheck' | 'test' | 'build';
+export const STEP_CHECK_IDS: StepCheckId[] = ['lint', 'typecheck', 'test', 'build'];
+/** What happens after each step, and how many steps may run at once, as the plan text says it. */
+export type AfterStep = { checks: StepCheckId[]; fixAttempts: number; review: boolean; concurrency: number; parallelReady: boolean };
+
+export function planAfterStep(text: string): AfterStep | null {
+  const p = parse(text);
+  if (!p) return null;
+  const checks = Array.isArray(p['checks']) ? (p['checks'] as unknown[]).filter((c): c is StepCheckId => STEP_CHECK_IDS.includes(c as StepCheckId)) : [];
+  const fix = typeof p['fixAttempts'] === 'number' ? (p['fixAttempts'] as number) : 2;
+  const conc = typeof p['concurrency'] === 'number' ? (p['concurrency'] as number) : 2;
+  const nodes = Array.isArray(p.nodes) ? p.nodes : [];
+  const parallelReady = nodes.length > 1 && nodes.every((n) => n && Array.isArray(n['ownedPaths']) && (n['ownedPaths'] as unknown[]).length > 0);
+  return { checks, fixAttempts: fix, review: p['review'] === true, concurrency: conc, parallelReady };
+}
+
+/** Writes the after-step settings into the plan text (defaults are left out, so plans stay short). */
+export function setAfterStep(text: string, patch: Partial<Pick<AfterStep, 'checks' | 'fixAttempts' | 'review' | 'concurrency'>>): string | null {
+  const p = parse(text);
+  if (!p) return null;
+  if (patch.checks) {
+    const ordered = STEP_CHECK_IDS.filter((c) => patch.checks!.includes(c));
+    if (ordered.length) p['checks'] = ordered;
+    else delete p['checks'];
+  }
+  if (patch.fixAttempts !== undefined) {
+    if (patch.fixAttempts === 2) delete p['fixAttempts'];
+    else p['fixAttempts'] = patch.fixAttempts;
+  }
+  if (patch.review !== undefined) {
+    if (patch.review) p['review'] = true;
+    else delete p['review'];
+  }
+  if (patch.concurrency !== undefined) p['concurrency'] = patch.concurrency;
+  return dump(p);
+}

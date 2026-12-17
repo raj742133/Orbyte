@@ -51,6 +51,20 @@ export const MissionNode = z
   .strict();
 export type MissionNode = z.infer<typeof MissionNode>;
 
+export const STEP_CHECKS = ['lint', 'typecheck', 'test', 'build'] as const;
+export const StepCheck = z.enum(STEP_CHECKS);
+/** Checks, fixes and second opinion after a step's run. */
+export const StepVerify = z
+  .object({
+    phase: z.enum(['checking', 'fixing', 'reviewing']).optional(),
+    checks: z.array(z.object({ id: z.string().max(20), state: z.enum(['passed', 'failed', 'skipped', 'unverified']) }).strict()).max(4),
+    verdict: z.enum(['passed', 'failed', 'incomplete', 'unavailable']).optional(),
+    fixes: z.number().int().min(0).max(10),
+    review: z.object({ by: AgentKind.optional(), verdict: z.enum(['ok', 'changes', 'unclear', 'skipped']), notes: z.string().max(1600) }).strict().optional(),
+  })
+  .strict();
+export type StepVerify = z.infer<typeof StepVerify>;
+
 export const MissionPlan = z
   .object({
     title: z.string().min(1).max(120),
@@ -59,6 +73,11 @@ export const MissionPlan = z
     context: z.boolean().default(true),
     nodes: z.array(MissionNode).min(1).max(MISSION_MAX_NODES),
     routing: MissionRouting.optional(),
+    /** After each step: run these npm scripts in its worktree; failures go back to the step's agent, up to fixAttempts times. */
+    checks: z.array(StepCheck).max(4).refine((a) => new Set(a).size === a.length, 'no repeats').optional(),
+    fixAttempts: z.number().int().min(0).max(3).optional(),
+    /** After each step: the other connected agent reviews the diff; its issues go back to the step's agent once. */
+    review: z.boolean().optional(),
   })
   .strict();
 export type MissionPlan = z.infer<typeof MissionPlan>;
@@ -105,7 +124,7 @@ export const MissionStatus = z
     memory: z.object({ parts: z.array(z.string()), pinnedAt: z.number() }).strict().optional(),
     nodes: z.record(
       z.string(),
-      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional(), taskId: z.string().optional(), route: NodeRoute.optional() }).strict(),
+      z.object({ state: NodeStateEnum, attempts: z.number().int(), error: z.string().optional(), changed: z.array(z.string()), branch: z.string().optional(), merged: z.boolean().optional(), taskId: z.string().optional(), route: NodeRoute.optional(), verify: StepVerify.optional() }).strict(),
     ),
   })
   .strict();

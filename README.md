@@ -104,6 +104,9 @@ message from your changes. It is only a draft: you press Commit.
 | **Ask or Auto** | *Ask* (the default) waits for your approval on every patch. *Auto* is opt-in per run, bounded by time and tool calls, and offers **Undo this run** afterwards. |
 | **Chats that branch** | **Fork from here** on any answer starts a new chat from that point. **Ask in side chat** opens a drawer for a quick question without derailing the main one. |
 | **Missions** | A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. |
+| **Steps that check themselves** | Optional: after each step, Orbyte runs your lint, typecheck, test or build scripts in its worktree and gives failures back to the agent to fix, up to 3 times. A step still failing is kept and marked, not merged by itself. |
+| **Second opinion** | Optional: the other connected agent (Claude Code or Antigravity) reviews each step's diff; the issues it finds go back to the step's agent once. |
+| **Parallel steps** | When every step lists the files it owns, steps that do not depend on each other run side by side (up to 3), each in its own worktree. |
 | **Flight Recorder** | Every run keeps a timeline of what was read, proposed, approved and run, with secrets redacted. **Timeline** puts a chat's steps on a scrubber, with **Undo from here** on any message (later changes are reverted, earlier ones stay) and **Fork from here** on any step. |
 | **Before you approve** | **Check before approving** runs the project's lint, typecheck and test scripts on a scratch copy with the change applied; your files are untouched. **Second opinion** sends the diff to the other agent in a side chat. Tick *Check every change* to run checks on each one. |
 | **Context picker** | While you type, files that match the request (by name, by what they contain, and what you changed in Git) show up under the box; a click adds them as `@file`. |

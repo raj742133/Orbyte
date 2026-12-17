@@ -2902,3 +2902,13 @@ form.preview-address .preview-address-input { flex: 1; min-width: 0; }
 .ctx-health-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .ctx-health-bars li { display: grid; grid-template-columns: 80px 1fr auto; align-items: center; gap: 8px; }
 .ctx-health-bars meter { width: 100%; height: 8px; }
+
+/* Missions: after each step (MissionPanel.tsx AfterEachStep / VerifyLine) */
+.mission-after { display: grid; gap: 6px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.mission-after legend { padding: 0 4px; }
+.mission-after-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mission-check { display: inline-flex; align-items: center; gap: 4px; }
+.mission-verify { display: block; }
+.mission-verify-failed { color: var(--danger, #d9534f); }
+.mission-verify-passed { color: var(--success, #3fa36b); }
+.mission-review-notes { margin-top: 2px; }

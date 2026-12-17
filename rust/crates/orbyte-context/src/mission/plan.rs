@@ -95,6 +95,16 @@ fn default_concurrency() -> u32 {
 fn default_true() -> bool {
     true
 }
+fn default_fix_attempts() -> u32 {
+    DEFAULT_FIX_ATTEMPTS
+}
+fn is_default_fix_attempts(n: &u32) -> bool {
+    *n == DEFAULT_FIX_ATTEMPTS
+}
+/// The project checks a step can run (npm scripts of these names), as in Proof Mode.
+pub const STEP_CHECKS: [&str; 4] = ["lint", "typecheck", "test", "build"];
+pub const DEFAULT_FIX_ATTEMPTS: u32 = 2;
+pub const MAX_FIX_ATTEMPTS: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -125,6 +135,16 @@ pub struct MissionPlan {
     pub nodes: Vec<MissionNode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<MissionRouting>,
+    /// After each step: run these project checks in its worktree; on a failure the step's agent gets the output and
+    /// fixes it, up to `fixAttempts` times. Empty = no checks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<String>,
+    #[serde(default = "default_fix_attempts", rename = "fixAttempts", skip_serializing_if = "is_default_fix_attempts")]
+    pub fix_attempts: u32,
+    /// After each step (and its checks): the other connected agent reviews the diff; issues it finds go back to the
+    /// step's agent once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review: bool,
 }
 
 fn n(s: &str) -> usize {
@@ -155,6 +175,12 @@ pub fn parse_plan(input: &Value) -> Result<MissionPlan, Vec<String>> {
     }
     if !(1..=MISSION_HARD_CAP).contains(&plan.concurrency) {
         e.push(format!("concurrency: must be between 1 and {MISSION_HARD_CAP}"));
+    }
+    if plan.checks.len() > STEP_CHECKS.len() || plan.checks.iter().any(|c| !STEP_CHECKS.contains(&c.as_str())) || plan.checks.iter().enumerate().any(|(i, c)| plan.checks[..i].contains(c)) {
+        e.push(format!("checks: each must be one of {} (no repeats)", STEP_CHECKS.join(", ")));
+    }
+    if plan.fix_attempts > MAX_FIX_ATTEMPTS {
+        e.push(format!("fixAttempts: must be at most {MAX_FIX_ATTEMPTS}"));
     }
     if plan.nodes.is_empty() || plan.nodes.len() > MISSION_MAX_NODES {
         e.push(format!("nodes: must have 1-{MISSION_MAX_NODES} items"));

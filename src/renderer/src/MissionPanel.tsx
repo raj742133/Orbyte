@@ -6,10 +6,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi, useProjectId } from './project-api';
 import { QueuedBanner, QueueRunButton, useQueuedRun } from './QueuedRun';
 import { Icon } from './icons';
-import type { MissionStatus, NodeRoute } from '../../shared/schemas/mission';
+import type { MissionStatus, NodeRoute, StepVerify } from '../../shared/schemas/mission';
 import { AGY_EFFORTS } from '../../shared/agy-models';
 import { AGENT_NAME, ProviderLogo } from './provider-logos';
-import { planLabel, planRouting, routeModelLabel, setAllNodesChoice, setPlanNodeChoice, setPlanRouting, type CatalogAgent } from './mission-routing';
+import { planAfterStep, planLabel, planRouting, routeModelLabel, setAfterStep, setAllNodesChoice, setPlanNodeChoice, setPlanRouting, STEP_CHECK_IDS, type AfterStep, type CatalogAgent, type StepCheckId } from './mission-routing';
 import { StepAgentPicker, usableAgents } from './StepAgentPicker';
 import type { PatchArtifact } from '../../shared/schemas/agent';
 
@@ -222,6 +222,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
             ) : null}
           </div>
           <AgentPlans catalog={catalog} agents={agents} onAll={(c) => edit(setAllNodesChoice(text, c))} />
+          <AfterEachStep after={planAfterStep(text)} canReview={connected.has('claude-code') && connected.has('agent-cli')} onChange={(patch) => edit(setAfterStep(text, patch))} />
           {preview ? (
             <ul className="mission-route-list" aria-label="Where each step runs" data-testid="mission-route-preview">
               {Object.entries(preview).map(([id, r]) => (
@@ -284,6 +285,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
                         Why: {n.route.reason}
                       </span>
                     ) : null}
+                    {n.verify ? <VerifyLine id={id} v={n.verify} /> : null}
                     {n.route?.awaitingFallback ? (
                       <span className="mission-fallback" role="group" aria-label={`${id}: Antigravity failed`}>
                         <span className="small">Antigravity failed{n.route.fallback ? `: ${n.route.fallback.error}` : ''}. Nothing was retried.</span>
@@ -411,5 +413,80 @@ function DraftPlan({ providers, onPlan, onError }: { providers: { id: string; ki
         {!providers.length ? <span className="small muted">Connect Claude Code or Antigravity in the Assistant to draft plans.</span> : null}
       </div>
     </div>
+  );
+}
+
+const CHECK_LABEL: Record<StepCheckId, string> = { lint: 'Lint', typecheck: 'Typecheck', test: 'Tests', build: 'Build' };
+
+/** After each step: which project checks run (with fixes), whether the other agent reviews, and how many steps at once. */
+function AfterEachStep({ after, canReview, onChange }: { after: AfterStep | null; canReview: boolean; onChange: (p: Partial<Pick<AfterStep, 'checks' | 'fixAttempts' | 'review' | 'concurrency'>>) => void }) {
+  if (!after) return null;
+  const toggle = (c: StepCheckId, on: boolean) => onChange({ checks: on ? [...after.checks, c] : after.checks.filter((x) => x !== c) });
+  return (
+    <fieldset className="mission-after" data-testid="mission-after">
+      <legend className="small">After each step</legend>
+      <div className="mission-after-row" role="group" aria-label="Checks after each step">
+        <span className="small">Run</span>
+        {STEP_CHECK_IDS.map((c) => (
+          <label key={c} className="small mission-check">
+            <input type="checkbox" aria-label={`Run ${CHECK_LABEL[c]} after each step`} checked={after.checks.includes(c)} onChange={(e) => toggle(c, e.target.checked)} /> {CHECK_LABEL[c]}
+          </label>
+        ))}
+      </div>
+      {after.checks.length ? (
+        <label className="small mission-after-row">
+          If they fail, the agent fixes it up to{' '}
+          <select className="pill-select" aria-label="Fix attempts" value={after.fixAttempts} onChange={(e) => onChange({ fixAttempts: Number(e.target.value) })}>
+            {[0, 1, 2, 3].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>{' '}
+          time(s). Checks are your package.json scripts, run in the step&apos;s worktree.
+        </label>
+      ) : null}
+      <label className="small mission-after-row">
+        <input type="checkbox" aria-label="Second opinion on each step" checked={after.review} disabled={!canReview && !after.review} onChange={(e) => onChange({ review: e.target.checked })} /> Second opinion: the other agent reviews each step&apos;s diff, and its issues go back to the step&apos;s agent once.
+        {!canReview ? <span className="muted"> Needs both Claude Code and Antigravity connected.</span> : null}
+      </label>
+      <label className="small mission-after-row">
+        Steps at once{' '}
+        <select className="pill-select" aria-label="Steps at once" value={after.concurrency} onChange={(e) => onChange({ concurrency: Number(e.target.value) })}>
+          {[1, 2, 3].map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <span className="muted"> {after.concurrency > 1 ? (after.parallelReady ? 'Steps that do not depend on each other run side by side, each in its own worktree.' : 'Runs one at a time until every step lists the files it owns (ownedPaths).') : 'One step at a time.'}</span>
+      </label>
+    </fieldset>
+  );
+}
+
+const STATE_WORD: Record<string, string> = { passed: 'passed', failed: 'failed', skipped: 'no script', unverified: 'not verified' };
+
+/** One step's checks, fixes and review, as the status reports them. */
+function VerifyLine({ id, v }: { id: string; v: StepVerify }) {
+  const phase = v.phase === 'checking' ? 'Running checks…' : v.phase === 'fixing' ? `Fixing (attempt ${v.fixes})…` : v.phase === 'reviewing' ? 'Second opinion…' : null;
+  const checks = v.checks.map((c) => `${CHECK_LABEL[c.id as StepCheckId] ?? c.id} ${STATE_WORD[c.state] ?? c.state}`).join(', ');
+  return (
+    <span className={`small mission-verify mission-verify-${v.verdict ?? 'none'}`} data-testid={`verify-${id}`}>
+      {phase ?? (v.verdict === 'unavailable' ? 'Checks could not run here.' : checks ? `Checks: ${checks}.` : '')}
+      {v.fixes && !phase ? ` ${v.fixes} fix${v.fixes === 1 ? '' : 'es'}.` : ''}
+      {v.review ? (
+        <span className="mission-review" title={v.review.notes}>
+          {' '}
+          {v.review.verdict === 'ok' ? `Review by ${AGENT_NAME[v.review.by ?? 'claude-code']}: no issues.` : v.review.verdict === 'changes' ? `Review by ${AGENT_NAME[v.review.by ?? 'claude-code']} found issues${v.fixes ? '; sent back once' : ''}.` : v.review.verdict === 'skipped' ? `No review: ${v.review.notes}` : `Review unclear.`}
+        </span>
+      ) : null}
+      {v.review && v.review.verdict !== 'skipped' && v.review.notes ? (
+        <details className="mission-review-notes">
+          <summary className="small muted">Review notes</summary>
+          <pre className="proof-evidence">{v.review.notes}</pre>
+        </details>
+      ) : null}
+    </span>
   );
 }

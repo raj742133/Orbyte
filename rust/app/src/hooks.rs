@@ -111,7 +111,18 @@ fn install_mission_steps(services: &Arc<Services>) {
             orbyte_agents::record_event(&s, task, "route.fallback", &format!("Retried on Claude Code after Antigravity failed ({err})"), info);
         }
     });
-    set_mission_deps(services, MissionDeps { step: Some(step), record_fallback: Some(record_fallback), ..Default::default() });
+    // A step's checks: Proof Mode's npm-script runner, one instance per step so parallel steps do not block each other
+    // (each runs in its own worktree, so they do not share build output).
+    let checks = Arc::new(|dir: std::path::PathBuf, ids: Vec<String>| {
+        Box::pin(async move {
+            let proof = orbyte_agents::proof::Proof::default();
+            match proof.run(&dir, &ids).await {
+                Ok(r) => r.checks.into_iter().map(|c| orbyte_context::mission::service::CheckOutcome { id: c.id, state: c.state, evidence: c.evidence }).collect(),
+                Err(e) => ids.into_iter().map(|id| orbyte_context::mission::service::CheckOutcome { id, state: "unverified".into(), evidence: e.message.clone() }).collect(),
+            }
+        }) as futures::future::BoxFuture<'static, Vec<orbyte_context::mission::service::CheckOutcome>>
+    });
+    set_mission_deps(services, MissionDeps { step: Some(step), record_fallback: Some(record_fallback), checks: Some(checks), ..Default::default() });
 }
 
 pub fn install(services: &Arc<Services>) {

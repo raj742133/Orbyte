@@ -13,6 +13,45 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
+/// The project's `node_modules`, linked into a step's worktree while its checks run (a worktree holds tracked files
+/// only, so `npm run test` there would find no dependencies). Dropping it removes the link and never the target:
+/// only a link (junction/symlink) is ever removed.
+pub struct DepsLink(Option<PathBuf>);
+impl DepsLink {
+    pub fn linked(&self) -> bool {
+        self.0.is_some()
+    }
+}
+impl Drop for DepsLink {
+    fn drop(&mut self) {
+        if let Some(p) = self.0.take() {
+            unlink_dir_link(&p);
+        }
+    }
+}
+/// Removes `p` only if it is a link (a junction counts); a real folder is left alone.
+pub fn unlink_dir_link(p: &Path) {
+    if std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+        let _ = std::fs::remove_dir(p).or_else(|_| std::fs::remove_file(p));
+    }
+}
+/// Links `<repo>/node_modules` into `<tree>/node_modules` when the project has one and the worktree does not.
+pub async fn link_node_modules(repo_root: &Path, tree: &Path) -> DepsLink {
+    let (target, link) = (repo_root.join("node_modules"), tree.join("node_modules"));
+    if !target.is_dir() || std::fs::symlink_metadata(&link).is_ok() {
+        return DepsLink(None);
+    }
+    #[cfg(windows)]
+    let ok = {
+        // A junction needs no admin rights or Developer Mode (a symlink would).
+        let args = ["/c".to_string(), "mklink".into(), "/J".into(), link.display().to_string(), target.display().to_string()];
+        run("cmd", &args, &RunOpts { timeout: Duration::from_secs(20), ..Default::default() }, None).await.map(|r| r.code == Some(0)).unwrap_or(false)
+    };
+    #[cfg(not(windows))]
+    let ok = std::os::unix::fs::symlink(&target, &link).is_ok();
+    DepsLink(ok.then_some(link))
+}
+
 pub struct Preflight {
     pub is_repo: bool,
     pub has_commit: bool,
@@ -200,6 +239,7 @@ impl WorktreeManager for GitWorktrees {
         if !self.under_base(&t.path) {
             return Err(AppError::path_rejected("Refusing to remove a folder outside the mission area"));
         }
+        unlink_dir_link(&Path::new(&t.path).join("node_modules"));
         self.git(&self.repo_root, &["worktree", "remove", "--force", &t.path]).await?;
         self.git(&self.repo_root, &["worktree", "prune"]).await?;
         self.git(&self.repo_root, &["branch", "-D", &t.branch]).await?;
@@ -338,5 +378,30 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(ownership_violations(&s(&["src/a.ts", "b.ts", ".orbyte/context/x.md"]), &s(&["src", ".orbyte"])), s(&["b.ts", ".orbyte/context/x.md"]));
         assert_eq!(ownership_violations(&s(&["a"]), &[]), s(&["a"]));
+    }
+
+    #[tokio::test]
+    async fn node_modules_is_linked_for_checks_and_only_the_link_is_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let (repo, tree) = (d.path().join("repo"), d.path().join("tree"));
+        std::fs::create_dir_all(repo.join("node_modules/pkg")).unwrap();
+        std::fs::write(repo.join("node_modules/pkg/index.js"), "x").unwrap();
+        std::fs::create_dir_all(&tree).unwrap();
+        {
+            let link = link_node_modules(&repo, &tree).await;
+            assert!(link.linked());
+            assert_eq!(std::fs::read_to_string(tree.join("node_modules/pkg/index.js")).unwrap(), "x");
+            // A second link while one exists is not attempted.
+            assert!(!link_node_modules(&repo, &tree).await.linked());
+        }
+        assert!(std::fs::symlink_metadata(tree.join("node_modules")).is_err(), "the link is gone");
+        assert!(repo.join("node_modules/pkg/index.js").exists(), "the project's node_modules is untouched");
+        // A real folder is never removed by the unlink helper.
+        std::fs::create_dir_all(tree.join("node_modules/own")).unwrap();
+        unlink_dir_link(&tree.join("node_modules"));
+        assert!(tree.join("node_modules/own").exists());
+        assert!(!link_node_modules(&repo, &tree).await.linked(), "a worktree with its own node_modules keeps it");
+        // No node_modules in the project: nothing to link.
+        assert!(!link_node_modules(&d.path().join("none"), &d.path().join("t2")).await.linked());
     }
 }

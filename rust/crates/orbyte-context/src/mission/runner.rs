@@ -320,8 +320,9 @@ pub(crate) mod tests {
         async fn leftovers(&self) -> Vec<WorkerTree> {
             self.trees.lock().clone()
         }
-        async fn diff(&self, _t: &WorkerTree) -> AppResult<(String, bool)> {
-            Ok((String::new(), false))
+        async fn diff(&self, t: &WorkerTree) -> AppResult<(String, bool)> {
+            let files = self.edits.lock().get(&t.path).cloned().unwrap_or_default();
+            Ok((files.iter().map(|f| format!("diff --git a/{f} b/{f}\n+changed {f}\n")).collect(), false))
         }
         async fn commit_all(&self, _t: &WorkerTree, _m: &str) -> AppResult<bool> {
             Ok(true)

@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MissionPanel } from '../../../src/renderer/src/MissionPanel';
 import { ApiContext } from '../../../src/renderer/src/project-api';
-import { fitEffort, planLabel, planRouting, routeModelLabel, setAllNodesChoice, setPlanNodeAgent, setPlanNodeChoice, setPlanRouting } from '../../../src/renderer/src/mission-routing';
+import { fitEffort, planAfterStep, planLabel, setAfterStep, planRouting, routeModelLabel, setAllNodesChoice, setPlanNodeAgent, setPlanNodeChoice, setPlanRouting } from '../../../src/renderer/src/mission-routing';
 import type { OrbyteBridge } from '../../../src/shared/ipc/api';
 
 const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data });
@@ -143,5 +143,58 @@ describe('per-step choice helpers', () => {
   it('names the plan and where the model list came from', () => {
     expect(planLabel({ plan: 'max', source: 'built-in', models: [] })).toBe("Max plan · Orbyte's model list");
     expect(planLabel({ plan: null, source: 'cli', models: [{ id: 'a', label: 'a', efforts: [] }] })).toBe('1 model listed for your account');
+  });
+});
+
+describe('after each step: checks, second opinion, parallel', () => {
+  const two = JSON.stringify({ title: 't', nodes: [{ id: 'a', title: 'a', prompt: 'p', ownedPaths: ['src/a'] }, { id: 'b', title: 'b', prompt: 'p', ownedPaths: ['src/b'] }] });
+  it('reads and writes the plan settings, leaving defaults out', () => {
+    expect(planAfterStep(two)).toEqual({ checks: [], fixAttempts: 2, review: false, concurrency: 2, parallelReady: true });
+    let t = setAfterStep(two, { checks: ['test', 'typecheck'] })!;
+    expect(JSON.parse(t).checks).toEqual(['typecheck', 'test']);
+    t = setAfterStep(t, { fixAttempts: 3, review: true, concurrency: 3 })!;
+    expect(planAfterStep(t)).toMatchObject({ checks: ['typecheck', 'test'], fixAttempts: 3, review: true, concurrency: 3 });
+    t = setAfterStep(t, { checks: [], fixAttempts: 2, review: false })!;
+    const p = JSON.parse(t);
+    expect('checks' in p || 'fixAttempts' in p || 'review' in p).toBe(false);
+    const unowned = JSON.stringify({ title: 't', nodes: [{ id: 'a', title: 'a', prompt: 'p' }, { id: 'b', title: 'b', prompt: 'p', ownedPaths: ['x'] }] });
+    expect(planAfterStep(unowned)!.parallelReady).toBe(false);
+    expect(planAfterStep('not json')).toBeNull();
+  });
+
+  it('the panel turns checks and the second opinion on in the plan', async () => {
+    mount([]);
+    fireEvent.change(screen.getByLabelText('Mission plan (JSON)'), { target: { value: two } });
+    fireEvent.click(await screen.findByLabelText('Run Tests after each step'));
+    const plan = () => JSON.parse((screen.getByLabelText('Mission plan (JSON)') as HTMLTextAreaElement).value);
+    expect(plan().checks).toEqual(['test']);
+    fireEvent.change(screen.getByLabelText('Fix attempts'), { target: { value: '1' } });
+    expect(plan().fixAttempts).toBe(1);
+    const review = screen.getByLabelText('Second opinion on each step') as HTMLInputElement;
+    await waitFor(() => expect(review.disabled).toBe(false));
+    fireEvent.click(review);
+    expect(plan().review).toBe(true);
+    fireEvent.change(screen.getByLabelText('Steps at once'), { target: { value: '3' } });
+    expect(plan().concurrency).toBe(3);
+    expect(screen.getByTestId('mission-after').textContent).toContain('run side by side');
+  });
+
+  it('shows each step\'s checks, fixes and review', async () => {
+    mount([
+      {
+        missionId: 'm1',
+        running: false,
+        nodes: {
+          api: { state: 'done', attempts: 1, changed: ['src/a.ts'], verify: { checks: [{ id: 'typecheck', state: 'passed' }, { id: 'test', state: 'failed' }], verdict: 'failed', fixes: 2, review: { by: 'agent-cli', verdict: 'changes', notes: '- src/a.ts: applied twice' } } },
+          ui: { state: 'running', attempts: 1, changed: [], verify: { phase: 'fixing', checks: [], fixes: 1 } },
+        },
+      },
+    ]);
+    const api = await screen.findByTestId('verify-api');
+    expect(api.textContent).toContain('Checks: Typecheck passed, Tests failed.');
+    expect(api.textContent).toContain('2 fixes.');
+    expect(api.textContent).toContain('Review by Antigravity found issues; sent back once.');
+    expect(api.textContent).toContain('applied twice');
+    expect(screen.getByTestId('verify-ui').textContent).toContain('Fixing (attempt 1)');
   });
 });

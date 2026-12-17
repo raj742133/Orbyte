@@ -229,6 +229,10 @@ pub(crate) mod testutil {
             .unwrap();
     }
 
+    pub fn remove_provider(s: &Services, id: &str) {
+        db(s).unwrap().lock().execute("DELETE FROM providers WHERE id = ?", [id]).unwrap();
+    }
+
     pub fn router() -> Router {
         let mut r = Router::new();
         register(&mut r);

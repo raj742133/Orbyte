@@ -255,6 +255,160 @@ mod tests {
         assert!(cwd.contains(&id), "runs in the step's worktree: {cwd}");
     }
 
+    /// A fake step runner: records each prompt and marks the tree changed. Returns the prompts seen.
+    fn recording_steps(trees: &Arc<FakeTrees>) -> (super::service::StepRunner, Arc<parking_lot::Mutex<Vec<(String, String)>>>) {
+        use super::service::{StepRequest, StepRun};
+        let prompts: Arc<parking_lot::Mutex<Vec<(String, String)>>> = Default::default();
+        let (p2, t2) = (prompts.clone(), trees.clone());
+        let step: super::service::StepRunner = Arc::new(move |req: StepRequest, _c: orbyte_core::CancellationToken| {
+            let cwd = req.cwd.display().to_string();
+            t2.edits.lock().insert(cwd, vec!["src/a.ts".into()]);
+            p2.lock().push((req.provider_id, req.prompt));
+            Box::pin(async move { Ok(StepRun { task_id: "t".into(), done: Box::pin(async { "completed".to_string() }) }) }) as futures::future::BoxFuture<'static, orbyte_core::AppResult<StepRun>>
+        });
+        (step, prompts)
+    }
+    /// Check results in order: each call takes the next list (the last one repeats). Records the folders checked.
+    fn scripted_checks(script: Vec<Vec<(&'static str, &'static str)>>) -> (super::service::CheckRunner, Arc<parking_lot::Mutex<Vec<String>>>) {
+        use super::service::CheckOutcome;
+        let calls: Arc<parking_lot::Mutex<Vec<String>>> = Default::default();
+        let c2 = calls.clone();
+        let runner: super::service::CheckRunner = Arc::new(move |dir: std::path::PathBuf, _ids: Vec<String>| {
+            let n = { let mut c = c2.lock(); c.push(dir.display().to_string()); c.len() - 1 };
+            let out: Vec<CheckOutcome> = script[n.min(script.len() - 1)].iter().map(|(id, st)| CheckOutcome { id: (*id).into(), state: (*st).into(), evidence: format!("{id} said {st}: expected 2, got 3") }).collect();
+            Box::pin(async move { out }) as futures::future::BoxFuture<'static, Vec<CheckOutcome>>
+        });
+        (runner, calls)
+    }
+    fn verified_plan(extra: Value) -> Value {
+        let mut p = json!({ "title": "t", "context": false, "nodes": [{ "id": "a", "title": "Add discount", "prompt": "write a", "ownedPaths": ["src"], "agent": { "kind": "claude-code", "locked": true } }] });
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    }
+
+    #[tokio::test]
+    async fn failing_checks_go_back_to_the_agent_until_they_pass() {
+        let trees = Arc::new(FakeTrees::default());
+        let (r, s, _d) = setup(trees.clone());
+        let (step, prompts) = recording_steps(&trees);
+        let (checks, calls) = scripted_checks(vec![vec![("typecheck", "passed"), ("test", "failed")], vec![("typecheck", "passed"), ("test", "passed")]]);
+        let shell = YesShell::new(true);
+        s.set_shell(shell.clone());
+        let t3 = trees.clone();
+        set_mission_deps(&s, MissionDeps { worktrees: Some(Arc::new(move |_, _| t3.clone() as Arc<dyn WorktreeManager>)), step: Some(step), checks: Some(checks), ..Default::default() });
+        let v = r.dispatch(&s, "missions:start", true, json!({ "providerId": CLAUDE, "plan": verified_plan(json!({ "checks": ["typecheck", "test"] })) })).await;
+        let id = v["data"]["missionId"].as_str().unwrap().to_string();
+        let st = wait_done(&r, &s, &id).await;
+        let a = &st["nodes"]["a"];
+        assert_eq!(a["state"], "done", "{st}");
+        assert_eq!(a["verify"], json!({ "checks": [{ "id": "typecheck", "state": "passed" }, { "id": "test", "state": "passed" }], "verdict": "passed", "fixes": 1 }), "{st}");
+        let p = prompts.lock().clone();
+        assert_eq!(p.len(), 2);
+        assert!(p[1].1.contains("npm run test (failed)") && p[1].1.contains("expected 2, got 3") && !p[1].1.contains("typecheck (failed)"), "{}", p[1].1);
+        assert!(p[1].1.contains("Do not delete, skip or weaken tests"));
+        assert_eq!(calls.lock().len(), 2);
+        assert!(calls.lock()[0].contains(&id), "checks run in the step's worktree");
+        // The confirm told the user what would happen after each step.
+        let asked = format!("{:?}", shell.asked.lock());
+        assert!(asked.contains("npm run typecheck, test") && asked.contains("up to 2 time(s)"), "{asked}");
+    }
+
+    #[tokio::test]
+    async fn checks_still_failing_after_the_fixes_keep_the_work_and_say_so() {
+        let trees = Arc::new(FakeTrees::default());
+        let (r, s, _d) = setup(trees.clone());
+        let (step, prompts) = recording_steps(&trees);
+        let (checks, calls) = scripted_checks(vec![vec![("test", "failed")]]);
+        let t3 = trees.clone();
+        set_mission_deps(&s, MissionDeps { worktrees: Some(Arc::new(move |_, _| t3.clone() as Arc<dyn WorktreeManager>)), step: Some(step), checks: Some(checks), ..Default::default() });
+        let v = r.dispatch(&s, "missions:start", true, json!({ "providerId": CLAUDE, "plan": verified_plan(json!({ "checks": ["test"], "fixAttempts": 1 })) })).await;
+        let id = v["data"]["missionId"].as_str().unwrap().to_string();
+        let st = wait_done(&r, &s, &id).await;
+        let a = &st["nodes"]["a"];
+        assert_eq!(a["state"], "done", "kept for review: {st}");
+        assert_eq!((a["verify"]["verdict"].clone(), a["verify"]["fixes"].clone()), (json!("failed"), json!(1)));
+        assert!(a["branch"].is_string());
+        assert_eq!((prompts.lock().len(), calls.lock().len()), (2, 2));
+    }
+
+    #[tokio::test]
+    async fn the_other_agent_reviews_and_its_issues_are_fixed_once() {
+        let trees = Arc::new(FakeTrees::default());
+        let (r, s, _d) = setup(trees.clone());
+        let (step, prompts) = recording_steps(&trees);
+        let (checks, calls) = scripted_checks(vec![vec![("test", "passed")]]);
+        let models = FakeModels::new(|req| {
+            assert!(req.isolated, "the reviewer gets no tools");
+            assert!(req.prompt.contains("+changed src/a.ts") && req.prompt.contains("Add discount"), "{}", req.prompt);
+            Ok("VERDICT: CHANGES\n- src/a.ts: the discount is applied twice".into())
+        });
+        s.set_models(models.clone());
+        let t3 = trees.clone();
+        set_mission_deps(&s, MissionDeps { worktrees: Some(Arc::new(move |_, _| t3.clone() as Arc<dyn WorktreeManager>)), step: Some(step), checks: Some(checks), ..Default::default() });
+        let v = r.dispatch(&s, "missions:start", true, json!({ "providerId": CLAUDE, "plan": verified_plan(json!({ "checks": ["test"], "review": true })) })).await;
+        let id = v["data"]["missionId"].as_str().unwrap().to_string();
+        let st = wait_done(&r, &s, &id).await;
+        let a = &st["nodes"]["a"];
+        assert_eq!(a["state"], "done", "{st}");
+        assert_eq!(a["verify"]["review"], json!({ "by": "agent-cli", "verdict": "changes", "notes": "- src/a.ts: the discount is applied twice" }), "{st}");
+        assert_eq!(a["verify"]["fixes"], 1);
+        let calls_models = models.calls.lock().clone();
+        assert_eq!(calls_models.len(), 1, "reviewed once");
+        assert_eq!(calls_models[0].provider.as_deref(), Some(AGY), "the OTHER agent reviews a Claude Code step");
+        let p = prompts.lock().clone();
+        assert_eq!(p.len(), 2);
+        assert!(p[1].1.contains("applied twice") && p[1].1.contains("If a point is wrong"), "{}", p[1].1);
+        assert_eq!(calls.lock().len(), 2, "checks run again after the review fix");
+    }
+
+    #[tokio::test]
+    async fn review_is_skipped_without_the_other_agent_and_nothing_runs_without_settings() {
+        let trees = Arc::new(FakeTrees::default());
+        let (r, s, _d) = setup(trees.clone());
+        crate::testutil::remove_provider(&s, AGY);
+        let (step, prompts) = recording_steps(&trees);
+        let (checks, calls) = scripted_checks(vec![vec![("test", "passed")]]);
+        let t3 = trees.clone();
+        set_mission_deps(&s, MissionDeps { worktrees: Some(Arc::new(move |_, _| t3.clone() as Arc<dyn WorktreeManager>)), step: Some(step), checks: Some(checks), ..Default::default() });
+        let v = r.dispatch(&s, "missions:start", true, json!({ "providerId": CLAUDE, "plan": verified_plan(json!({ "review": true })) })).await;
+        let id = v["data"]["missionId"].as_str().unwrap().to_string();
+        let st = wait_done(&r, &s, &id).await;
+        assert_eq!(st["nodes"]["a"]["verify"]["review"]["verdict"], "skipped", "{st}");
+        assert!(st["nodes"]["a"]["verify"]["review"]["notes"].as_str().unwrap().contains("Antigravity is not connected"));
+        // No checks and no review: nothing after the step.
+        let v = r.dispatch(&s, "missions:start", true, json!({ "providerId": CLAUDE, "plan": verified_plan(json!({})) })).await;
+        let id = v["data"]["missionId"].as_str().unwrap().to_string();
+        let st = wait_done(&r, &s, &id).await;
+        assert!(st["nodes"]["a"].get("verify").is_none(), "{st}");
+        assert_eq!((prompts.lock().len(), calls.lock().len()), (2, 0));
+    }
+
+    #[test]
+    fn independent_steps_with_owned_paths_run_side_by_side() {
+        use super::plan::parse_plan;
+        use super::service::mission_workers;
+        let two = |c: u32, owned: bool| {
+            let o = if owned { json!(["src/a"]) } else { json!([]) };
+            let o2 = if owned { json!(["src/b"]) } else { json!([]) };
+            parse_plan(&json!({ "title": "t", "concurrency": c, "nodes": [{ "id": "a", "title": "a", "prompt": "p", "ownedPaths": o }, { "id": "b", "title": "b", "prompt": "p", "ownedPaths": o2 }] })).unwrap()
+        };
+        assert_eq!(mission_workers(&two(3, true)), 3);
+        assert_eq!(mission_workers(&two(2, true)), 2);
+        assert_eq!(mission_workers(&two(3, false)), 1, "steps without owned paths may collide: one at a time");
+        let bad = parse_plan(&json!({ "title": "t", "checks": ["test", "deploy"], "fixAttempts": 4, "nodes": [{ "id": "a", "title": "a", "prompt": "p" }] })).unwrap_err();
+        assert!(bad.iter().any(|e| e.starts_with("checks:")) && bad.iter().any(|e| e.starts_with("fixAttempts:")), "{bad:?}");
+    }
+
+    #[test]
+    fn review_verdicts_are_parsed_strictly() {
+        use super::service::parse_review;
+        assert_eq!(parse_review("VERDICT: OK\nLooks fine.").0, "ok");
+        assert_eq!(parse_review("`VERDICT: CHANGES`\n- a.ts: bug").0, "changes");
+        assert_eq!(parse_review("I think it is fine").0, "unclear");
+    }
+
     #[tokio::test]
     async fn runs_a_worker_in_its_worktree_and_reports_status() {
         let trees = Arc::new(FakeTrees::default());
