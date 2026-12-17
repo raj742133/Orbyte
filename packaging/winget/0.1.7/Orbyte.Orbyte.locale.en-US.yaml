@@ -1,0 +1,21 @@
+PackageIdentifier: Orbyte.Orbyte
+PackageVersion: 0.1.7
+PackageLocale: en-US
+Publisher: raj742133
+PublisherUrl: https://github.com/raj742133
+PublisherSupportUrl: https://github.com/raj742133/Orbyte/issues
+PrivacyUrl: https://orbyte-pi.vercel.app/privacy/
+PackageName: Orbyte
+PackageUrl: https://orbyte-pi.vercel.app
+# Required by winget. The repository has no licence yet: choose one before submitting.
+License: TO CHOOSE BEFORE SUBMITTING
+ShortDescription: A Windows coding workspace for AI agents you bring yourself (Claude Code, Antigravity), with patches you approve.
+Tags:
+  - ai
+  - claude-code
+  - code-editor
+  - developer-tools
+  - ide
+ReleaseNotesUrl: https://github.com/raj742133/Orbyte/releases/tag/v0.1.7
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

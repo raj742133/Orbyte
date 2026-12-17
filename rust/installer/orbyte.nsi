@@ -19,6 +19,10 @@ Unicode true
 
 Name "Orbyte"
 OutFile "${OUT}"
+!ifdef SIGN_UNINSTALLER
+  ; Signs the uninstaller NSIS writes (build.sh sets ORBYTE_SIGN_ONE). %1 is the uninstaller path.
+  !uninstfinalize 'bash "$%ORBYTE_SIGN_ONE%" "%1"' = 0
+!endif
 InstallDir "$LOCALAPPDATA\Programs\Orbyte"
 InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel user
