@@ -4,6 +4,7 @@ import Cta from '../components/Cta';
 
 const DOWNLOAD = 'https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe';
 const SHA = '772cfbb056519ec7cf75ba4b136830888f52286d2c7fddcbba2ebd7d41bde6d3';
+const ONE_LINE = 'irm https://orbyte-pi.vercel.app/install.ps1 | iex';
 ---
 <Base
   title="Download Orbyte for Windows"
@@ -26,12 +27,18 @@ const SHA = '772cfbb056519ec7cf75ba4b136830888f52286d2c7fddcbba2ebd7d41bde6d3';
         <div><dt>Size</dt><dd>30.9 MB</dd></div>
         <div><dt>System</dt><dd>Windows 10 or 11, 64-bit. The window uses Microsoft WebView2, which is part of Windows 11; the installer tells you if an older Windows 10 is missing it.</dd></div>
         <div><dt>SHA-256</dt><dd><span class="hash" style="justify-content:flex-start;margin:0"><code>{SHA}</code><button type="button" class="copy-btn" data-copy={SHA}>Copy</button></span></dd></div>
-        <div><dt>Signed</dt><dd>Not yet. Windows SmartScreen may say “unknown publisher”.</dd></div>
+        <div><dt>Signed</dt><dd>Not yet. Windows SmartScreen may say “unknown publisher” for the browser download; the PowerShell install below does not stop there.</dd></div>
       </dl>
     </div>
 
-    <section class="group" style="margin-top:56px" id="install">
-      <h2>Install<small>Three steps, about a minute.</small></h2>
+    <section class="group" style="margin-top:56px" id="powershell">
+      <h2>Or install from PowerShell<small>No SmartScreen stop.</small></h2>
+      <p class="muted">Paste this into PowerShell. It downloads the latest installer from GitHub, checks it against the SHA-256 GitHub publishes, runs it, and deletes the download. SmartScreen only stops files a browser marks as downloaded from the internet, so it does not ask here. <a href="/install.ps1">Read the script</a> before you run it.</p>
+      <span class="hash" style="justify-content:flex-start;margin:14px 0 0"><code>{ONE_LINE}</code><button type="button" class="copy-btn" data-copy={ONE_LINE}>Copy</button></span>
+    </section>
+
+    <section class="group" id="install">
+      <h2>Install from the browser download<small>Three steps, about a minute.</small></h2>
       <ol class="steps">
         <li><div><h3>Run the installer</h3><p class="muted">Open <code>Orbyte-Setup.exe</code>. It installs into <code>%LOCALAPPDATA%\Programs\Orbyte</code> and adds a Start menu shortcut and an uninstall entry.</p></div></li>
         <li><div><h3>Get past SmartScreen</h3><p class="muted">If Windows says it protected your PC, choose <strong>More info</strong>, then <strong>Run anyway</strong>. The checksum above lets you confirm the file first: run <code>Get-FileHash .\Orbyte-Setup.exe</code> in PowerShell and compare.</p></div></li>
@@ -44,7 +51,7 @@ const SHA = '772cfbb056519ec7cf75ba4b136830888f52286d2c7fddcbba2ebd7d41bde6d3';
       <dl class="rows">
         <div><dt>Where</dt><dd>Settings, chats and project memory live in <code>%APPDATA%\orbyte-ide</code>. Secrets are encrypted with Windows DPAPI.</dd></div>
         <div><dt>Uninstalling</dt><dd>Removes the program and shortcut and keeps that folder, so a reinstall picks up where you left off.</dd></div>
-        <div><dt>Updates</dt><dd>Settings, then <strong>Check for updates</strong>, asks GitHub for a newer release. <strong>Install</strong> downloads it, asks once more and runs it. Nothing happens until you press the button.</dd></div>
+        <div><dt>Updates</dt><dd>Settings, then <strong>Check for updates</strong>, asks GitHub for a newer release. <strong>Install</strong> downloads it, checks its SHA-256, asks once more and runs it. If you switch on <strong>Download updates in the background</strong>, Orbyte does the download and check itself and installs the update when you close it. Updates never trigger SmartScreen.</dd></div>
         <div><dt>Agents</dt><dd>Orbyte sends your prompts and the context you choose to the agent you picked, through its own tool. Nothing else leaves your PC.</dd></div>
       </dl>
     </section>
@@ -62,7 +69,7 @@ npm run dev</pre>
       <h2>Not there yet<small>So you are not surprised.</small></h2>
       <dl class="rows">
         <div><dt>Windows only</dt><dd>No macOS or Linux builds for now.</dd></div>
-        <div><dt>No code signing</dt><dd>That is why SmartScreen asks.</dd></div>
+        <div><dt>No code signing</dt><dd>That is why SmartScreen asks about the browser download. The PowerShell install and in-app updates do not hit it.</dd></div>
         <div><dt>Providers</dt><dd>Claude Code and Antigravity work today. Codex and Hugging Face are planned.</dd></div>
       </dl>
     </section>

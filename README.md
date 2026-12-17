@@ -194,7 +194,8 @@ message from your changes. It is only a draft: you press Commit.
 |---|---|
 | **System** | Windows 10 or 11, 64-bit. The window uses Microsoft WebView2, which is part of Windows 11; on an older Windows 10 the installer says if it is missing. |
 | **Install** | Run `Orbyte-Setup.exe` (31 MB). It installs for your user into `%LOCALAPPDATA%\Programs\Orbyte`, with a Start menu shortcut and an uninstall entry. No admin prompt. |
-| **SmartScreen** | Not code-signed yet, so Windows may say *unknown publisher*: **More info → Run anyway**. The SHA-256 is in the [release notes](https://github.com/raj742133/Orbyte/releases/latest). |
+| **From PowerShell** | `irm https://orbyte-pi.vercel.app/install.ps1 \| iex` downloads the latest installer, checks it against GitHub's SHA-256 and runs it, without the SmartScreen stop. [Read the script](website/public/install.ps1) first if you like. |
+| **SmartScreen** | Not code-signed yet, so for the browser download Windows may say *unknown publisher*: **More info → Run anyway**. The SHA-256 is in the [release notes](https://github.com/raj742133/Orbyte/releases/latest). |
 | **Agents** | Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and/or the Antigravity CLI and sign in to them. Orbyte finds them by itself. |
 | **Your data** | Settings, chats and project memory live in `%APPDATA%\orbyte-ide` on your PC. Secrets are encrypted with Windows DPAPI. Uninstalling keeps them. |
 | **Updates** | **Settings → Check for updates** asks GitHub for a newer release; **Install** downloads it, checks it against the SHA-256 GitHub publishes, asks once more, and runs it. Opt-in: **Download updates in the background** does the download and check on its own and installs quietly when you close Orbyte. |
