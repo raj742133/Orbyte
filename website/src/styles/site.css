@@ -340,3 +340,6 @@ footer.site p { max-width: 80ch; }
 /* Hero brand lockup: the mark and the name above the headline. */
 .hero-brand { display: inline-flex; align-items: center; gap: 12px; font-family: var(--display); font-weight: 800; font-size: 1.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: #fff; }
 .hero-brand img { border-radius: 10px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 6px 24px rgb(42 107 255 / 0.35); }
+
+/* privacy page */
+.privacy-list { margin: 16px 0 0; padding-left: 1.2em; display: grid; gap: 10px; color: var(--on-dark-2); max-width: 70ch; }

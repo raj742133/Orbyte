@@ -33,7 +33,7 @@ Orbyte is a desktop code editor for Windows with AI agents built in. You open a 
 words, and an agent writes it. Then **you** decide what lands.
 
 - 🔑 **Your agents, your sign-in.** Orbyte drives the **Claude Code** and **Antigravity** CLIs already on your PC.
-  Your plan pays for the runs. Orbyte never sees a password or token.
+  Your plan pays for the runs. Orbyte never asks for your agent passwords.
 - ✅ **Nothing is written until you approve it.** Every edit comes back as a diff with a checkbox per change.
   Approving a diff approves that diff only: not a command, not network access, not a push.
 - 🎥 **Every run is on the record.** A redacted timeline of what the agent read, proposed and ran.

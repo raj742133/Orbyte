@@ -127,8 +127,8 @@ export function UsageMeters(props: { usage: Partial<Record<'claude' | 'agy', Usa
     return (
       <section className="usage-card usage-foot usage-off" aria-label="Usage">
         <h3 className="side-h">Usage limits</h3>
-        <span className="muted small usage-off-note" title="When on, Orbyte reads your Claude and Antigravity limits every few minutes.">Off</span>
-        <button type="button" className="link-btn small" title="Read your Claude and Antigravity limits every few minutes" onClick={() => set(true)}>Show usage limits</button>
+        <span className="muted small usage-off-note" title="When on, Orbyte reads your Claude and Antigravity limits every few minutes. Claude's figures come from an unofficial Anthropic address that may change or stop working.">Off</span>
+        <button type="button" className="link-btn small" title="Read your Claude and Antigravity limits every few minutes. Claude's figures come from an unofficial Anthropic address, using Claude Code's sign-in on this PC; it may change or stop working." onClick={() => set(true)}>Show usage limits</button>
       </section>
     );
   return <UsageMetersOn {...props} onHide={() => set(false)} />;
@@ -180,6 +180,7 @@ function UsageMetersOn({ usage, agyDay, onHide }: { usage: Partial<Record<'claud
       {open ? (
       <div id="usage-details" className="usage-pop" role="group" aria-label="Usage details">
       <h3 className="side-h">Claude usage</h3>
+      <p className="muted small meter-note" data-testid="claude-usage-unofficial">Read from an unofficial Anthropic address with Claude Code’s sign-in. It may change or stop working.</p>
       <Meter label="Session (5h)" w={live ? live.fiveHour : c?.fiveHour} at={live ? cqAt : c?.at} />
       <Meter label="Weekly" w={live ? live.sevenDay : c?.sevenDay} at={live ? cqAt : c?.at} />
       {!c && !live ? <p className="muted small meter-note">{cq && !cq.available ? 'Shows after the first Claude run.' : 'Reading Claude limits…'}</p> : null}

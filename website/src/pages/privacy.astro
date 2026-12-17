@@ -1,0 +1,49 @@
+---
+import Base from '../layouts/Base.astro';
+// What leaves the PC, and when. Every row is a feature in the app's source; nothing here is a promise about the future.
+const rows: [string, string, string][] = [
+  ['Agent runs', 'Claude Code or the Antigravity CLI, started by Orbyte on your PC', 'Your prompt, the project memory you approved and the files the agent reads go to Anthropic or Google under that tool’s own sign-in and terms. Orbyte does not send them anywhere else.'],
+  ['Update check', 'When you press Check for updates, or at start if you turn that on in Settings', 'Asks GitHub’s public API for the latest Orbyte release. Install update downloads the installer from GitHub and checks it against the SHA-256 GitHub publishes.'],
+  ['Claude usage meter', 'Off until you press Show usage limits', 'Reads Claude Code’s saved sign-in on your PC and asks an unofficial Anthropic address for your 5-hour and weekly limits. It may change or stop working.'],
+  ['Antigravity usage', 'Off until you press Show usage limits', 'Runs agy usage, which asks Google for your limits with the CLI’s own sign-in.'],
+  ['GitHub', 'Only if you sign in to GitHub in Orbyte', 'Lists repositories, pull requests and issues, and publishes when you ask. The token is stored encrypted for your Windows user.'],
+  ['Notion', 'Only if you connect a Notion integration', 'Reads and updates the to-do database you link. The token is stored encrypted for your Windows user.'],
+  ['Voice model', 'Only when you set up voice', 'Downloads the Parakeet speech model from Hugging Face once. Speech is then recognised on your PC; no audio leaves it.'],
+  ['Skills', 'Only when you install one', 'Downloads the skill from GitHub. It is inspected without running anything and installed switched off.'],
+  ['Browser and Live Preview', 'Pages you open', 'Load what you open, like any browser. Live Preview runs your own dev server on this PC.'],
+];
+---
+<Base
+  title="Privacy: what Orbyte sends, and when"
+  description="Orbyte has no account and no analytics. This page lists every feature that reaches the network, when it is on and what it sends."
+  path="/privacy/"
+>
+  <div class="wrap">
+    <header class="page-head">
+      <h1>Privacy</h1>
+      <p class="lede">Orbyte has no account, no analytics and no tracking. It runs on your PC. Below is every feature that reaches the network, when it is on, and what it sends.</p>
+    </header>
+
+    <div class="facts">
+      <dl class="rows">
+        {rows.map(([what, when, sends]) => (
+          <div><dt>{what}<br /><small class="muted">{when}</small></dt><dd>{sends}</dd></div>
+        ))}
+      </dl>
+    </div>
+
+    <section class="group" style="margin-top:56px">
+      <h2>Stays on your PC</h2>
+      <ul class="privacy-list">
+        <li>Your code, chats, the run recorder and project memory (<code>.orbyte</code> in the project, and Orbyte’s data folder).</li>
+        <li>Problem reports. Crashes, errors and freezes are noted locally; Settings builds a redacted report you can read, and nothing is sent on its own.</li>
+        <li>Your agent passwords. Orbyte never asks for them; the command-line tools sign themselves in.</li>
+      </ul>
+    </section>
+
+    <section class="group" style="margin-top:40px">
+      <h2>This website</h2>
+      <p class="muted">Hosted on Vercel, which keeps standard server logs. The site sets no cookies and loads no analytics.</p>
+    </section>
+  </div>
+</Base>
