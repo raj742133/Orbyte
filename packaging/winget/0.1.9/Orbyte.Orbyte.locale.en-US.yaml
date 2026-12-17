@@ -1,5 +1,5 @@
 PackageIdentifier: Orbyte.Orbyte
-PackageVersion: 0.1.8
+PackageVersion: 0.1.9
 PackageLocale: en-US
 Publisher: raj742133
 PublisherUrl: https://github.com/raj742133
@@ -16,6 +16,6 @@ Tags:
   - code-editor
   - developer-tools
   - ide
-ReleaseNotesUrl: https://github.com/raj742133/Orbyte/releases/tag/v0.1.8
+ReleaseNotesUrl: https://github.com/raj742133/Orbyte/releases/tag/v0.1.9
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

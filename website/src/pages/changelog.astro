@@ -13,6 +13,23 @@ import Cta from '../components/Cta';
       <p class="lede">What changed in each release. Newest first.</p>
     </header>
 
+    <section class="rel" id="v0-1-9">
+      <div>
+        <time datetime="2026-12-17">17 December 2026</time>
+        <span class="tag">0.1.9</span>
+      </div>
+      <div>
+        <h2 style="font-size:clamp(1.75rem,3vw,2.25rem)">Missions that check their own work</h2>
+        <p class="lede" style="margin-top:12px">Each step can run your project's checks and fix what fails, get a second opinion from the other agent, and run beside the steps it doesn't depend on.</p>
+        <ul>
+          <li><strong>Steps that check themselves:</strong> choose which of lint, typecheck, test and build run after each step, in its own worktree. Failures go back to the agent to fix, up to 3 times. A step that still fails is kept and marked, never merged by itself.</li>
+          <li><strong>Second opinion:</strong> with Claude Code and Antigravity both connected, the other agent reviews each step's diff. Its issues go back to the step's agent once, then the checks run again.</li>
+          <li><strong>Parallel steps:</strong> when every step lists the files it owns, independent steps run side by side, up to 3, each in its own worktree.</li>
+        </ul>
+        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.9" /></div>
+      </div>
+    </section>
+
     <section class="rel" id="v0-1-8">
       <div>
         <time datetime="2026-12-17">17 December 2026</time>
@@ -30,7 +47,7 @@ import Cta from '../components/Cta';
           <li><strong>Background updates:</strong> off by default. When on, a new version is downloaded, checked against GitHub's SHA-256 and installed when you close Orbyte.</li>
           <li><strong>Fixed:</strong> Install update could stop the installer right after starting it. From 0.1.7, if Install update does nothing, download this version below.</li>
         </ul>
-        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.8" /></div>
+        <p style="margin-top:26px"><a href="https://github.com/raj742133/Orbyte/releases/tag/v0.1.8">0.1.8 on GitHub</a></p>
       </div>
     </section>
 
