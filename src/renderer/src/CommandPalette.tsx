@@ -1,5 +1,6 @@
 // Command palette (Ctrl+Shift+P) and Go to line (Ctrl+G). Commands are fixed, built-in actions; nothing here runs
 // user or model supplied text. Reuses the Finder overlay styles.
+import { PALETTES, setPalette } from './appearance';
 import { editorSettings, setEditorSetting } from './extensions-state';
 import { closeTabs } from './close-tabs';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -83,13 +84,14 @@ export function CommandPalette({ useWs, useStore }: { useWs: WorkspaceStore; use
       { id: 'font-up', label: 'Editor: Increase Font Size', run: () => void setEditorSetting({ fontSize: Math.min(32, editorSettings().fontSize + 1) }) },
       { id: 'font-down', label: 'Editor: Decrease Font Size', run: () => void setEditorSetting({ fontSize: Math.max(8, editorSettings().fontSize - 1) }) },
       { id: 'usage', label: 'View: Usage History', run: () => void window.dispatchEvent(new CustomEvent(OPEN_USAGE_EVENT)) },
-      { id: 'settings', label: 'Preferences: Open Settings', run: () => void window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
+      { id: 'settings', label: 'Preferences: Open Settings', hint: 'Ctrl+,', run: () => void window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
       { id: 'updates', label: 'Help: Check for Updates', run: () => void window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
       { id: 'tour', label: 'Help: Welcome Tour', run: () => void window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT)) },
       { id: 'setup', label: 'Agents: Set Up Agents', run: () => void window.dispatchEvent(new Event(OPEN_SETUP_EVENT)) },
       ...(useStore
         ? [
             ...THEMES.map((t) => ({ id: `theme-${t}`, label: `Preferences: Theme ${cap(t)}`, run: () => void useStore.getState().update({ theme: t }) })),
+            ...PALETTES.map((p) => ({ id: `palette-${p.id}`, label: `Preferences: Colour Theme ${p.label}`, run: () => setPalette(p.id) })),
             ...ACCENTS.map((a) => ({ id: `accent-${a}`, label: `Preferences: Accent ${cap(a)}`, run: () => void useStore.getState().update({ accent: a }) })),
             ...SWITCHES.map(([k, name]) => ({
               id: `switch-${k}`,

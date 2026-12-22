@@ -1,0 +1,191 @@
+/* Colour themes. Each palette sets raw --p-* values for dark and light; the ":root" rules below map them onto the
+   app's own tokens. "orbyte" is the default look: its raw values are only for the preview card, and <html> carries no
+   data-palette for it. The hues follow the well-known community palettes, moved just far enough towards black or white
+   to stay readable (4.5:1 for text, status colours and accents), which tests/unit/palettes.test.ts checks. */
+
+[data-palette='orbyte'][data-theme='dark'] {
+  --p-field: #121110; --p-s0: #0e0d0c; --p-panel: #1a1917; --p-card: #201e1c; --p-s3: #2a2825; --p-raised: #252320;
+  --p-text: #f0ebe3; --p-text2: #c7c0b5; --p-muted: #a39b8f; --p-faint: #968f83; --p-border: #2f2c28; --p-border-strong: #756d62;
+  --p-danger: #f0785d; --p-ok: #7ee787; --p-warn: #f6d053; --p-diff-add: #223422; --p-diff-del: #3b221c;
+  --p-syn-comment: #5b6a85; --p-syn-keyword: #c4a1ff; --p-syn-string: #8fe0b0; --p-syn-number: #ffc27a; --p-syn-type: #7fd1ff;
+  --p-blue: #5aa2ff; --p-red: #f0785d; --p-green: #7ee787; --p-purple: #a98bff; --p-amber: #f6d053; --p-pink: #f2629f; --p-teal: #4fd1c5; --p-mono: #d6d6de;
+}
+[data-palette='orbyte'][data-theme='light'] {
+  --p-field: #e7e2d7; --p-s0: #fffdf8; --p-panel: #fbf9f5; --p-card: #faf8f3; --p-s3: #efeae0; --p-raised: #fffdf8;
+  --p-text: #1e1b16; --p-text2: #4a453c; --p-muted: #625d55; --p-faint: #6e695f; --p-border: #ddd6c8; --p-border-strong: #c3baa8;
+  --p-danger: #b3261e; --p-ok: #17743c; --p-warn: #8a5a00; --p-diff-add: #dae7da; --p-diff-del: #f4dfd9;
+  --p-syn-comment: #7a879c; --p-syn-keyword: #6d3fd1; --p-syn-string: #17743c; --p-syn-number: #b45309; --p-syn-type: #0b6aa8;
+  --p-blue: #185bc5; --p-red: #b3311a; --p-green: #17703a; --p-purple: #6f42c1; --p-amber: #835800; --p-pink: #a8307a; --p-teal: #0a6b62; --p-mono: #2a2a30;
+}
+[data-palette='catppuccin'][data-theme='dark'] {
+  --p-field: #11111b; --p-s0: #181825; --p-panel: #1e1e2e; --p-card: #262637; --p-s3: #313244; --p-raised: #2b2b3d;
+  --p-text: #cdd6f4; --p-text2: #bac2de; --p-muted: #a6adc8; --p-faint: #9399b2; --p-border: #313244; --p-border-strong: #70748a;
+  --p-danger: #f38ba8; --p-ok: #a6e3a1; --p-warn: #f9e2af; --p-diff-add: #323d3b; --p-diff-del: #442f3f;
+  --p-syn-comment: #7f849c; --p-syn-keyword: #cba6f7; --p-syn-string: #a6e3a1; --p-syn-number: #fab387; --p-syn-type: #f9e2af;
+  --p-blue: #89b4fa; --p-red: #f38ba8; --p-green: #a6e3a1; --p-purple: #cba6f7; --p-amber: #f9e2af; --p-pink: #f5c2e7; --p-teal: #94e2d5; --p-mono: #cdd6f4;
+}
+[data-palette='catppuccin'][data-theme='light'] {
+  --p-field: #dce0e8; --p-s0: #f7f8fb; --p-panel: #eff1f5; --p-card: #f4f5f8; --p-s3: #e2e5ec; --p-raised: #f7f8fb;
+  --p-text: #4c4f69; --p-text2: #5c5f77; --p-muted: #5f6275; --p-faint: #5f6271; --p-border: #ccd0da; --p-border-strong: #7b7e8e;
+  --p-danger: #c50e36; --p-ok: #2d701e; --p-warn: #8a5812; --p-diff-add: #d7e2d8; --p-diff-del: #f0d7df;
+  --p-syn-comment: #6f717f; --p-syn-keyword: #8839ef; --p-syn-string: #327d22; --p-syn-number: #bc4a08; --p-syn-type: #986114;
+  --p-blue: #1a5ad8; --p-red: #c50e36; --p-green: #2d701e; --p-purple: #7e35de; --p-amber: #8a5812; --p-pink: #91497e; --p-teal: #116e73; --p-mono: #4c4f69;
+}
+[data-palette='tokyo-night'][data-theme='dark'] {
+  --p-field: #101118; --p-s0: #16161e; --p-panel: #1a1b26; --p-card: #20222f; --p-s3: #292e42; --p-raised: #24283b;
+  --p-text: #c0caf5; --p-text2: #a9b1d6; --p-muted: #9aa5ce; --p-faint: #848db9; --p-border: #292e42; --p-border-strong: #697196;
+  --p-danger: #f7768e; --p-ok: #9ece6a; --p-warn: #e0af68; --p-diff-add: #2e372c; --p-diff-del: #432934;
+  --p-syn-comment: #787fa1; --p-syn-keyword: #bb9af7; --p-syn-string: #9ece6a; --p-syn-number: #ff9e64; --p-syn-type: #7dcfff;
+  --p-blue: #7aa2f7; --p-red: #f7768e; --p-green: #9ece6a; --p-purple: #bb9af7; --p-amber: #e0af68; --p-pink: #ff7eb6; --p-teal: #73daca; --p-mono: #c0caf5;
+}
+[data-palette='tokyo-night'][data-theme='light'] {
+  --p-field: #d0d5e3; --p-s0: #f3f4f8; --p-panel: #e9eaf0; --p-card: #eff0f5; --p-s3: #d8dbe6; --p-raised: #f3f4f8;
+  --p-text: #343b58; --p-text2: #4a5377; --p-muted: #535b7d; --p-faint: #4d5a8b; --p-border: #c4c8da; --p-border-strong: #6f7698;
+  --p-danger: #b01e49; --p-ok: #4b6330; --p-warn: #715732; --p-diff-add: #d8ddd8; --p-diff-del: #ead6e0;
+  --p-syn-comment: #676d8d; --p-syn-keyword: #8449d2; --p-syn-string: #557137; --p-syn-number: #a35500; --p-syn-type: #007197;
+  --p-blue: #225baa; --p-red: #a23737; --p-green: #4b6330; --p-purple: #7440b7; --p-amber: #715732; --p-pink: #b70058; --p-teal: #0d6957; --p-mono: #343b58;
+}
+[data-palette='rose-pine'][data-theme='dark'] {
+  --p-field: #13111c; --p-s0: #191724; --p-panel: #1f1d2e; --p-card: #26233a; --p-s3: #312e47; --p-raised: #2a273f;
+  --p-text: #e0def4; --p-text2: #c5c2de; --p-muted: #9995b1; --p-faint: #918dab; --p-border: #2f2b45; --p-border-strong: #74708b;
+  --p-danger: #eb6f92; --p-ok: #9ccfd8; --p-warn: #f6c177; --p-diff-add: #313844; --p-diff-del: #43293a;
+  --p-syn-comment: #827f97; --p-syn-keyword: #c4a7e7; --p-syn-string: #f6c177; --p-syn-number: #ebbcba; --p-syn-type: #9ccfd8;
+  --p-blue: #7fb4d8; --p-red: #eb6f92; --p-green: #95b1ac; --p-purple: #c4a7e7; --p-amber: #f6c177; --p-pink: #ebbcba; --p-teal: #9ccfd8; --p-mono: #e0def4;
+}
+[data-palette='rose-pine'][data-theme='light'] {
+  --p-field: #f2e9e1; --p-s0: #fffaf3; --p-panel: #faf4ed; --p-card: #fdf8f1; --p-s3: #f4ede8; --p-raised: #fffaf3;
+  --p-text: #575279; --p-text2: #676287; --p-muted: #6a6781; --p-faint: #6a6781; --p-border: #dfdad9; --p-border-strong: #898494;
+  --p-danger: #995468; --p-ok: #286983; --p-warn: #8f6020; --p-diff-add: #dde3e1; --p-diff-del: #f1e3e0;
+  --p-syn-comment: #75717f; --p-syn-keyword: #7a6890; --p-syn-string: #986622; --p-syn-number: #9d5f5c; --p-syn-type: #467881;
+  --p-blue: #286983; --p-red: #995468; --p-green: #546e69; --p-purple: #736287; --p-amber: #8f6020; --p-pink: #945a57; --p-teal: #417079; --p-mono: #575279;
+}
+[data-palette='nord'][data-theme='dark'] {
+  --p-field: #242933; --p-s0: #2a303c; --p-panel: #2e3440; --p-card: #353c4a; --p-s3: #434c5e; --p-raised: #3b4252;
+  --p-text: #eceff4; --p-text2: #d8dee9; --p-muted: #b4bdcc; --p-faint: #a5afc0; --p-border: #3b4252; --p-border-strong: #818da5;
+  --p-danger: #d89fa4; --p-ok: #a3be8c; --p-warn: #ebcb8b; --p-diff-add: #404a4a; --p-diff-del: #4d4651;
+  --p-syn-comment: #8c97ad; --p-syn-keyword: #8ba9c6; --p-syn-string: #a3be8c; --p-syn-number: #bd9cb7; --p-syn-type: #8fbcbb;
+  --p-blue: #96b1cc; --p-red: #d89fa4; --p-green: #a3be8c; --p-purple: #c3a5bd; --p-amber: #ebcb8b; --p-pink: #daa08e; --p-teal: #88c0d0; --p-mono: #d8dee9;
+}
+[data-palette='nord'][data-theme='light'] {
+  --p-field: #d8dee9; --p-s0: #f7f9fb; --p-panel: #eceff4; --p-card: #f2f4f8; --p-s3: #e1e6ee; --p-raised: #f7f9fb;
+  --p-text: #2e3440; --p-text2: #3b4252; --p-muted: #4c566a; --p-faint: #576277; --p-border: #cdd5e1; --p-border-strong: #727e96;
+  --p-danger: #954c53; --p-ok: #4f6939; --p-warn: #7b5d13; --p-diff-add: #dce2dc; --p-diff-del: #e9e1e3;
+  --p-syn-comment: #677287; --p-syn-keyword: #506e92; --p-syn-string: #57753f; --p-syn-number: #8b5e85; --p-syn-type: #3a757b;
+  --p-blue: #486384; --p-red: #954c53; --p-green: #4f6939; --p-purple: #7c5477; --p-amber: #7b5d13; --p-pink: #9c4934; --p-teal: #34696f; --p-mono: #3b4252;
+}
+[data-palette='gruvbox'][data-theme='dark'] {
+  --p-field: #161819; --p-s0: #1d2021; --p-panel: #242424; --p-card: #2c2a29; --p-s3: #3c3836; --p-raised: #32302f;
+  --p-text: #ebdbb2; --p-text2: #d5c4a1; --p-muted: #bdae93; --p-faint: #a89984; --p-border: #3c3836; --p-border-strong: #84786d;
+  --p-danger: #fc6857; --p-ok: #b8bb26; --p-warn: #fabd2f; --p-diff-add: #393c22; --p-diff-del: #4a2e2c;
+  --p-syn-comment: #938475; --p-syn-keyword: #fb5946; --p-syn-string: #b8bb26; --p-syn-number: #d3869b; --p-syn-type: #fabd2f;
+  --p-blue: #83a598; --p-red: #fc6857; --p-green: #b8bb26; --p-purple: #d3869b; --p-amber: #fabd2f; --p-pink: #fe8019; --p-teal: #8ec07c; --p-mono: #ebdbb2;
+}
+[data-palette='gruvbox'][data-theme='light'] {
+  --p-field: #ebdbb2; --p-s0: #fdf8dd; --p-panel: #fbf1c7; --p-card: #fcf5d3; --p-s3: #f2e5bc; --p-raised: #fdf8dd;
+  --p-text: #3c3836; --p-text2: #504945; --p-muted: #665c54; --p-faint: #6b5f56; --p-border: #dccba0; --p-border-strong: #887a6c;
+  --p-danger: #9d0006; --p-ok: #67630c; --p-warn: #86570f; --p-diff-add: #e5e0bc; --p-diff-del: #f0d5bf;
+  --p-syn-comment: #7c6f63; --p-syn-keyword: #9d0006; --p-syn-string: #746f0d; --p-syn-number: #8f3f71; --p-syn-type: #966211;
+  --p-blue: #076678; --p-red: #9d0006; --p-green: #67630c; --p-purple: #8f3f71; --p-amber: #86570f; --p-pink: #ad3903; --p-teal: #396b4d; --p-mono: #3c3836;
+}
+[data-palette='dracula'][data-theme='dark'] {
+  --p-field: #191a21; --p-s0: #21222c; --p-panel: #282a36; --p-card: #30323f; --p-s3: #44475a; --p-raised: #383a48;
+  --p-text: #f8f8f2; --p-text2: #d9dae6; --p-muted: #b6b9d0; --p-faint: #a3a7c4; --p-border: #3b3d4e; --p-border-strong: #7583af;
+  --p-danger: #ff7c7c; --p-ok: #50fa7b; --p-warn: #f1fa8c; --p-diff-add: #29493a; --p-diff-del: #4d343c;
+  --p-syn-comment: #7b89b3; --p-syn-keyword: #ff79c6; --p-syn-string: #f1fa8c; --p-syn-number: #bd93f9; --p-syn-type: #8be9fd;
+  --p-blue: #8be9fd; --p-red: #ff7c7c; --p-green: #50fa7b; --p-purple: #bd93f9; --p-amber: #ffb86c; --p-pink: #ff79c6; --p-teal: #7be0d6; --p-mono: #f8f8f2;
+}
+[data-palette='dracula'][data-theme='light'] {
+  --p-field: #e9e4d1; --p-s0: #fffdf5; --p-panel: #fffbeb; --p-card: #fffcf0; --p-s3: #f1ecd9; --p-raised: #fffdf5;
+  --p-text: #1f1f1f; --p-text2: #3b3a36; --p-muted: #5c5842; --p-faint: #6c664b; --p-border: #ddd7c2; --p-border-strong: #888268;
+  --p-danger: #bb3527; --p-ok: #14710a; --p-warn: #786413; --p-diff-add: #d9e7cf; --p-diff-del: #f5e1d8;
+  --p-syn-comment: #6c664b; --p-syn-keyword: #a3144d; --p-syn-string: #846e15; --p-syn-number: #644ac9; --p-syn-type: #036a96;
+  --p-blue: #036a96; --p-red: #bb3527; --p-green: #14710a; --p-purple: #644ac9; --p-amber: #a34d14; --p-pink: #a3144d; --p-teal: #0f726b; --p-mono: #1f1f1f;
+}
+[data-palette='everforest'][data-theme='dark'] {
+  --p-field: #1e2326; --p-s0: #272e33; --p-panel: #2d353b; --p-card: #343f44; --p-s3: #3d484d; --p-raised: #3a454a;
+  --p-text: #d3c6aa; --p-text2: #c5bda6; --p-muted: #aeb7a9; --p-faint: #a7b2aa; --p-border: #3d484d; --p-border-strong: #899287;
+  --p-danger: #ec9a9c; --p-ok: #a7c080; --p-warn: #dbbc7f; --p-diff-add: #3e4841; --p-diff-del: #4e4448;
+  --p-syn-comment: #8b978f; --p-syn-keyword: #e98f91; --p-syn-string: #a7c080; --p-syn-number: #d699b6; --p-syn-type: #dbbc7f;
+  --p-blue: #7fbbb3; --p-red: #ec9a9c; --p-green: #a7c080; --p-purple: #d89fba; --p-amber: #dbbc7f; --p-pink: #e89e7d; --p-teal: #83c092; --p-mono: #d3c6aa;
+}
+[data-palette='everforest'][data-theme='light'] {
+  --p-field: #e6e2cc; --p-s0: #fffbef; --p-panel: #fdf6e3; --p-card: #fbf5e0; --p-s3: #efebd4; --p-raised: #fffbef;
+  --p-text: #47535a; --p-text2: #58666d; --p-muted: #5c6660; --p-faint: #5d665e; --p-border: #ddd8be; --p-border-strong: #7b8276;
+  --p-danger: #b03c3a; --p-ok: #5d6a01; --p-warn: #815d00; --p-diff-add: #e5e4c9; --p-diff-del: #f4e0d6;
+  --p-syn-comment: #6d766b; --p-syn-keyword: #c44341; --p-syn-string: #687701; --p-syn-number: #a9508d; --p-syn-type: #916800;
+  --p-blue: #29698c; --p-red: #b03c3a; --p-green: #5d6a01; --p-purple: #755890; --p-amber: #815d00; --p-pink: #98477e; --p-teal: #247053; --p-mono: #58666d;
+}
+
+/* ── Raw values → app tokens ─────────────────────────────────────────────── */
+:root[data-palette][data-theme] {
+  --bento-field: var(--p-field); --field-bg: var(--p-field);
+  --surface-0: var(--p-s0); --code-bg: var(--p-s0);
+  --surface-1: var(--p-panel); --panel-bg: var(--p-panel);
+  --surface-2: var(--p-card); --card-bg: var(--p-card);
+  --surface-3: var(--p-s3); --surface-raised: var(--p-raised);
+  --text-primary: var(--p-text); --text-secondary: var(--p-text2); --text-muted: var(--p-muted); --text-faint: var(--p-faint);
+  --border-subtle: var(--p-border); --border-strong: var(--p-border-strong); --focus-color: var(--accent-solid);
+  --status-danger: var(--p-danger); --status-ok: var(--p-ok); --status-warn: var(--p-warn);
+  --diff-add-bg: var(--p-diff-add); --diff-del-bg: var(--p-diff-del);
+  --syntax-comment: var(--p-syn-comment); --syntax-keyword: var(--p-syn-keyword); --syntax-string: var(--p-syn-string);
+  --syntax-number: var(--p-syn-number); --syntax-type: var(--p-syn-type);
+  --term-red: var(--p-red); --term-green: var(--p-green); --term-yellow: var(--p-amber); --term-blue: var(--p-blue);
+  --term-magenta: var(--p-purple); --term-cyan: var(--p-teal);
+  --accent-blue: var(--p-blue);
+  --accent-red: var(--p-red);
+  --accent-green: var(--p-green);
+  --accent-purple: var(--p-purple);
+  --accent-amber: var(--p-amber);
+  --accent-pink: var(--p-pink);
+  --accent-teal: var(--p-teal);
+  --accent-mono: var(--p-mono);
+}
+:root[data-palette][data-theme='dark'] {
+  --accent-on: var(--p-field);
+  --term-black: var(--p-s3); --term-white: var(--p-text2);
+  --bento-dock-bg: var(--p-raised);
+  --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.05);
+  --bento-tile-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 28px -18px rgb(0 0 0 / 0.8);
+}
+:root[data-palette][data-theme='light'] {
+  --accent-on: #ffffff;
+  --term-black: var(--p-text); --term-white: var(--p-muted);
+  --bento-dock-bg: var(--p-s0); --dock-fg: var(--p-text); --dock-muted: var(--p-muted);
+  --dock-line: var(--p-border); --dock-hover: color-mix(in srgb, var(--p-text) 9%, transparent);
+  --shadow-overlay: 0 18px 48px rgb(20 24 40 / 0.2), 0 0 0 1px rgb(20 24 40 / 0.07);
+  --shadow-menu: 0 8px 24px rgb(20 24 40 / 0.14), 0 1px 3px rgb(20 24 40 / 0.08);
+  --bento-tile-shadow: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 10px 24px -16px rgb(20 24 40 / 0.35);
+}
+
+/* The light theme fixes its accents as hex values; under a palette they are the palette's own hues. */
+:root[data-palette][data-theme='light'][data-accent='blue'] { --accent-solid: var(--accent-blue); --accent-on: #ffffff; }
+:root[data-palette][data-theme='light'][data-accent='red'] { --accent-solid: var(--accent-red); --accent-on: #ffffff; }
+:root[data-palette][data-theme='light'][data-accent='green'] { --accent-solid: var(--accent-green); --accent-on: #ffffff; }
+:root[data-palette][data-theme='light'][data-accent='purple'] { --accent-solid: var(--accent-purple); --accent-on: #ffffff; }
+:root[data-palette][data-theme='light'][data-accent='amber'] { --accent-solid: var(--accent-amber); --accent-on: #ffffff; }
+:root[data-palette][data-theme='light'][data-accent='pink'] { --accent-solid: var(--accent-pink); --accent-on: #ffffff; }
+:root[data-palette][data-theme='light'][data-accent='teal'] { --accent-solid: var(--accent-teal); --accent-on: #ffffff; }
+:root[data-palette][data-theme='light'][data-accent='mono'] { --accent-solid: var(--accent-mono); --accent-on: #ffffff; }
+
+/* Translucent window: the same tints, partly see-through. --code-bg stays solid, because the editor needs a hex. */
+:root[data-translucent][data-palette][data-design][data-theme='dark'] {
+  --bento-field: color-mix(in srgb, var(--p-field) 42%, transparent);
+  --panel-bg: color-mix(in srgb, var(--p-panel) 66%, transparent);
+  --card-bg: color-mix(in srgb, var(--p-card) 72%, transparent);
+  --surface-0: color-mix(in srgb, var(--p-s0) 60%, transparent);
+  --surface-1: color-mix(in srgb, var(--p-panel) 66%, transparent);
+  --surface-2: color-mix(in srgb, var(--p-card) 72%, transparent);
+  --surface-3: color-mix(in srgb, var(--p-s3) 80%, transparent);
+  --bento-dock-bg: color-mix(in srgb, var(--p-raised) 75%, transparent);
+}
+:root[data-translucent][data-palette][data-design][data-theme='light'] {
+  --bento-field: color-mix(in srgb, var(--p-field) 38%, transparent);
+  --panel-bg: color-mix(in srgb, var(--p-panel) 62%, transparent);
+  --card-bg: color-mix(in srgb, var(--p-card) 70%, transparent);
+  --surface-0: color-mix(in srgb, var(--p-s0) 62%, transparent);
+  --surface-1: color-mix(in srgb, var(--p-panel) 66%, transparent);
+  --surface-2: color-mix(in srgb, var(--p-card) 72%, transparent);
+  --surface-3: color-mix(in srgb, var(--p-s3) 80%, transparent);
+  --bento-dock-bg: color-mix(in srgb, var(--p-s0) 75%, transparent);
+}

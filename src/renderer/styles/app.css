@@ -1971,7 +1971,7 @@ body {
 
 /* Terminal tabs */
 .terminal-host[hidden] { display: none; }
-.terminal-tabs { display: flex; flex: 1 1 auto; align-items: stretch; height: 100%; min-width: 9rem; overflow-x: auto; scrollbar-width: none; }
+.terminal-tabs { display: flex; flex: 1 1 auto; align-items: stretch; height: 100%; min-width: 6rem; overflow-x: auto; scrollbar-width: none; }
 .terminal-tab { display: flex; flex: none; align-items: center; gap: 2px; padding: 0 var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); border-right: 1px solid var(--border-subtle); }
 .terminal-tab[data-active='true'] { color: var(--text-primary); box-shadow: inset 0 2px 0 var(--accent-solid); }
 .terminal-tab-label { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 var(--space-3); height: 100%; cursor: pointer; }
@@ -2042,7 +2042,7 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 }
 .menubar-btn:hover, .menubar-btn[aria-expanded='true'] { background: color-mix(in srgb, currentColor 12%, transparent); }
 .menubar-menu { position: absolute; left: 0; top: calc(100% + 4px); min-width: 210px; z-index: 50; }
-.menubar-menu button { display: flex; justify-content: space-between; gap: 24px; width: 100%; }
+.menubar-menu button { display: flex; justify-content: space-between; gap: 24px; width: 100%; white-space: nowrap; }
 .menubar-hint { opacity: 0.6; }
 /* Below this width the topbar has no room for it; everything in it stays reachable from the command palette. */
 @media (max-width: 720px) { .menubar { display: none; } }
@@ -2093,6 +2093,10 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
     overflow: hidden;
     clip: rect(0 0 0 0);
   }
+  .bottom-head .terminal-toolbar { flex: 0 1 auto; }
+}
+@container (max-width: 600px) {
+  .terminal-open > span { display: none; }
 }
 
 /* U5: Assistant. Transcript column, message styles, code header, composer, read-only tools. */
@@ -2265,7 +2269,7 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .ext-group-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary, inherit); }
 .ext-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .ext-card { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-raised, transparent); }
-.ext-card[data-on='false'] .ext-card-text { opacity: .72; }
+.ext-card[data-on='false'] .ext-card-text { opacity: .9; }
 .ext-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ext-card-name { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
 .ext-summary { font-size: 0.8rem; color: var(--text-secondary, inherit); }
@@ -2723,6 +2727,17 @@ li[role='treeitem'] > .tree-row[aria-selected='true'] ~ .tree-more { opacity: 1;
 .browser-start { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 16px; text-align: center; max-width: 560px; margin: 0 auto; }
 .browser-start svg { width: 36px; height: 36px; }
 .browser-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+/* Dev servers this project's terminals started: on the Browser start page, and as a chip in the Terminal header. */
+.browser-local { display: grid; gap: 8px; }
+:root .browser-links .browser-local-btn, .terminal-open { display: inline-flex; align-items: center; gap: 8px; border: 1px solid color-mix(in srgb, var(--accent-solid) 45%, transparent); background: color-mix(in srgb, var(--accent-solid) 12%, transparent); color: var(--text-primary); font-family: var(--font-mono); cursor: pointer; }
+:root .browser-local .browser-links { display: flex; }
+:root .browser-links .browser-local-btn { min-height: 40px; padding: 0 12px 0 16px; border-radius: 12px; font-size: var(--text-sm); }
+.terminal-open { min-width: 0; min-height: var(--control-h-sm); padding: 0 8px; gap: 4px; border-radius: 999px; font-size: var(--text-xs); }
+.terminal-open > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root .browser-links .browser-local-btn:hover, .terminal-open:hover { background: color-mix(in srgb, var(--accent-solid) 22%, transparent); }
+.browser-local-btn:focus-visible, .terminal-open:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
+.browser-start .browser-local-btn svg, .terminal-open svg { width: 14px; height: 14px; flex: none; }
+.browser-local-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-ok); }
 
 /* Plain <button className="btn"> had no rule at all, so it rendered as bare text. */
 .btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-h-md); padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); color: inherit; font: inherit; font-size: var(--text-sm); line-height: 1.3; white-space: nowrap; cursor: pointer; transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out); }
@@ -2926,6 +2941,8 @@ form.preview-address .preview-address-input { flex: 1; min-width: 0; }
 .md-chat h3 { font-size: 1.05em; }
 .md-chat h4, .md-chat h5, .md-chat h6 { font-size: 1em; }
 .md-chat ul, .md-chat ol { padding-left: 1.5em; }
+.md-chat ul { list-style: disc; }
+.md-chat ol { list-style: decimal; }
 .md-chat li + li { margin-top: .25em; }
 .md-chat li > ul, .md-chat li > ol, .md-chat li > .msg-code { margin: .3em 0 .4em; }
 .md-chat li > p { margin: 0 0 .3em; }

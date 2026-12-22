@@ -330,10 +330,11 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
   if (!panelPrefs.term) sizeStyle['--bottom-panel-height'] = '0px';
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   useEffect(() => {
+    if (!isActive) return;
     const open = () => setSettingsOpen(true);
     window.addEventListener(OPEN_SETTINGS_EVENT, open);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
-  }, []);
+  }, [isActive]);
 
   useEffect(() => applyAppearance(settings, document.documentElement), [settings]);
   // The Assistant's Sign in button: show the Terminal; the Terminal panel starts `agy` itself.

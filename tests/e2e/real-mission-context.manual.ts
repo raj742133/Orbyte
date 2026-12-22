@@ -52,6 +52,7 @@ const plan = JSON.stringify({
   await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Preview' }).click();
   const panel = page.getByRole('region', { name: 'Mission Control' });
   await panel.getByRole('button', { name: 'Missions' }).click();
+  await panel.locator('.mission-json').evaluate((d: HTMLDetailsElement) => { d.open = true; });
   await panel.getByLabel('Mission plan (JSON)').fill(plan);
   await panel.getByRole('button', { name: 'Start mission' }).click();
   await page.waitForTimeout(1500);

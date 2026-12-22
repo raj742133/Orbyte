@@ -11,6 +11,7 @@ export type ShortcutAction =
   | { kind: 'pane'; index: number }
   | { kind: 'close-chat' }
   | { kind: 'past-chats' }
+  | { kind: 'settings' }
   | { kind: 'help' };
 
 export interface KeyLike {
@@ -40,6 +41,8 @@ export function matchShortcut(e: KeyLike, opts: { mac: boolean; inTerminal: bool
   // Next / previous chat: Ctrl+Alt+Down / Up. The editor keeps them (add cursor above/below).
   if (e.altKey && !e.shiftKey && (k === 'ArrowDown' || k === 'ArrowUp') && !opts.inEditor) return { kind: 'step-chat', dir: k === 'ArrowDown' ? 1 : -1 };
   if (e.altKey) return null;
+  // Ctrl+,: Settings, from anywhere (no shell or editor uses it).
+  if (k === ',' && !e.shiftKey) return { kind: 'settings' };
   if (k === 'n' && e.shiftKey) return { kind: 'new-shell' };
   if (k === 'n' && !e.shiftKey && !opts.inTerminal) return { kind: 'new-chat' };
   // Ctrl+W closes the open chat but keeps it (only while the chat has focus; elsewhere it still closes the editor tab).
@@ -76,6 +79,7 @@ export interface Shortcut {
 export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+1…9', does: 'Switch to project 1–9, in the order the sidebar (Agent) or the project tabs (IDE) list them', group: 'App' },
   { keys: 'Ctrl+Tab / Ctrl+Shift+Tab', does: 'Next / previous project', group: 'App' },
+  { keys: 'Ctrl+,', does: 'Settings', group: 'App' },
   { keys: 'Ctrl+N', does: 'New chat', group: 'App' },
   { keys: 'Ctrl+Alt+↓ / ↑', does: 'Next / previous chat', group: 'App' },
   { keys: 'Ctrl+W (in a chat)', does: 'Close the chat, keep it in Past chats', group: 'App' },

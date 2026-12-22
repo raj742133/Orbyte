@@ -116,6 +116,12 @@ export function speakText(text: string): void {
 function ConnectCli({ api, onAdded, onCancel, initialMode = 'login' }: { api: Api; onAdded: (p: Provider) => void; onCancel?: () => void; initialMode?: 'login' | 'adc' | 'claude' }) {
   const [mode, setMode] = useState<'login' | 'adc' | 'claude'>(initialMode);
   useEffect(() => setMode(initialMode), [initialMode]);
+  const formRef = useRef<HTMLFormElement>(null);
+  // The form appears below the cards, possibly under the composer: bring it into view with the keyboard on it.
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: 'end' });
+    formRef.current?.querySelector('select')?.focus({ preventScroll: true });
+  }, [initialMode]);
   const [model, setModel] = useState('');
   const [ack, setAck] = useState(false);
   const [act, setAct] = useState(false);
@@ -138,8 +144,9 @@ function ConnectCli({ api, onAdded, onCancel, initialMode = 'login' }: { api: Ap
   };
   return (
     <form
+      ref={formRef}
       className="connect"
-      aria-label="Connect Antigravity CLI"
+      aria-label={mode === 'claude' ? 'Connect Claude Code' : 'Connect Antigravity CLI'}
       onSubmit={(e) => {
         e.preventDefault();
         void add();
@@ -148,7 +155,7 @@ function ConnectCli({ api, onAdded, onCancel, initialMode = 'login' }: { api: Ap
       <p className="connect-title">
         <ProviderLogo kind={mode === 'claude' ? 'claude-code' : 'agent-cli'} /> {mode === 'claude' ? 'Connect Claude Code' : 'Connect Antigravity CLI'}
       </p>
-      <p className="muted small">Runs use the agy CLI installed on this computer and its own sign-in. Orbyte never reads that sign-in.</p>
+      <p className="muted small">Runs use the {mode === 'claude' ? 'claude' : 'agy'} CLI installed on this computer and its own sign-in. Orbyte never reads that sign-in.</p>
       <label className="field">
         <span>Sign-in</span>
         <select value={mode} onChange={(e) => setMode(e.target.value as 'login' | 'adc' | 'claude')}>
@@ -200,7 +207,7 @@ const AGENT_CARDS: { kind: AgentKind; mode: 'login' | 'claude'; can: string; sig
 ];
 
 /** Empty state when an agent is missing: one card per agent with its status, what it does and Sign in / Connect. */
-function ConnectCards({ connected, chosen, onPick }: { connected: ReadonlySet<AgentKind>; chosen: 'login' | 'adc' | 'claude'; onPick: (mode: 'login' | 'claude') => void }) {
+function ConnectCards({ connected, chosen, onPick }: { connected: ReadonlySet<AgentKind>; chosen: 'login' | 'claude' | null; onPick: (mode: 'login' | 'claude') => void }) {
   const tools = useToolStatus();
   return (
     <ul className="agent-cards" aria-label="Agents">
@@ -209,13 +216,13 @@ function ConnectCards({ connected, chosen, onPick }: { connected: ReadonlySet<Ag
         const cli: AgentCli = c.kind === 'claude-code' ? 'claude' : 'agy';
         const st = cliState(tools?.[cli]);
         return (
-          <li key={c.kind} className="agent-card" data-connected={on || undefined} data-chosen={(chosen === c.mode || (c.mode === 'login' && chosen === 'adc')) || undefined}>
+          <li key={c.kind} className="agent-card" data-connected={on || undefined} data-chosen={chosen === c.mode || undefined}>
             <span className="agent-card-head">
               <ProviderLogo kind={c.kind} size="lg" />
               <span className="agent-card-name">{AGENT_NAME[c.kind]}</span>
               <span className="agent-card-status" data-on={on || undefined}>
                 <span className="dot" aria-hidden="true" />
-                {on ? 'Connected' : 'Not connected'}
+                {on ? 'Connected' : st === 'ready' ? 'Ready to connect' : 'Not connected'}
               </span>
             </span>
             <span className="agent-card-tool small" data-state={st} data-testid={`card-tool-${cli}`}>
@@ -238,9 +245,9 @@ function ConnectCards({ connected, chosen, onPick }: { connected: ReadonlySet<Ag
                   <Icon name="terminal" /> Sign in
                 </button>
               )}
-              {!on && (
-                <button type="button" className="btn primary small" onClick={() => onPick(c.mode)} aria-label={`Connect ${AGENT_NAME[c.kind]}`}>
-                  Connect
+              {chosen === c.mode ? null : (
+                <button type="button" className={on || st === 'missing' || st === 'signed-out' ? 'btn small' : 'btn primary small'} onClick={() => onPick(c.mode)} aria-label={`${on ? 'Add another' : 'Connect'} ${AGENT_NAME[c.kind]}`}>
+                  {on ? 'Add another' : 'Connect'}
                 </button>
               )}
             </span>
@@ -568,7 +575,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
   // Shown when Send could not start a turn because no agent can run it (none connected, CLI missing or signed out).
   const [blocked, setBlocked] = useState<null | { why: 'none' | 'missing' | 'signed-out'; cli: AgentCli }>(null);
   const tools = useToolStatus();
-  const [connectMode, setConnectMode] = useState<'login' | 'adc' | 'claude'>('login');
+  const [connectMode, setConnectMode] = useState<'login' | 'claude' | null>(null);
   // Auto-route per chat (default off), keyed by chat id; '' is the next new chat. Main makes the per-turn decision.
   const [routes, setRoutes] = useState<Record<string, { on: boolean; effort: string }>>(() => {
     try {
@@ -1354,16 +1361,26 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
               <p className="asst-connect-title">{providers.length ? 'Add an agent' : 'Connect an agent to start'}</p>
               <p className="muted small asst-connect-sub">Both run on this computer with their own sign-in. Orbyte never reads that sign-in, and every edit waits for your approval.</p>
               <ConnectCards connected={connectedKinds} chosen={connectMode} onPick={setConnectMode} />
-              <ConnectCli
-                api={api}
-                initialMode={connectMode}
-                onCancel={providers.length > 0 ? () => setConnecting(false) : undefined}
-                onAdded={(p) => {
-                  setConnecting(false);
-                  setProviderId(p.id);
-                  void loadProviders();
-                }}
-              />
+              {connectMode ? (
+                <ConnectCli
+                  api={api}
+                  initialMode={connectMode}
+                  onCancel={() => {
+                    setConnectMode(null);
+                    setConnecting(false);
+                  }}
+                  onAdded={(p) => {
+                    setConnectMode(null);
+                    setConnecting(false);
+                    setProviderId(p.id);
+                    void loadProviders();
+                  }}
+                />
+              ) : providers.length > 0 ? (
+                <button type="button" className="btn small asst-connect-cancel" onClick={() => setConnecting(false)}>
+                  Cancel
+                </button>
+              ) : null}
             </section>
           )}
 
@@ -1699,7 +1716,7 @@ export function AssistantPane({ api, context = {} }: { api: Api; context?: Assis
                 e.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={providers.length === 0 ? 'No agent connected yet. Type your request; Send shows how to set one up.' : 'Ask anything, @file to mention. Enter to send, Shift+Enter for a new line.'}
+            placeholder={providers.length === 0 ? 'Ask anything. Connect an agent above to send it.' : 'Ask anything, @file to mention. Enter to send, Shift+Enter for a new line.'}
           />
           <ContextSuggest enabled={!active && providers.length > 0} prompt={prompt} onAdd={(path) => setPrompt((p) => `${p.replace(/\s*$/, '')} @${path} `)} />
           {(attached.length > 0 || attaching > 0) && (

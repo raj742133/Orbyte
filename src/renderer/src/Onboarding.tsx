@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AgentSetup } from './AgentSetup';
 import { Icon } from './icons';
+import { PalettePicker } from './PalettePicker';
 import { getModePrefs, setModePrefs, subscribeModePrefs } from './layout-mode';
 import { useProjects } from './projects-context';
 import { OPEN_SETUP_EVENT } from './sign-in';
@@ -120,6 +121,10 @@ export function Onboarding({ useStore }: { useStore: AppStore }) {
                   ))}
                 </div>
               </fieldset>
+              <fieldset className="onb-field">
+                <legend>Colour theme</legend>
+                <PalettePicker name="onb-palette" theme={theme} />
+              </fieldset>
             </>
           ) : step === 1 ? (
             <div className="onb-folder">
@@ -132,7 +137,7 @@ export function Onboarding({ useStore }: { useStore: AppStore }) {
               <button type="button" className="btn primary" onClick={() => void projects?.add()}>
                 <Icon name="folderOpen" /> {folder ? 'Open another folder…' : 'Choose a project folder…'}
               </button>
-              <p className="small muted">No folder yet? Skip this step; the Assistant and the sidebar both offer Open folder.</p>
+              {folder ? null : <p className="small muted">No folder yet? Skip this step; the Assistant and the sidebar both offer Open folder.</p>}
             </div>
           ) : step === 2 ? (
             <div className="onb-agents">
@@ -148,6 +153,7 @@ export function Onboarding({ useStore }: { useStore: AppStore }) {
                 ] as const
               ).map(([id, name, icon, text]) => (
                 <button key={id} type="button" className="onb-layout" aria-pressed={layout === id} onClick={() => pickLayout(id)}>
+                  <span className="onb-art" data-layout={id} aria-hidden="true"><i /><i /><i /><i /></span>
                   <span className="onb-layout-head">
                     <Icon name={icon} /> <strong>{name}</strong>
                     {layout === id ? <span className="small muted">current</span> : null}

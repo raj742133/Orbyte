@@ -120,7 +120,9 @@ describe('TerminalPane', () => {
     const { terminal } = await startShell();
     const big = 'a'.repeat(MAX_TERMINAL_INPUT + 5);
     act(() => h.onData!(big));
-    expect(terminal.write).toHaveBeenCalledTimes(2);
+    // The second piece goes out once the first is done, so they can't arrive swapped.
+    expect(terminal.write).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(terminal.write).toHaveBeenCalledTimes(2));
     expect(terminal.write).toHaveBeenNthCalledWith(1, { id: 7, data: 'a'.repeat(MAX_TERMINAL_INPUT) });
     expect(terminal.write).toHaveBeenNthCalledWith(2, { id: 7, data: 'aaaaa' });
   });

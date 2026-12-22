@@ -2,7 +2,8 @@
 // the ordinary workspace read/write with the same changed-on-disk check as the editor and the notepad, so it is versioned with the
 // project and a drawing edited elsewhere is never silently overwritten. The board itself is the same lazily loaded Excalidraw
 // component the editor uses, with the full menu (Open, export, command palette, library, theme, canvas background).
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { BOARD_TEMPLATES, templateScene } from './board-templates';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useApi, useProjectId } from './project-api';
 import { Icon } from './icons';
 import { DRAW_DIR, drawPath, drawingNames, nextDrawingName } from './draw';
@@ -120,7 +121,13 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
     [save, setSt],
   );
 
-  const create = useCallback(async () => {
+  const create = useCallback(async (content: string = BLANK_SCENE) => {
+    // The open board's last strokes may still be waiting for autosave. Stay on it if they can't be saved.
+    if (statusRef.current === 'dirty') {
+      await save();
+      const after = statusRef.current as Status;
+      if (after === 'conflict' || after === 'error') return;
+    }
     const taken = names ?? (await refresh());
     const name = nextDrawingName(taken);
     const dir = await api.workspace.mkdir({ path: DRAW_DIR });
@@ -129,7 +136,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
       setSt('error');
       return;
     }
-    const w = await api.workspace.write({ path: drawPath(name), content: BLANK_SCENE, expectedHash: null });
+    const w = await api.workspace.write({ path: drawPath(name), content, expectedHash: null });
     if (!w.ok) {
       setError(w.message);
       setSt('error');
@@ -137,7 +144,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
     }
     await refresh();
     await open(name);
-  }, [api, names, open, refresh, setSt]);
+  }, [api, names, open, refresh, save, setSt]);
 
   // First load, and again when another folder is opened in this view: list the drawings and open the first.
   useEffect(() => {
@@ -225,6 +232,26 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
     );
   }
 
+  const templates = (picked?: (e: MouseEvent<HTMLButtonElement>) => void) => (
+    <div className="draw-templates" role="group" aria-label="Start from a template">
+      {BOARD_TEMPLATES.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className="draw-template"
+          data-kind={t.id}
+          onClick={(e) => {
+            picked?.(e);
+            void create(templateScene(t.build()));
+          }}
+        >
+          <span className="draw-template-art" aria-hidden="true"><i /><i /><i /><i /></span>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="draw">
       <div className="draw-bar">
@@ -250,6 +277,16 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
         <button type="button" className="btn small" onClick={() => void create()}>
           <Icon name="plus" /> New board
         </button>
+        {names && names.length > 0 && (
+          <>
+            <button type="button" className="btn small draw-template-btn" popoverTarget="draw-template-pop">
+              Templates
+            </button>
+            <div id="draw-template-pop" className="draw-template-pop" popover="auto">
+              {templates((e) => e.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover())}
+            </div>
+          </>
+        )}
         <span className="draw-folder muted small">{DRAW_DIR}/</span>
         {current && (
           <span className={`draw-status small ${status === 'saved' ? 'muted' : ''}`} role="status" data-status={status}>
@@ -307,6 +344,7 @@ export function DrawPanel({ useWs }: { useWs: WorkspaceStore }) {
             <>
               <Icon name="pencil" />
               <span>Sketch diagrams, flows and kanban boards. Each board is saved in this project.</span>
+              {templates()}
             </>
           ) : (
             <span>Loading…</span>

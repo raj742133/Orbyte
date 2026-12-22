@@ -64,6 +64,7 @@ const plan = (nodes: { id: string; file: string }[]) => JSON.stringify({ title: 
   };
 
   // 1) one worker via the buttons: Start, Review diff, Merge, Delete worktrees
+  await panel.locator('.mission-json').evaluate((d: HTMLDetailsElement) => { d.open = true; });
   await panel.getByLabel('Mission plan (JSON)').fill(plan([{ id: 'one', file: 'one.txt' }]));
   await panel.getByRole('button', { name: 'Start mission' }).click();
   await started();
@@ -79,6 +80,7 @@ const plan = (nodes: { id: string; file: string }[]) => JSON.stringify({ title: 
   g('add', '-A'); g('commit', '-q', '-m', 'accept one');
 
   // 1b) Reject button: the file must not be written
+  await panel.locator('.mission-json').evaluate((d: HTMLDetailsElement) => { d.open = true; });
   await panel.getByLabel('Mission plan (JSON)').fill(plan([{ id: 'rej', file: 'rej.txt' }]));
   await panel.getByRole('button', { name: 'Start mission' }).click();
   await started();
@@ -94,6 +96,7 @@ const plan = (nodes: { id: string; file: string }[]) => JSON.stringify({ title: 
   console.log('rejects clicked:', rejected, '| rej.txt written in worktree-merged tree:', existsSync(join(ws, 'rej.txt')), '| primary clean:', g('status', '--porcelain') === '');
 
   // 2) Cancel button on a running mission
+  await panel.locator('.mission-json').evaluate((d: HTMLDetailsElement) => { d.open = true; });
   await panel.getByLabel('Mission plan (JSON)').fill(plan([{ id: 'slow', file: 'slow.txt' }]));
   await panel.getByRole('button', { name: 'Start mission' }).click();
   await started();
@@ -105,6 +108,7 @@ const plan = (nodes: { id: string; file: string }[]) => JSON.stringify({ title: 
 
   // 3) two real workers at once
   const head2 = g('rev-parse', 'HEAD');
+  await panel.locator('.mission-json').evaluate((d: HTMLDetailsElement) => { d.open = true; });
   await panel.getByLabel('Mission plan (JSON)').fill(plan([{ id: 'wa', file: 'wa.txt' }, { id: 'wb', file: 'wb.txt' }]));
   await panel.getByRole('button', { name: 'Start mission' }).click();
   await started();

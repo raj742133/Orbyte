@@ -16,10 +16,10 @@
 ![Platform](https://img.shields.io/badge/app-Windows%2010%20%C2%B7%2011-0078d4)
 ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Antigravity-185bc5)
 ![Voice](https://img.shields.io/badge/voice-on%20device-238a4f)
-![Checks](https://img.shields.io/badge/Rust%20checks-500%20passing-2e7d32)
+![Checks](https://img.shields.io/badge/Rust%20checks-529%20passing-2e7d32)
 ![UI tests](https://img.shields.io/badge/UI%20tests-Playwright%20on%20the%20real%20app-6f42c1)
 
-<img src="docs/images/tour.gif" width="880" alt="A tour of Orbyte: the editor with an agent's answer, the Assistant, a Board, Extensions, Notes and the Agent layout">
+<img src="docs/images/tour.gif" width="880" alt="A tour of Orbyte: the editor with an agent's answer, the Assistant, a Board, Extensions, Missions, Notes and the Agent layout">
 
 <sub>Real UI, recorded from the running app on a demo shop project: Code, Assistant, Board, Extensions, Notes and the Agent layout.</sub>
 
@@ -32,12 +32,12 @@
 Orbyte is a desktop code editor for Windows with AI agents built in. You open a folder, ask for a change in plain
 words, and an agent writes it. Then **you** decide what lands.
 
-- 🔑 **Your agents, your sign-in.** Orbyte drives the **Claude Code** and **Antigravity** CLIs already on your PC.
+- **Your agents, your sign-in.** Orbyte drives the **Claude Code** and **Antigravity** CLIs already on your PC.
   Your plan pays for the runs. Orbyte never asks for your agent passwords.
-- ✅ **Nothing is written until you approve it.** Every edit comes back as a diff with a checkbox per change.
+- **Nothing is written until you approve it.** Every edit comes back as a diff with a checkbox per change.
   Approving a diff approves that diff only: not a command, not network access, not a push.
-- 🎥 **Every run is on the record.** A redacted timeline of what the agent read, proposed and ran.
-- 🖥️ **Everything in one window.** Editor, terminal, Git, an isolated live preview, a browser, boards and notes.
+- **Every run is on the record.** A redacted timeline of what the agent read, proposed and ran.
+- **Everything in one window.** Editor, terminal, Git, an isolated live preview, a browser, boards and notes.
 
 One 31 MB installer. The backend is Rust (Tauri 2) and the interface is React.
 
@@ -64,7 +64,7 @@ what it will change, and shows the key code. `Ctrl+L` puts the lines you selecte
 
 **2 · Review the patch**
 
-The edit opens as a side-by-side diff. Each change has its own checkbox (*Change 1 · L11–14 · +4 −0*), so you keep
+The edit opens as a diff. Each change has its own checkbox (*Change 1 · L11–14 · +4 −0*), so you keep
 the parts you want. **Approve** writes them. Files are re-checked first, so an edit you made meanwhile is never
 overwritten. **Reject** throws the patch away.
 
@@ -96,14 +96,15 @@ message from your changes. It is only a draft: you press Commit.
 
 ## Features
 
-### 🤖 Agents
+### Agents
 
 | | |
 |---|---|
 | **Claude Code and Antigravity** | Each runs as its own CLI with its own sign-in. **Sign in** opens their login in a terminal; **Connect** adds them. Pick the agent, model and effort per chat. A newer model than the list? Choose **Other model…** and type its id; the CLI decides whether it exists. |
 | **Ask or Auto** | *Ask* (the default) waits for your approval on every patch. *Auto* is opt-in per run, bounded by time and tool calls, and offers **Undo this run** afterwards. |
+| **Readable answers** | Replies render as Markdown with highlighted code, and file names in them open the file. |
 | **Chats that branch** | **Fork from here** on any answer starts a new chat from that point. **Ask in side chat** opens a drawer for a quick question without derailing the main one. |
-| **Missions** | A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. |
+| **Missions** | A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. The plan shows as a list of steps you can read before you start it. |
 | **Steps that check themselves** | Optional: after each step, Orbyte runs your lint, typecheck, test or build scripts in its worktree and gives failures back to the agent to fix, up to 3 times. A step still failing is kept and marked, not merged by itself. |
 | **Second opinion** | Optional: the other connected agent (Claude Code or Antigravity) reviews each step's diff; the issues it finds go back to the step's agent once. |
 | **Parallel steps** | When every step lists the files it owns, steps that do not depend on each other run side by side (up to 3), each in its own worktree. |
@@ -118,42 +119,42 @@ message from your changes. It is only a draft: you press Commit.
 | **Skills** | Agent Skills from GitHub are inspected without running anything, installed switched off, and enabled after review. |
 | **Claude Code IDE link** | A Claude Code session in the terminal sees your open file and selection. `Ctrl+Alt+K` mentions the file to it. |
 
-### ✍️ Editing
+### Editing
 
 | | |
 |---|---|
 | **Monaco editor** | Tabs, Markdown preview, inline suggestions, go to line, word wrap, reopen closed tab. |
 | **Search everything** | `Ctrl+P` is one box for files, chats, what was said in them and text inside your code. `Ctrl+Shift+F` searches every file, `Ctrl+Shift+P` runs any command. |
 | **Extensions** | Orbyte's own versions of Prettier, ESLint, ES7 React snippets, Auto Rename Tag, Path IntelliSense, Error Lens, a REST client, SQL tools and more (27 in all), each one a switch. |
-| **Terminal** | Real Windows terminals (ConPTY), PowerShell by default, several tabs, find, and clickable links. |
+| **Terminal** | Real Windows terminals (ConPTY), PowerShell by default, several tabs, find, and links that open with `Ctrl`+click. Start a dev server and Orbyte notices its address and offers to open it. |
 | **Git** | Diffs, staging, commit, amend, undo last commit, branches, publish, a Git graph, and drafted commit messages. Pull requests get a description drafted from the branch's commits, and each open PR shows its CI status. |
 | **Problems** | ESLint and TypeScript problems inline (Error Lens) and in one list. |
 | **Command palette** | `Ctrl+Shift+P` reaches every panel, layout, theme, accent, editor option and settings switch. |
 | **Problem reports** | Crashes, window errors and freezes are noted on your PC. Settings > *Make a report* builds a redacted report you can copy or attach to a new GitHub issue; nothing is sent on its own. |
 
-### 🔍 Preview and browser
+### Preview and browser
 
 | | |
 |---|---|
 | **Live Preview** | Starts your dev server, opens it isolated, docks DevTools, captures console errors, and stops the server when you close it. **Point and fix**: click an element in the page, say what should change, and the agent gets its selector, text, HTML and styles. |
-| **Browser** | A built-in browser with real tabs, history and `Ctrl+T` / `Ctrl+W` / `Ctrl+L`, also while a page has focus. |
+| **Browser** | A built-in browser with real tabs, history and `Ctrl+T` / `Ctrl+W` / `Ctrl+L`, also while a page has focus. A new tab lists the servers running in your terminal. |
 | **Live Chrome** | A real Chrome running in the background, streamed into Orbyte with mouse and keys passed through, for pages that need a full browser. External sites are refused unless you allow them. |
 
-### 🎙️ Voice, boards, notes
+### Voice, boards, notes
 
 | | |
 |---|---|
 | **Voice commands** | Hold the microphone in the title bar, or hold `Ctrl+Alt+Space`, say *"open the Settings panel and turn on dark mode"*, let go. Parakeet runs on your PC; no audio leaves it. Also *"ask the agent to…"*, *"approve the change"* and *"read the summary"*. |
 | **Dictation** | Dictate into the chat or your notes, with live partial text. |
-| **Boards** | Excalidraw boards saved as `.excalidraw` files in your project. Agents can draw diagrams on them. |
+| **Boards** | Excalidraw boards saved as `.excalidraw` files in your project. Agents can draw diagrams on them. Start from a template: a kanban board, a flowchart or a system map. |
 | **Notes** | A notepad per project, plus Today and To-do lists. |
 
 ## Make it yours
 
 <div align="center">
-<img src="docs/images/themes.gif" width="880" alt="The same screen cycling through light and dark themes with blue, teal, purple, amber and pink accents">
+<img src="docs/images/themes.gif" width="880" alt="The same screen cycling through the eight colour themes: Orbyte, Catppuccin, Tokyo Night, Rosé Pine, Nord, Gruvbox, Dracula and Everforest">
 <br>
-<sub>Light, dark or system theme, and eight accent colours: blue, red, green, purple, amber, pink, teal and mono.</sub>
+<sub><b>Eight colour themes</b>, each in light and dark: Orbyte, Catppuccin, Tokyo Night, Rosé Pine, Nord, Gruvbox, Dracula and Everforest. The editor and terminal follow. Eight accent colours on top.</sub>
 </div>
 
 <br>
@@ -183,7 +184,7 @@ message from your changes. It is only a draft: you press Commit.
 | `Ctrl+B` · `Ctrl+Alt+B` | Hide or show the Explorer · the Assistant (IDE layout) |
 | ``Ctrl+` `` · `Ctrl+Shift+N` | Show the terminal · new terminal |
 | Hold `Ctrl+Alt+Space` | Voice command |
-| `F1` | Help, with every shortcut |
+| `Ctrl+,` · `F1` | Settings · help, with every shortcut |
 
 ## Download
 

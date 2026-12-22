@@ -115,6 +115,7 @@ test('there is no cap on open projects: six open, the strip scrolls and the ▾ 
   await expect(all).toBeVisible();
   // Nothing in the title bar overlaps: tabs end before the search pill, which ends before the layout switch.
   const box = (sel: string) => view.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right }; });
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(900); // the resize has reached the page
   const tabs = await box('.project-tabs');
   const title = await box('.topbar-title');
   const right = await box('.topbar-right');
@@ -164,11 +165,13 @@ test('the Agent sidebar group ⋯ button opens its menu', async () => {
 
 test('Assistant provider and model choices survive the periodic project refresh', async () => {
   const f = page.locator('form.connect');
-  await f.locator('select').selectOption('claude');
+  // The form shows only once an agent is picked.
+  await expect(f).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connect Claude Code' }).click();
   await f.getByRole('checkbox', { name: /I understand/ }).check();
   await f.getByRole('button', { name: 'Connect' }).click();
   await page.getByRole('button', { name: 'Add provider' }).click();
-  await f.locator('select').selectOption('login');
+  await page.getByRole('button', { name: 'Connect Antigravity' }).click();
   await f.locator('input[type=checkbox]').check();
   await f.getByRole('button', { name: 'Connect' }).click();
   // One Claude Code and one Antigravity provider: the composer's agent switch picks between them.

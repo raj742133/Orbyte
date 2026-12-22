@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { useApi } from './project-api';
-import type { ChromeFrame, ChromeState } from '../../shared/schemas/chrome';
+import { orderedSender } from './ordered-send';
+import type { ChromeFrame, ChromeInput, ChromeState } from '../../shared/schemas/chrome';
 
 const OFF: ChromeState = { running: false, tabs: [], active: null, message: null };
 const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
@@ -19,6 +20,13 @@ export function LiveChromeView() {
   const frame = useRef<{ w: number; h: number }>({ w: 1100, h: 700 });
   const editing = useRef(false);
   const lastMove = useRef(0);
+  // Clicks and keys reach the page in order. A page that stops answering holds the next one up for a moment, not for good.
+  const [sendInput] = useState(() =>
+    orderedSender<ChromeInput>(
+      (i) => Promise.race([api.chrome.input(i), new Promise((done) => setTimeout(done, 250))]),
+      (a, b) => (a.kind === 'mouse' && b.kind === 'mouse' && a.type === 'move' && b.type === 'move' ? b : null),
+    ),
+  );
   const activeUrl = st.tabs.find((t) => t.id === st.active)?.url ?? '';
 
   useEffect(() => {
@@ -148,26 +156,26 @@ export function LiveChromeView() {
             onContextMenu={(e) => e.preventDefault()}
             onMouseDown={(e) => {
               e.currentTarget.focus();
-              void api.chrome.input({ kind: 'mouse', type: 'down', ...point(e), button: btn(e.button), clicks: Math.min(3, Math.max(1, e.detail)), modifiers: mods(e) });
+              sendInput({ kind: 'mouse', type: 'down', ...point(e), button: btn(e.button), clicks: Math.min(3, Math.max(1, e.detail)), modifiers: mods(e) });
             }}
-            onMouseUp={(e) => void api.chrome.input({ kind: 'mouse', type: 'up', ...point(e), button: btn(e.button), clicks: Math.min(3, Math.max(1, e.detail)), modifiers: mods(e) })}
+            onMouseUp={(e) => sendInput({ kind: 'mouse', type: 'up', ...point(e), button: btn(e.button), clicks: Math.min(3, Math.max(1, e.detail)), modifiers: mods(e) })}
             onMouseMove={(e) => {
               const now = performance.now();
               if (now - lastMove.current < 50) return;
               lastMove.current = now;
-              void api.chrome.input({ kind: 'mouse', type: 'move', ...point(e), modifiers: mods(e) });
+              sendInput({ kind: 'mouse', type: 'move', ...point(e), modifiers: mods(e) });
             }}
-            onWheel={(e) => void api.chrome.input({ kind: 'wheel', ...point(e), dx: Math.max(-5000, Math.min(5000, e.deltaX)), dy: Math.max(-5000, Math.min(5000, e.deltaY)) })}
+            onWheel={(e) => sendInput({ kind: 'wheel', ...point(e), dx: Math.max(-5000, Math.min(5000, e.deltaX)), dy: Math.max(-5000, Math.min(5000, e.deltaY)) })}
             onKeyDown={(e) => {
               if (e.key === 'Escape' && document.fullscreenElement) return; // the browser leaves full screen on Esc
               if (e.key.length > 32) return;
               e.preventDefault();
-              void api.chrome.input({ kind: 'key', type: 'down', key: e.key, code: e.code, modifiers: mods(e) });
+              sendInput({ kind: 'key', type: 'down', key: e.key, code: e.code, modifiers: mods(e) });
             }}
             onKeyUp={(e) => {
               if (e.key.length > 32) return;
               e.preventDefault();
-              void api.chrome.input({ kind: 'key', type: 'up', key: e.key, code: e.code, modifiers: mods(e) });
+              sendInput({ kind: 'key', type: 'up', key: e.key, code: e.code, modifiers: mods(e) });
             }}
           />
         </div>

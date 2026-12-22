@@ -30,6 +30,11 @@ describe('matchShortcut', () => {
     expect(matchShortcut(k('F1'), win)).toEqual({ kind: 'help' });
     expect(matchShortcut(k('F1'), { ...win, inEditor: true })).toBeNull();
   });
+  it('opens Settings with Ctrl+, even from the editor or terminal', () => {
+    expect(matchShortcut(k(',', { ctrlKey: true }), { ...win, inEditor: true })).toEqual({ kind: 'settings' });
+    expect(matchShortcut(k(',', { ctrlKey: true }), { ...win, inTerminal: true })).toEqual({ kind: 'settings' });
+    expect(matchShortcut(k(','), win)).toBeNull();
+  });
   it('uses Cmd on macOS', () => {
     expect(matchShortcut(k('1', { metaKey: true }), { ...win, mac: true })).toEqual({ kind: 'project', index: 0 });
     expect(matchShortcut(k('1', { ctrlKey: true }), { ...win, mac: true })).toBeNull();

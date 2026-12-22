@@ -46,6 +46,17 @@ test('Draw tab creates a drawing in the project and offers the full Excalidraw m
   await expect(page.locator('.excalidraw').getByRole('button', { name: /^Open/ })).toBeVisible();
   await expect(page.locator('.excalidraw').getByRole('button', { name: /Command palette/ })).toBeVisible();
   await expect(page.locator('.excalidraw').getByRole('button', { name: /Export image/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Templates stay reachable once the project has a board.
+  await page.getByRole('button', { name: 'Templates', exact: true }).click();
+  await page.locator('.draw-template[data-kind=flow]').click();
+  const second = join(ws, 'drawings', 'drawing-2.excalidraw');
+  await expect.poll(() => existsSync(second), { timeout: 10_000 }).toBe(true);
+  expect(JSON.parse(readFileSync(second, 'utf8')).elements.length).toBeGreaterThan(5);
+  await expect(page.locator('select.draw-select')).toHaveValue('drawing-2.excalidraw');
+  await expect(page.locator('.draw-template')).toHaveCount(3);
+  await expect(page.locator('.draw-template').first()).toBeHidden();
   expect(consoleLines.filter((l) => /Content Security Policy|Refused to/i.test(l))).toEqual([]);
 });
 

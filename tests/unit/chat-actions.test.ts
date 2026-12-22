@@ -74,7 +74,7 @@ describe('board auto-fit', () => {
     const scrollToContent = vi.fn();
     const api = { getSceneElements: () => [{ id: 'a' }, { id: 'b', isDeleted: true }], scrollToContent };
     expect(fitBoard(api, false)).toBe(true);
-    expect(scrollToContent).toHaveBeenCalledWith([{ id: 'a' }], { fitToViewport: true, viewportZoomFactor: 0.86, animate: true, duration: 400, maxZoom: 1.5 });
+    expect(scrollToContent).toHaveBeenCalledWith([{ id: 'a' }], { fitToViewport: true, viewportZoomFactor: 0.7, animate: true, duration: 400, maxZoom: 1.5 });
     fitBoard(api, true);
     expect(scrollToContent.mock.calls[1]![1]).toMatchObject({ animate: false });
     expect(fitBoard({ getSceneElements: () => [{ id: 'z', isDeleted: true }], scrollToContent }, false)).toBe(false);

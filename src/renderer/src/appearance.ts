@@ -3,6 +3,8 @@
 export const BG_KEY = 'orbyte:bg-image';
 export const BG_STRENGTH_KEY = 'orbyte:bg-strength';
 import { clampStrength } from './bg-strength';
+import { PALETTES, type Palette } from './palettes';
+export { PALETTES, type Palette } from './palettes';
 export { clampStrength, MAX_STRENGTH, MIN_STRENGTH } from './bg-strength';
 
 const read = (k: string): string | null => {
@@ -12,6 +14,33 @@ const read = (k: string): string | null => {
     return null;
   }
 };
+
+// Colour themes: a set of hues for the whole app, each with a dark and a light variant (styles/palettes.css).
+export const PALETTE_KEY = 'orbyte:palette';
+const paletteListeners = new Set<() => void>();
+
+export function getPalette(): Palette {
+  const saved = read(PALETTE_KEY);
+  return PALETTES.find((p) => p.id === saved)?.id ?? 'orbyte';
+}
+
+/** The default look carries no data-palette, so its own tokens apply untouched. */
+export function applyPalette(root: HTMLElement = document.documentElement): void {
+  const p = getPalette();
+  if (p === 'orbyte') delete root.dataset['palette'];
+  else root.dataset['palette'] = p;
+}
+
+export function setPalette(p: Palette): void {
+  try { localStorage.setItem(PALETTE_KEY, p); } catch { /* ignore */ }
+  applyPalette();
+  for (const l of paletteListeners) l();
+}
+
+export function subscribePalette(listener: () => void): () => void {
+  paletteListeners.add(listener);
+  return () => paletteListeners.delete(listener);
+}
 
 export function getBackground(): { image: string | null; strength: number } {
   const image = read(BG_KEY);

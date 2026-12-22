@@ -43,6 +43,7 @@ test('Missions panel: opens, validates a plan over IPC, rejects bad JSON, refuse
   const panel = page.getByRole('region', { name: 'Mission Control' });
   await panel.getByRole('button', { name: 'Check plan' }).click();
   await expect(panel.getByTestId('mission-note')).toContainText('Plan is valid');
+  await panel.getByText('Edit as JSON').click();
   await panel.getByLabel('Mission plan (JSON)').fill('{ nope');
   await panel.getByRole('button', { name: 'Check plan' }).click();
   await expect(panel.getByTestId('mission-note')).toContainText('not valid JSON');

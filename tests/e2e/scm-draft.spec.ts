@@ -99,7 +99,7 @@ test('without an enabled CLI provider the button is disabled and says why', asyn
   await stubProviders([]);
   await open();
   await expect(scm.getByRole('button', { name: 'Draft message with AI' })).toBeDisabled();
-  await expect(scm.getByText(/Add or enable a Claude Code or Antigravity CLI provider/)).toBeVisible();
+  await expect(scm.getByText(/Connect an agent to draft messages/)).toBeVisible();
 });
 
 test('Cancel stops a running draft and leaves the commit box alone', async () => {

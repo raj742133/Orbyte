@@ -3,6 +3,7 @@ import { DEFAULT_EDITOR, type EditorSettings } from '../../shared/schemas/app';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { BackgroundPicker, ProblemReport, TranslucentToggle, UpdateCheck } from './BackgroundPicker';
 import { Button } from '@astryxdesign/core/Button';
+import { PalettePicker } from './PalettePicker';
 import { ACCENTS, THEMES, VoiceKey } from '../../shared/schemas/app';
 import { specFromEvent } from './voice-hold';
 import type { GithubState } from '../../shared/schemas/github';
@@ -208,6 +209,10 @@ export function SettingsPanel({ useStore, onClose, triggerRef }: Props) {
                 </label>
               ))}
             </div>
+          </fieldset>
+          <fieldset>
+            <legend>Colour theme</legend>
+            <PalettePicker name="palette" theme={settings.theme} />
           </fieldset>
           <fieldset>
             <legend>Accent</legend>

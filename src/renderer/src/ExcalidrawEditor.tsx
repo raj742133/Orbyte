@@ -90,6 +90,17 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
     };
   }, [api]);
 
+  // On opening, show the whole board with a margin: the editor's own first scroll centres it at 100%, which can hide the
+  // top of a tall board behind the toolbar.
+  useEffect(() => {
+    if (!api || reveal) return;
+    const id = requestAnimationFrame(() => {
+      if (!userMoved.current && !revealing.current) fitBoard(api as never, true);
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the editor first becomes ready
+  }, [api]);
+
   // The file changed from outside (an agent wrote the diagram, or it was reloaded): show the new text without remounting.
   // The user's viewport (scroll and zoom) is kept; only a board that was empty is fitted to its new content. Elements the
   // agent added are drawn in one by one (board-reveal.ts: shapes, then their text, then arrows once both ends exist);
@@ -134,7 +145,7 @@ export default function ExcalidrawEditor({ text, onChange, onSave, standalone = 
         }, 0),
       );
     };
-    if (had.size === 0 && r.elements.some((e) => !e.isDeleted)) api.scrollToContent(r.elements, { fitToViewport: true, animate: false });
+    if (had.size === 0 && r.elements.some((e) => !e.isDeleted)) fitBoard({ getSceneElements: () => r.elements, scrollToContent: (t, o) => api.scrollToContent(t as never, o) }, true);
     const els = r.elements as unknown as RevealEl[];
     const order = revealOrder(els, had);
     if (!order.length || prefersReducedMotion()) return finish();

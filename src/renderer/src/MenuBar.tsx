@@ -3,6 +3,7 @@
 import { closeTabs } from './close-tabs';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { TOGGLE_LAYOUT_EVENT, TOGGLE_TERMINAL_EVENT } from './layout-mode';
+import { OPEN_SETTINGS_EVENT } from './CommandPalette';
 import type { WorkspaceStore } from './workspace-store';
 import type { AppStore } from './store';
 import { OPEN_ONBOARDING_EVENT } from './Onboarding';
@@ -40,6 +41,7 @@ export function MenuBar({ useWs, goTo, useStore }: { useWs: WorkspaceStore; goTo
         },
       },
       { label: 'Reopen Closed Editor', hint: 'Ctrl+Shift+T', run: () => void ws().reopenClosed() },
+      { label: 'Settings…', hint: 'Ctrl+,', run: () => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT)) },
     ],
     Edit: [
       { label: 'Go to File…', hint: 'Ctrl+P', run: () => fire('p') },

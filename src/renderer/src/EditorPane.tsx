@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownPreview } from './MarkdownPreview';
 import { renderCode } from './RichText';
 import { GO_PANE_EVENT } from './app-shortcuts';
+import { TOGGLE_TERMINAL_EVENT } from './layout-mode';
+import { OPEN_ONBOARDING_EVENT } from './Onboarding';
 import { GOTO_LINE_EVENT } from './WorkspaceStatus';
 import { closeTabs } from './close-tabs';
 import { createPortal } from 'react-dom';
@@ -53,6 +55,9 @@ function defineThemes() {
   const v = (name: string) => css.getPropertyValue(name).trim();
   const bg = v('--code-bg') || v('--surface-0');
   const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+  const hex = (name: string, fallback: string) => (/^#[0-9a-f]{6}$/i.test(v(name)) ? v(name) : fallback);
+  const added = hex('--status-ok', dark ? '#4ade80' : '#15803d');
+  const removed = hex('--status-danger', dark ? '#f87171' : '#b91c1c');
   const colors: Record<string, string> = bg
     ? {
         'editor.background': bg,
@@ -66,24 +71,24 @@ function defineThemes() {
         'editorIndentGuide.background1': dark ? '#ffffff0f' : '#0f172a14',
         'editor.selectionBackground': dark ? '#3b7bff40' : '#3b7bff30',
         'scrollbarSlider.background': dark ? '#ffffff14' : '#0f172a1a',
+        // Faint enough that comments stay readable on a changed line (Monaco's own green is not).
+        'diffEditor.insertedLineBackground': `${added}14`,
+        'diffEditor.insertedTextBackground': `${added}24`,
+        'diffEditor.removedLineBackground': `${removed}14`,
+        'diffEditor.removedTextBackground': `${removed}2b`,
+        'diffEditorGutter.insertedLineBackground': `${added}24`,
+        'diffEditorGutter.removedLineBackground': `${removed}24`,
       }
     : {};
-  // Syntax colours tuned to the navy palette (vs-dark / vs supply the rest).
-  const rules = dark
-    ? [
-        { token: 'comment', foreground: '5b6a85', fontStyle: 'italic' },
-        { token: 'keyword', foreground: 'c4a1ff' },
-        { token: 'string', foreground: '8fe0b0' },
-        { token: 'number', foreground: 'ffc27a' },
-        { token: 'type', foreground: '7fd1ff' },
-      ]
-    : [
-        { token: 'comment', foreground: '7a879c', fontStyle: 'italic' },
-        { token: 'keyword', foreground: '6d3fd1' },
-        { token: 'string', foreground: '17743c' },
-        { token: 'number', foreground: 'b45309' },
-        { token: 'type', foreground: '0b6aa8' },
-      ];
+  // Syntax colours come from the theme's own tokens (vs-dark / vs supply the rest).
+  const hue = (name: string, fallback: string) => hex(name, fallback).slice(1);
+  const rules = [
+    { token: 'comment', foreground: hue('--syntax-comment', dark ? '#7d8ba6' : '#5f6b80'), fontStyle: 'italic' },
+    { token: 'keyword', foreground: hue('--syntax-keyword', dark ? '#c4a1ff' : '#6d3fd1') },
+    { token: 'string', foreground: hue('--syntax-string', dark ? '#8fe0b0' : '#17743c') },
+    { token: 'number', foreground: hue('--syntax-number', dark ? '#ffc27a' : '#b45309') },
+    { token: 'type', foreground: hue('--syntax-type', dark ? '#7fd1ff' : '#0b6aa8') },
+  ];
   monaco.editor.defineTheme('orbyte-dark', { base: 'vs-dark', inherit: true, rules, colors });
   monaco.editor.defineTheme('orbyte-light', { base: 'vs', inherit: true, rules, colors });
 }
@@ -128,6 +133,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
   const projectIdRef = useRef(useProjectId());
   const mentionRef = useRef<(path: string, lines: { startLine: number; endLine: number } | null) => void>(() => {});
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const hasFolder = useWs((s) => !!s.info);
   const path = useWs((s) => s.file?.path);
   const tabs = useWs((s) => s.tabs);
   const fileHash = useWs((s) => s.file?.hash);
@@ -321,7 +327,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
       setPrettierReader(readText);
     });
     const themeObserver = new MutationObserver(() => { defineThemes(); monaco.editor.setTheme(themeName()); });
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-design'] });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-design', 'data-palette'] });
     return () => {
       setActiveEditor(projectIdRef.current, null);
       lens.dispose();
@@ -706,21 +712,24 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
       {!path && (
         <div className="editor-empty">
           <Icon name="logo" />
-          <p>Open a file to start editing.</p>
-          <ul>
-            <li>
-              <button type="button" onClick={() => pressKey('p', false)}>
-                <span>Quick open</span>
-                <kbd>Ctrl+P</kbd>
-              </button>
-            </li>
-            <li>
-              <button type="button" onClick={() => pressKey('p', true)}>
-                <span>Command palette</span>
-                <kbd>Ctrl+Shift+P</kbd>
-              </button>
-            </li>
-          </ul>
+          {hasFolder ? (
+            <>
+              <p>Pick a file on the left, or start here.</p>
+              <ul>
+                <li><button type="button" onClick={() => pressKey('p', false)}><span>Go to file</span><kbd>Ctrl+P</kbd></button></li>
+                <li><button type="button" onClick={() => pressKey('f', true)}><span>Find in files</span><kbd>Ctrl+Shift+F</kbd></button></li>
+                <li><button type="button" onClick={() => window.dispatchEvent(new Event(TOGGLE_TERMINAL_EVENT))}><span>Toggle terminal</span><kbd>Ctrl+`</kbd></button></li>
+                <li><button type="button" onClick={() => pressKey('p', true)}><span>All commands</span><kbd>Ctrl+Shift+P</kbd></button></li>
+              </ul>
+            </>
+          ) : (
+            <>
+              <h2>Build something</h2>
+              <p>Open a project folder to edit, run and review it here. An empty folder is fine too.</p>
+              <button type="button" className="editor-empty-main" onClick={() => void useWs.getState().openFolder()}><Icon name="folder" /> Choose a folder</button>
+              <button type="button" className="editor-empty-link" onClick={() => window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT))}>Set up Orbyte step by step</button>
+            </>
+          )}
         </div>
       )}
       {/* Portal: the panel's paint containment would make this fixed menu relative to (and clipped by) the panel. */}

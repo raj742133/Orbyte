@@ -2,8 +2,9 @@
 // process and laid over the placeholder below; this component only sends intent (address, tab and nav actions) and the on-screen
 // rectangle of the placeholder. A native view always paints above the page's DOM, so the view is hidden whenever a menu, dialog or
 // the start page needs the space, and whenever this panel is not the one on screen.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { useApi, useIsActive } from './project-api';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useApi, useIsActive, useProjectId } from './project-api';
+import { localServers, shortUrl, subscribeLocalServers } from './local-servers';
 import { Icon } from './icons';
 import type { WebState } from '../../shared/schemas/web';
 import { LiveChromeView } from './LiveChromeView';
@@ -39,6 +40,8 @@ let owner: symbol | null = null;
 export function BrowserPanel() {
   const api = useApi();
   const projectActive = useIsActive();
+  const projectId = useProjectId();
+  const servers = useSyncExternalStore(subscribeLocalServers, () => localServers(projectId));
   const [st, setSt] = useState<WebState>(EMPTY);
   const [addr, setAddr] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -305,7 +308,29 @@ export function BrowserPanel() {
           <div className="browser-start">
             <Icon name="globe" />
             <h3>Browser</h3>
-            <p className="small muted">A normal browser for your own use. Sign-ins are kept on this computer between sessions, separately for each profile (pick one in the ⋯ menu). The assistant cannot see these pages. Ads and trackers from common ad networks are blocked. Private tabs keep nothing. Downloads, camera, microphone and location are blocked, and protected video (DRM) is not supported.</p>
+            <p className="small muted">A normal browser for your own use. The assistant cannot see these pages.</p>
+            <details className="browser-facts small muted">
+              <summary>What is kept and what is blocked</summary>
+              <ul>
+                <li>Sign-ins stay on this computer, separately for each profile (⋯ menu). Private tabs keep nothing.</li>
+                <li>Ads and trackers from common ad networks are blocked.</li>
+                <li>Downloads, camera, microphone and location are blocked, and protected video (DRM) is not supported.</li>
+              </ul>
+            </details>
+            {servers.length ? (
+              <div className="browser-local" role="group" aria-label="Running in your terminal">
+                <h4 className="browser-marks-h">Running in your terminal</h4>
+                <div className="browser-links">
+                  {servers.map((u) => (
+                    <button key={u} type="button" className="browser-local-btn" title={u} onClick={() => go(u)}>
+                      <span className="browser-local-dot" aria-hidden="true" />
+                      {shortUrl(u)}
+                      <Icon name="chevronRight" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {marks.length ? (
               <>
                 <h4 className="browser-marks-h">Bookmarks</h4>

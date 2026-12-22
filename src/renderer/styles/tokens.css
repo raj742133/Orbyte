@@ -111,7 +111,7 @@
   --surface-0: var(--ink-950); /* editor, terminal, conversation: the deepest working surface */
   --code-bg: var(--surface-0); /* Monaco and xterm background; must be opaque (designs may tint it) */
   /* Code in chat; same colours as the editor theme (EditorPane) */
-  --syntax-comment: #5b6a85; --syntax-keyword: #c4a1ff; --syntax-string: #8fe0b0; --syntax-number: #ffc27a; --syntax-type: #7fd1ff;
+  --syntax-comment: #7d8ba6; --syntax-keyword: #c4a1ff; --syntax-string: #8fe0b0; --syntax-number: #ffc27a; --syntax-type: #7fd1ff;
   --surface-1: var(--ink-925); /* panels, cards */
   --surface-2: var(--ink-900); /* sidebars, headers */
   --surface-3: var(--ink-850); /* inputs, hovered rows */
@@ -141,7 +141,7 @@
   --chrome-raw: var(--slate-100);
   --surface-0: var(--slate-0);
   --code-bg: var(--surface-0);
-  --syntax-comment: #7a879c; --syntax-keyword: #6d3fd1; --syntax-string: #17743c; --syntax-number: #b45309; --syntax-type: #0b6aa8;
+  --syntax-comment: #5f6b80; --syntax-keyword: #6d3fd1; --syntax-string: #17743c; --syntax-number: #b45309; --syntax-type: #0b6aa8;
   --surface-1: var(--slate-0);
   --surface-2: var(--slate-50);
   --surface-3: var(--slate-100);
@@ -211,6 +211,11 @@
   --card-bg: var(--surface-1);
   --card-border: 1px solid var(--border-subtle);
   --hover-bg: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  /* Short names the newer panels use; without them they fell back to fixed colours and ignored the theme. */
+  --accent: var(--accent-solid); --border: var(--border-subtle);
+  --success: var(--status-ok); --danger: var(--status-danger); --warning: var(--status-warn); --warning-text: var(--status-warn);
+  /* The dock is dark in both modes of the default look; colour themes override these. */
+  --dock-fg: #e9eef3; --dock-muted: rgb(233 238 243 / 0.62); --dock-line: rgb(255 255 255 / 0.16); --dock-hover: rgb(255 255 255 / 0.08);
   --active-bg: color-mix(in srgb, var(--text-primary) 10%, transparent);
   --selection-bg: color-mix(in srgb, var(--accent-solid) 20%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent-solid) 14%, transparent);

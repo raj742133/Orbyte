@@ -9,7 +9,8 @@ import { Icon } from './icons';
 import type { MissionStatus, NodeRoute, StepVerify } from '../../shared/schemas/mission';
 import { AGY_EFFORTS } from '../../shared/agy-models';
 import { AGENT_NAME, ProviderLogo } from './provider-logos';
-import { planAfterStep, planLabel, planRouting, routeModelLabel, setAfterStep, setAllNodesChoice, setPlanNodeChoice, setPlanRouting, STEP_CHECK_IDS, type AfterStep, type CatalogAgent, type StepCheckId } from './mission-routing';
+import { planAfterStep, planLabel, planRouting, planProblem, planSteps, routeModelLabel, setAfterStep, setAllNodesChoice, setPlanNodeChoice, setPlanRouting, STEP_CHECK_IDS, type AfterStep, type CatalogAgent, type StepCheckId } from './mission-routing';
+import { PlanSteps } from './PlanSteps';
 import { StepAgentPicker, usableAgents } from './StepAgentPicker';
 import type { PatchArtifact } from '../../shared/schemas/agent';
 
@@ -21,6 +22,7 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
   const api = useApi();
   const [open, setOpen] = useState(defaultOpen);
   const [text, setText] = useState(SAMPLE);
+  const [jsonOpen, setJsonOpen] = useState(false);
   const [saved, setSaved] = useState<MissionTemplate[]>(() => loadSaved());
   const [tplId, setTplId] = useState('');
   const [tplParams, setTplParams] = useState<Record<string, string>>({});
@@ -101,6 +103,11 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
   };
 
   const parse = (from = text): unknown | null => {
+    const problem = planProblem(from);
+    if (problem) {
+      setNote(problem);
+      return null;
+    }
     try {
       return JSON.parse(from);
     } catch {
@@ -206,7 +213,11 @@ export function MissionPanel({ defaultOpen = false }: { defaultOpen?: boolean } 
               Save as template
             </button>
           </div>
-          <textarea className="mission-plan" aria-label="Mission plan (JSON)" value={text} spellCheck={false} rows={8} onChange={(e) => setText(e.target.value)} />
+          <PlanSteps text={text} onEdit={edit} />
+          <details className="mission-json" open={jsonOpen || planSteps(text) === null} onToggle={(e) => setJsonOpen(e.currentTarget.open)}>
+            <summary>Edit as JSON</summary>
+            <textarea className="mission-plan" aria-label="Mission plan (JSON)" value={text} spellCheck={false} rows={8} onChange={(e) => setText(e.target.value)} />
+          </details>
           <div className="mission-routing" role="group" aria-label="Step routing">
             <label className="small" title={agyId ? 'Steps whose files are all frontend run on Antigravity; planning and the rest on Claude Code.' : 'Connect Antigravity in the Assistant to route frontend steps to it.'}>
               <input type="checkbox" checked={routing.on} disabled={!agyId} onChange={(e) => edit(setPlanRouting(text, e.target.checked && agyId ? { agyProviderId: agyId, effort: routing.effort ?? 'high' } : null))} /> Route frontend steps to Antigravity

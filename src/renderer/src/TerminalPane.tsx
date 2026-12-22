@@ -1,6 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { useIsActive, useProjectId } from './project-api';
 import { clampFont, findInLines, findPaths, OPEN_PATH_EVENT, TERM_FONT, type OpenPathDetail } from './term-links';
+import { addLocalServers, clearLocalServers, findLocalUrls, localServers, OPEN_LOCAL_URL_EVENT, shortUrl, subscribeLocalServers, urlScanner, type OpenLocalUrlDetail } from './local-servers';
 
 const FONT_KEY = 'orbyte:term-font';
 const savedFont = (): number => {
@@ -13,8 +14,9 @@ const savedFont = (): number => {
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { createPortal } from 'react-dom';
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { MAX_TERMINAL_INPUT } from '../../shared/schemas/terminal';
+import { orderedSender, textChunks } from './ordered-send';
 import type { OrbyteBridge } from '../../shared/ipc/api';
 import { SIGN_IN_EVENT, signInRequest } from './AssistantPane';
 import { NEW_SHELL_EVENT } from './app-shortcuts';
@@ -53,6 +55,9 @@ type Status =
   | { kind: 'idle' }
   | { kind: 'running'; id: number; pid: number; shell: string }
   | { kind: 'exited'; code: number | null };
+
+const openLocal = (projectId: string, url: string) =>
+  window.dispatchEvent(new CustomEvent<OpenLocalUrlDetail>(OPEN_LOCAL_URL_EVENT, { detail: { projectId, url } }));
 
 interface ViewCtl {
   start(): Promise<void>;
@@ -93,6 +98,7 @@ function TerminalView({
   };
   /** Keys pressed while the shell is still starting; sent once it is up. */
   const typedAhead = useRef('');
+  const sender = useRef<{ id: number; push: (data: string) => void } | null>(null);
   const startRef = useRef<() => Promise<void>>(async () => undefined);
   const report = useRef(onStatus);
   report.current = onStatus;
@@ -178,12 +184,22 @@ function TerminalView({
       } else void navigator.clipboard?.readText().then((txt) => txt && t.paste(txt)).catch(() => undefined);
     };
     termEl?.addEventListener('contextmenu', onContext);
-    // Ctrl/Cmd+click a file path in the output to open it in the editor (at its line when one is given).
+    // Ctrl/Cmd+click a file path in the output to open it in the editor (at its line when one is given), or a local address to
+    // open it in the Browser.
     const links = t.registerLinkProvider({
       provideLinks(y, done) {
         const text = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
-        const hits = findPaths(text);
-        done(hits.length ? hits.map((h) => ({
+        const sites = findLocalUrls(text);
+        const hits = findPaths(text).filter((h) => !sites.some((s) => h.start < s.end && s.start < h.end));
+        const siteLinks = sites.map((h) => ({
+          range: { start: { x: h.start + 1, y }, end: { x: h.end, y } },
+          text: h.url,
+          decorations: { underline: true, pointerCursor: true },
+          activate: (e: MouseEvent) => {
+            if (e.ctrlKey || e.metaKey) openLocal(projectId, h.url);
+          },
+        }));
+        done(hits.length || sites.length ? [...siteLinks, ...hits.map((h) => ({
           range: { start: { x: h.start + 1, y }, end: { x: h.end, y } },
           text: text.slice(h.start, h.end),
           decorations: { underline: true, pointerCursor: true },
@@ -192,22 +208,33 @@ function TerminalView({
             const detail: OpenPathDetail = { projectId, path: h.path, ...(h.line ? { line: h.line } : {}) };
             window.dispatchEvent(new CustomEvent(OPEN_PATH_EVENT, { detail }));
           },
-        })) : undefined);
+        }))] : undefined);
       },
     });
 
+    // Addresses of dev servers this terminal starts. Ctrl+C stops the running command, so its addresses go too.
+    const scan = urlScanner();
+    const forget = () => {
+      scan.reset();
+      clearLocalServers(projectId, scan);
+    };
     const input = t.onData((data) => {
       const id = idRef.current;
+      if (data === '\x03') forget();
       if (id != null) send(id, data);
       else if (phaseRef.current === 'starting') typedAhead.current = (typedAhead.current + data).slice(0, MAX_TERMINAL_INPUT);
       else if (data === '\r') void startRef.current(); // no shell yet, or it exited: Enter starts one
     });
     const offData = api.events.on('terminal:data', (e) => {
-      if (e.id === idRef.current) t.write(e.data);
+      if (e.id !== idRef.current) return;
+      t.write(e.data);
+      const found = scan.push(e.data);
+      if (found.length) addLocalServers(projectId, scan, found);
     });
     const offExit = api.events.on('terminal:exit', (e) => {
       if (e.id !== idRef.current) return;
       idRef.current = null;
+      forget();
       goTo('exited');
       report.current({ kind: 'exited', code: e.exitCode });
     });
@@ -230,16 +257,25 @@ function TerminalView({
       termEl?.removeEventListener('contextmenu', onContext);
       offData();
       offExit();
+      forget();
       if (idRef.current != null) void api.terminal.kill({ id: idRef.current });
       idRef.current = null;
       t.dispose();
     };
   }, [api]);
 
+  // One queue per shell, so a write stuck in an old one never holds up the next.
   function send(id: number, data: string) {
-    for (let i = 0; i < data.length; i += MAX_TERMINAL_INPUT) {
-      void api.terminal.write({ id, data: data.slice(i, i + MAX_TERMINAL_INPUT) });
+    if (sender.current?.id !== id) {
+      sender.current = {
+        id,
+        push: orderedSender<string>(
+          (d) => api.terminal.write({ id, data: d }),
+          (a, b) => (a.length + b.length <= MAX_TERMINAL_INPUT ? a + b : null),
+        ),
+      };
     }
+    textChunks(data, MAX_TERMINAL_INPUT).forEach(sender.current.push);
   }
 
   async function start() {
@@ -282,7 +318,7 @@ function TerminalView({
     async signIn(cmd: string) {
       if (idRef.current == null) await start();
       const id = idRef.current;
-      if (id != null) void api.terminal.write({ id, data: cmd + String.fromCharCode(13) });
+      if (id != null) send(id, cmd + String.fromCharCode(13));
     },
     focus: () => term.current?.focus(),
   }));
@@ -403,6 +439,8 @@ export function TerminalPane({ api, headSlot = null }: { api: OrbyteBridge; head
   }
   // Ctrl+Shift+N (app-wide): a new shell in this project's Terminal.
   const shellProject = useProjectId();
+  const servers = useSyncExternalStore(subscribeLocalServers, () => localServers(shellProject));
+  const newest = servers[servers.length - 1];
   const newTerminalRef = useRef(newTerminal);
   newTerminalRef.current = newTerminal;
   useEffect(() => {
@@ -469,6 +507,11 @@ export function TerminalPane({ api, headSlot = null }: { api: OrbyteBridge; head
         ))}
       </div>
       <div className="terminal-toolbar">
+        {newest ? (
+          <button type="button" className="terminal-open" title={`Open ${newest} in the Browser`} aria-label={`Open ${shortUrl(newest)} in the Browser`} onClick={() => openLocal(shellProject, newest)}>
+            <Icon name="globe" /> <span>{shortUrl(newest)}</span>
+          </button>
+        ) : null}
         {(() => {
           const statusText =
             status.kind === 'running'

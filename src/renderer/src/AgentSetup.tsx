@@ -92,7 +92,7 @@ export function AgentSetupCard({ cli, onSignIn }: { cli: AgentCli; onSignIn?: ()
         </div>
       ) : null}
       <div className="setup-actions">
-        {s?.installed ? (
+        {s?.installed && state !== 'ready' ? (
           <button
             type="button"
             className={state === 'signed-out' ? 'btn small primary' : 'btn small'}

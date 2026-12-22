@@ -133,3 +133,84 @@ export function setAfterStep(text: string, patch: Partial<Pick<AfterStep, 'check
   if (patch.concurrency !== undefined) p['concurrency'] = patch.concurrency;
   return dump(p);
 }
+
+// The form view of a plan (PlanSteps.tsx). The JSON text stays the single source; every edit goes through it, so unknown fields survive.
+
+export interface PlanStep {
+  id: string;
+  title: string;
+  prompt: string;
+  dependsOn: string[];
+  ownedPaths: string[];
+}
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** Null when the text is not a plan with a list of steps that each have their own id. */
+export function planSteps(text: string): { title: string; steps: PlanStep[] } | null {
+  const p = parse(text);
+  if (!p || !Array.isArray(p.nodes) || !p.nodes.every((n) => n && typeof n === 'object' && typeof n.id === 'string')) return null;
+  const steps = p.nodes.map((n) => ({ id: str(n.id), title: str(n.title), prompt: str(n.prompt), dependsOn: strings(n.dependsOn), ownedPaths: strings(n.ownedPaths) }));
+  return new Set(steps.map((s) => s.id)).size === steps.length ? { title: str(p.title), steps } : null;
+}
+
+/** The first thing still missing from a plan made in the form, in plain words; the backend checks everything else. */
+export function planProblem(text: string): string | null {
+  const plan = planSteps(text);
+  if (!plan) return null;
+  if (!plan.title.trim()) return 'Give the mission a name.';
+  for (const [i, s] of plan.steps.entries()) {
+    if (!s.title.trim()) return `Step ${i + 1} needs a name.`;
+    if (!s.prompt.trim()) return `Step ${i + 1} (${s.title}) needs instructions.`;
+  }
+  return null;
+}
+
+export function setPlanTitle(text: string, title: string): string | null {
+  const p = parse(text);
+  return p && dump({ ...p, title });
+}
+
+export function updatePlanStep(text: string, id: string, patch: Partial<Omit<PlanStep, 'id'>>): string | null {
+  const p = parse(text);
+  const node = p?.nodes?.find((n) => n.id === id);
+  if (!p || !node) return null;
+  Object.assign(node, patch);
+  return dump(p);
+}
+
+/** Adds an empty step after the last one, waiting for it unless told otherwise. */
+export function addPlanStep(text: string): string | null {
+  const p = parse(text);
+  if (!p) return null;
+  const nodes = Array.isArray(p.nodes) ? p.nodes : [];
+  const ids = new Set(nodes.map((n) => n.id));
+  let i = nodes.length + 1;
+  while (ids.has(`step-${i}`)) i++;
+  const last = nodes[nodes.length - 1];
+  p.nodes = [...nodes, { id: `step-${i}`, title: '', prompt: '', ...(last ? { dependsOn: [last.id] } : {}) }];
+  return dump(p);
+}
+
+/** Removes a step; steps that waited for it now wait for whatever it waited for. */
+export function removePlanStep(text: string, id: string): string | null {
+  const p = parse(text);
+  const gone = p?.nodes?.find((n) => n.id === id);
+  if (!p?.nodes || !gone) return null;
+  p.nodes = p.nodes.filter((n) => n !== gone);
+  for (const n of p.nodes) {
+    const deps = strings(n.dependsOn);
+    if (deps.includes(id)) n.dependsOn = [...new Set([...deps.filter((d) => d !== id), ...strings(gone.dependsOn)])];
+  }
+  return dump(p);
+}
+
+/** Steps `id` may wait for: every other step that does not already wait for it, directly or through others. */
+export function possibleParents(steps: PlanStep[], id: string): PlanStep[] {
+  const after = new Set([id]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const s of steps) if (!after.has(s.id) && s.dependsOn.some((d) => after.has(d))) grew = !!after.add(s.id);
+  }
+  return steps.filter((s) => !after.has(s.id));
+}

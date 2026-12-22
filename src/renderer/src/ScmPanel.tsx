@@ -562,7 +562,7 @@ function DraftMessage({ hasChanges, onDraft }: { hasChanges: boolean; onDraft: (
     if (r.data.excluded.length) bits.push(`Not sent: ${r.data.excluded.map((e) => `${e.path} (${e.reason})`).join(', ')}.`);
     setNote(bits.join(' '));
   };
-  const reason = provider === null ? 'Add or enable a Claude Code or Antigravity CLI provider in Settings to draft messages.' : !hasChanges ? 'No changes to describe.' : '';
+  const reason = provider === null ? 'Connect an agent to draft messages from your changes.' : !hasChanges ? 'No changes to describe.' : '';
   return (
     <div className="scm-more">
       <button
@@ -584,7 +584,7 @@ function DraftMessage({ hasChanges, onDraft }: { hasChanges: boolean; onDraft: (
           Sends your staged diff (or unstaged if nothing is staged) to {provider.label}. Secret-looking and binary files are left out.
         </p>
       )}
-      {reason && !running && <p className="small">{reason}</p>}
+      {provider === null && !running && <p className="small">{reason}</p>}
       {note && (
         <p className="small" role="status">
           {note}

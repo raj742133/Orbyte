@@ -6,7 +6,7 @@ import { App } from './App';
 import { AssistantPane } from './AssistantPane';
 import { Explorer } from './Explorer';
 import { Finder } from './Finder';
-import { CommandPalette } from './CommandPalette';
+import { CommandPalette, OPEN_SETTINGS_EVENT } from './CommandPalette';
 import { installDiagnostics } from './diagnostics';
 import { UsageHistory } from './UsageHistory';
 import { MenuBar } from './MenuBar';
@@ -35,8 +35,9 @@ import { ProjectTabs } from './ProjectTabs';
 import { CommandBar } from './CommandBar';
 import { Pointer } from './Pointer';
 import { applyDesign } from './design';
-import { applyBackground, applyTranslucent, getTranslucent } from './appearance';
+import { applyBackground, applyPalette, applyTranslucent, getTranslucent } from './appearance';
 import { OPEN_PATH_EVENT, type OpenPathDetail } from './term-links';
+import { localUrl, OPEN_LOCAL_URL_EVENT, type OpenLocalUrlDetail } from './local-servers';
 import type { ProjectSummary } from '../../shared/schemas/projects';
 import { BranchChip, FileStatus, WorkspaceTitle } from './WorkspaceStatus';
 import '@astryxdesign/core/reset.css';
@@ -45,7 +46,8 @@ import '@astryxdesign/theme-neutral/theme.css';
 import '../styles/tokens.css';
 import '../styles/app.css';
 import '../styles/design.css';
-import '../styles/layout.css'; // last: responsive layout, scrolling and title-bar rules (round 8)
+import '../styles/layout.css'; // responsive layout, scrolling and title-bar rules (round 8)
+import '../styles/palettes.css'; // last: colour themes override the default tokens
 
 // Monaco and xterm are large; load them after the shell has painted so startup time is not affected.
 const EditorPane = lazy(() => import('./EditorPane').then((m) => ({ default: m.EditorPane })));
@@ -59,6 +61,7 @@ import { startIdeSelectionSync } from './ide-bridge';
 const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
 
 applyDesign();
+applyPalette();
 applyBackground();
 try {
   if (localStorage.getItem(SIDEBAR_KEY)) document.documentElement.dataset['sidebar'] = 'hidden';
@@ -152,6 +155,28 @@ const ProjectView = memo(function ProjectView({ id, active }: { id: string; acti
     window.addEventListener(OPEN_PATH_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_PATH_EVENT, onOpen);
   }, [id, useWs]);
+  // A dev server's address clicked in this project's terminal: show it in the Browser, in a new tab unless it is already there.
+  useEffect(() => {
+    const onOpen = async (e: Event) => {
+      const d = (e as CustomEvent<OpenLocalUrlDetail>).detail;
+      const url = d?.projectId === id ? localUrl(d.url) : null;
+      if (!url) return;
+      window.dispatchEvent(new CustomEvent(GO_PANE_EVENT, { detail: { area: 'browser' } }));
+      const r = await api.web.state({});
+      const tabs = r.ok ? r.data.tabs : [];
+      const same = tabs.find((t) => localUrl(t.url) && new URL(t.url).origin === new URL(url).origin);
+      if (same) {
+        await api.web.tab({ action: 'select', id: same.id });
+        return;
+      }
+      const shown = r.ok ? tabs.find((t) => t.id === r.data.activeTab) : undefined;
+      if (shown && shown.url !== 'about:blank') await api.web.tab({ action: 'new' });
+      await api.web.go({ input: url });
+    };
+    const h = (e: Event) => void onOpen(e);
+    window.addEventListener(OPEN_LOCAL_URL_EVENT, h);
+    return () => window.removeEventListener(OPEN_LOCAL_URL_EVENT, h);
+  }, [api, id]);
   // Restart restore: adopt a folder main reopened for this project, and keep its open tabs for next time.
   useEffect(() => {
     void useWs.getState().adoptCurrent();
@@ -400,6 +425,8 @@ function Root() {
         setCurrent(p);
       } else if (a.kind === 'help') {
         fire(GO_PANE_EVENT, { area: 'help' });
+      } else if (a.kind === 'settings') {
+        window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT));
       } else if (a.kind === 'new-chat') {
         fire(GO_PANE_EVENT, { area: 'assistant' });
         openChat(pid, null);

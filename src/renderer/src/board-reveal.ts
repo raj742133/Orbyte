@@ -154,17 +154,22 @@ export const prefersReducedMotion = (): boolean => {
  * animate, duration, maxZoom })` (checked in node_modules/@excalidraw/excalidraw/dist/types/.../App.d.ts). Only the view
  * changes (appState scroll/zoom), never the elements, so the saved file is untouched. Reduced motion: no animation.
  */
-export const FIT_VIEWPORT_SHARE = 0.86;
+// Leaves room at the top (and, as the drawing is centred, the bottom) for the editor's floating toolbar and its hint line,
+// which take the same number of pixels however tall the board is.
+const FIT_CHROME_PX = 104;
+export const FIT_VIEWPORT_SHARE = 0.7;
+export const fitShare = (height?: number): number =>
+  height ? Math.min(0.8, Math.max(0.5, 1 - (2 * FIT_CHROME_PX) / height)) : FIT_VIEWPORT_SHARE;
 export const FIT_MAX_ZOOM = 1.5;
-export function fitOptions(reduced: boolean): { fitToViewport: true; viewportZoomFactor: number; animate: boolean; duration: number; maxZoom: number } {
-  return { fitToViewport: true, viewportZoomFactor: FIT_VIEWPORT_SHARE, animate: !reduced, duration: 400, maxZoom: FIT_MAX_ZOOM };
+export function fitOptions(reduced: boolean, height?: number): { fitToViewport: true; viewportZoomFactor: number; animate: boolean; duration: number; maxZoom: number } {
+  return { fitToViewport: true, viewportZoomFactor: fitShare(height), animate: !reduced, duration: 400, maxZoom: FIT_MAX_ZOOM };
 }
-type FitApi<E> = { getSceneElements: () => readonly E[]; scrollToContent: (target: readonly E[], opts: ReturnType<typeof fitOptions>) => void };
+type FitApi<E> = { getSceneElements: () => readonly E[]; scrollToContent: (target: readonly E[], opts: ReturnType<typeof fitOptions>) => void; getAppState?: () => { height: number } };
 /** Fits the board's visible elements in view. False (and nothing called) for an empty board. */
 export function fitBoard<E extends { isDeleted?: boolean }>(api: FitApi<E>, reduced: boolean = prefersReducedMotion()): boolean {
   const els = api.getSceneElements().filter((e) => !e.isDeleted);
   if (!els.length) return false;
-  api.scrollToContent(els, fitOptions(reduced));
+  api.scrollToContent(els, fitOptions(reduced, api.getAppState?.().height));
   return true;
 }
 
