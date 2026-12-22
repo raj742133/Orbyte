@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownPreview } from './MarkdownPreview';
+import { renderCode } from './RichText';
 import { GO_PANE_EVENT } from './app-shortcuts';
 import { GOTO_LINE_EVENT } from './WorkspaceStatus';
 import { closeTabs } from './close-tabs';
@@ -42,6 +43,9 @@ const LANG_BY_EXT: Record<string, string> = {
 /** How long a live-edit highlight stays on screen. */
 const LIVE_MS = 12_000;
 const langFor = (path: string) => (/(^|\/)(Dockerfile|Containerfile)(\.[\w-]+)?$/.test(path) ? 'dockerfile' : LANG_BY_EXT[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext');
+
+/** Keeps the open tab in view. A stable function, so it runs only when the active tab changes. */
+const showTab = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 
 // Monaco keeps its syntax colours; the background is the opaque --surface-0 token (resolved, since Monaco needs hex).
 function defineThemes() {
@@ -545,6 +549,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
                   key={t.path}
                   role="tab"
                   aria-selected={active}
+                  ref={active ? showTab : undefined}
                   className={`editor-tab${active ? ' active' : ''}`}
                   title={t.path}
                   onClick={() => activate(t.path)}
@@ -687,6 +692,7 @@ export function EditorPane({ useWs }: { useWs: WorkspaceStore }) {
         <div ref={host} className="editor-host" data-testid="editor-host" hidden={hideHost} />
         {mdShown && path ? (
           <MarkdownPreview
+            renderCode={renderCode}
             source={draft ?? ''}
             path={path}
             onOpenFile={(p) => void useWs.getState().openFile(p)}

@@ -176,7 +176,7 @@ message from your changes. It is only a draft: you press Commit.
 | `Ctrl+P` · `Ctrl+Shift+F` · `Ctrl+Shift+P` | Go to file · find in files · command palette |
 | `Alt+Space` | Command bar: type what you want in plain words |
 | `Ctrl+1…9` · `Ctrl+Tab` | Switch project |
-| `Alt+1…7` | Jump to Code, Assistant, Terminal, Board, Browser, Notes, Extensions |
+| `Alt+1…8` | Jump to Code, Assistant, Terminal, Board, Browser, Notes, Extensions, Missions |
 | `Ctrl+N` · `Ctrl+Y` | New chat · past chats |
 | `Ctrl+L` | Put the selected lines into the prompt as `@file#L1-5` |
 | `Ctrl+Alt+L` | Switch between the IDE and Agent layouts |

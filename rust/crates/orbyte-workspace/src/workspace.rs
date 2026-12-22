@@ -251,7 +251,9 @@ impl Workspace {
         if !r.exists {
             return Err(AppError::not_found("Folder not found"));
         }
-        let dirents = read_dir_entries(&r.abs)?;
+        // Git's own folder is not project content: hidden like in every other editor.
+        let mut dirents = read_dir_entries(&r.abs)?;
+        dirents.retain(|(name, _)| !name.eq_ignore_ascii_case(".git"));
         let truncated = dirents.len() > MAX_LIST_ENTRIES;
         let mut entries: Vec<DirEntry> = dirents
             .into_iter()

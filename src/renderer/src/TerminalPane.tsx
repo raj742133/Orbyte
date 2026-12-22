@@ -85,7 +85,15 @@ function TerminalView({
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const idRef = useRef<number | null>(null);
-  const [idle, setIdle] = useState(true);
+  const [phase, setPhase] = useState<'idle' | 'starting' | 'running' | 'exited'>('idle');
+  const phaseRef = useRef(phase);
+  const goTo = (p: typeof phase) => {
+    phaseRef.current = p;
+    setPhase(p);
+  };
+  /** Keys pressed while the shell is still starting; sent once it is up. */
+  const typedAhead = useRef('');
+  const startRef = useRef<() => Promise<void>>(async () => undefined);
   const report = useRef(onStatus);
   report.current = onStatus;
   const projectId = useProjectId();
@@ -123,7 +131,7 @@ function TerminalView({
       theme: xtermTheme(),
     });
     const themeObserver = new MutationObserver(() => (t.options.theme = xtermTheme()));
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-design'] });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-design', 'data-palette'] });
     const f = new FitAddon();
     t.loadAddon(f);
     t.open(host.current!);
@@ -190,10 +198,9 @@ function TerminalView({
 
     const input = t.onData((data) => {
       const id = idRef.current;
-      if (id == null) return;
-      for (let i = 0; i < data.length; i += MAX_TERMINAL_INPUT) {
-        void api.terminal.write({ id, data: data.slice(i, i + MAX_TERMINAL_INPUT) });
-      }
+      if (id != null) send(id, data);
+      else if (phaseRef.current === 'starting') typedAhead.current = (typedAhead.current + data).slice(0, MAX_TERMINAL_INPUT);
+      else if (data === '\r') void startRef.current(); // no shell yet, or it exited: Enter starts one
     });
     const offData = api.events.on('terminal:data', (e) => {
       if (e.id === idRef.current) t.write(e.data);
@@ -201,6 +208,7 @@ function TerminalView({
     const offExit = api.events.on('terminal:exit', (e) => {
       if (e.id !== idRef.current) return;
       idRef.current = null;
+      goTo('exited');
       report.current({ kind: 'exited', code: e.exitCode });
     });
     const ro = new ResizeObserver(() => {
@@ -228,8 +236,18 @@ function TerminalView({
     };
   }, [api]);
 
+  function send(id: number, data: string) {
+    for (let i = 0; i < data.length; i += MAX_TERMINAL_INPUT) {
+      void api.terminal.write({ id, data: data.slice(i, i + MAX_TERMINAL_INPUT) });
+    }
+  }
+
   async function start() {
     const t = term.current!;
+    if (phaseRef.current === 'starting' || idRef.current != null) return;
+    goTo('starting');
+    typedAhead.current = '';
+    t.focus();
     try {
       fit.current?.fit();
     } catch {
@@ -238,15 +256,19 @@ function TerminalView({
     t.reset();
     const r = await api.terminal.create({ cols: Math.max(2, t.cols), rows: Math.max(1, t.rows) });
     if (!r.ok) {
+      goTo('idle');
       onError(r.message || 'The terminal could not be started.');
       return;
     }
     onError(null);
     idRef.current = r.data.id;
-    setIdle(false);
+    goTo('running');
     report.current({ kind: 'running', id: r.data.id, pid: r.data.pid, shell: r.data.shell });
+    if (typedAhead.current) send(r.data.id, typedAhead.current);
+    typedAhead.current = '';
     t.focus();
   }
+  startRef.current = start;
 
   useImperativeHandle(ctl, () => ({
     start,
@@ -311,9 +333,23 @@ function TerminalView({
         ref={host}
         className="terminal-host"
         data-testid="terminal-host"
-        data-idle={idle ? 'true' : undefined}
+        data-idle={phase === 'idle' || phase === 'starting' ? 'true' : undefined}
         hidden={!active}
       />
+      {active && phase === 'idle' ? (
+        <div className="terminal-start">
+          <button type="button" className="btn" onClick={() => void start()}>
+            <Icon name="terminal" /> Start terminal
+          </button>
+          <span className="small muted">Opens your shell in this project folder.</span>
+        </div>
+      ) : null}
+      {active && phase === 'exited' ? (
+        <div className="terminal-ended">
+          <span className="small muted">The shell has ended.</span>
+          <button type="button" className="btn" onClick={() => void start()}>Start again</button>
+        </div>
+      ) : null}
     </>
   );
 }

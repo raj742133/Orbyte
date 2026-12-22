@@ -1129,8 +1129,7 @@ body {
   font-family: var(--font-mono);
 }
 /* No shell yet: hide xterm's idle cursor block, which otherwise shows as a stray empty rectangle. */
-.terminal-host[data-idle='true'] .xterm-cursor-layer,
-.terminal-host[data-idle='true'] .xterm-helper-textarea { visibility: hidden; }
+.terminal-host[data-idle='true'] .xterm-cursor-layer { visibility: hidden; }
 .terminal-host[data-idle='true'] .xterm-rows > div:first-child .xterm-cursor { background: transparent; outline: 0; }
 
 /* ── Status bar ─────────────────────────────────────────────────────── */
@@ -2862,6 +2861,8 @@ form.preview-address .preview-address-input { flex: 1; min-width: 0; }
 .md-preview h5, .md-preview h6 { font-size: .95em; color: var(--text-secondary, inherit); }
 .md-preview p, .md-preview ul, .md-preview ol, .md-preview blockquote, .md-preview pre, .md-preview .md-table { margin: 0 0 1em; }
 .md-preview ul, .md-preview ol { padding-left: 1.6em; }
+.md-preview ul { list-style: disc; }
+.md-preview ol { list-style: decimal; }
 .md-preview li + li { margin-top: .25em; }
 .md-preview li > p { margin: 0 0 .4em; }
 .md-preview li.md-task { list-style: none; margin-left: -1.3em; }

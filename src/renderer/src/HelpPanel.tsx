@@ -4,15 +4,18 @@ import { useMemo, useRef, useState } from 'react';
 import { Icon, type IconName } from './icons';
 import { HELP_SECTIONS, searchHelp, shortcutGroups, type HelpBlock } from './help-content';
 
+/** Text with `commands` in backticks shown as code. A lone backtick (Ctrl+`) stays as it is. */
+const inline = (text: string) => text.split(/(`[^`]+`)/).map((s, i) => (i % 2 ? <code key={i}>{s.slice(1, -1)}</code> : s));
+
 function Block({ b }: { b: HelpBlock }) {
   switch (b.kind) {
     case 'p':
-      return <p className="help-p">{b.text}</p>;
+      return <p className="help-p">{inline(b.text)}</p>;
     case 'steps':
       return (
         <ol className="help-steps">
           {b.items.map((t, i) => (
-            <li key={i}>{t}</li>
+            <li key={i}>{inline(t)}</li>
           ))}
         </ol>
       );
@@ -20,7 +23,7 @@ function Block({ b }: { b: HelpBlock }) {
       return (
         <ul className="help-list">
           {b.items.map((t, i) => (
-            <li key={i}>{t}</li>
+            <li key={i}>{inline(t)}</li>
           ))}
         </ul>
       );
@@ -29,8 +32,8 @@ function Block({ b }: { b: HelpBlock }) {
         <dl className="help-terms">
           {b.items.map(([t, d]) => (
             <div key={t}>
-              <dt>{t}</dt>
-              <dd>{d}</dd>
+              <dt>{inline(t)}</dt>
+              <dd>{inline(d)}</dd>
             </div>
           ))}
         </dl>
@@ -39,7 +42,7 @@ function Block({ b }: { b: HelpBlock }) {
       return (
         <p className="help-note" data-tone={b.tone}>
           <Icon name={b.tone === 'safety' ? 'shield' : 'info'} />
-          <span>{b.text}</span>
+          <span>{inline(b.text)}</span>
         </p>
       );
     case 'shortcuts':

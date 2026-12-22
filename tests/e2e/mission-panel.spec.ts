@@ -37,9 +37,9 @@ test('Missions panel: opens, validates a plan over IPC, rejects bad JSON, refuse
   await expect(page.locator('.explorer-root')).toContainText('fixture');
   await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
   await page.getByRole('menu', { name: 'View' }).getByRole('menuitem', { name: 'Missions' }).click();
-  // Missions lives in the dock's More menu, which is marked while it shows.
+  // Missions has its own button in the dock, marked while it shows.
   await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'missions');
-  await expect(page.getByRole('button', { name: 'More views' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: 'Go to Missions' })).toHaveAttribute('aria-current', 'true');
   const panel = page.getByRole('region', { name: 'Mission Control' });
   await panel.getByRole('button', { name: 'Check plan' }).click();
   await expect(panel.getByTestId('mission-note')).toContainText('Plan is valid');

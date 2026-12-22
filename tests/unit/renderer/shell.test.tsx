@@ -89,7 +89,7 @@ describe('workbench shell', () => {
     expect(screen.getByRole('main', { name: 'Editor' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Orbyte' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('v0.1.0');
-    expect(screen.getByText('Started in 321 ms')).toBeTruthy();
+    expect(screen.queryByText(/Started in/)).toBeNull();
   });
 
   it('switches Dark/Light/System and accent through settings', async () => {

@@ -132,6 +132,23 @@ describe('TerminalPane', () => {
     expect(terminal.write).not.toHaveBeenCalled();
   });
 
+  it('offers a start button, and Enter starts a shell too', async () => {
+    const { api, terminal } = fakeApi();
+    render(<TerminalPane api={api} />);
+    expect(screen.getByRole('button', { name: 'Start terminal' })).toBeTruthy();
+    act(() => h.onData!('\r'));
+    act(() => h.onData!('ls\r')); // typed before the shell is ready
+    await waitFor(() => expect(terminal.write).toHaveBeenCalledWith({ id: 7, data: 'ls\r' }));
+    expect(terminal.create).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Start terminal' })).toBeNull();
+  });
+
+  it('offers to start again when the shell ends', async () => {
+    const { handlers } = await startShell();
+    act(() => handlers.get('terminal:exit')!({ id: 7, exitCode: 0 }));
+    expect(screen.getByRole('button', { name: 'Start again' })).toBeTruthy();
+  });
+
   it('calls terminal:resize with the session id and clamped size when the host resizes', async () => {
     const { terminal } = await startShell();
     h.fit.mockClear();

@@ -1425,6 +1425,11 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 .term-find { position: absolute; top: 6px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-menu); }
 .term-find input { width: 180px; font: inherit; font-size: var(--text-sm); padding: 4px 8px; border-radius: 5px; border: 1px solid var(--border-subtle); background: var(--surface-1); color: inherit; }
 .terminal-pane { position: relative; }
+/* No shell yet: a clear way in (Enter works too). A shell that ended keeps its output, with a bar to start again. */
+.terminal-start { position: absolute; inset: 44px 0 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
+.terminal-start > * { pointer-events: auto; }
+.terminal-start p, .terminal-ended p { margin: 0; }
+.terminal-ended { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-raised); color: var(--text-secondary); font-size: var(--text-sm); }
 :root[data-sidebar='hidden'] .workbench[data-view='chat'] .asst-side { display: none; }
 .git-added-gutter, .git-modified-gutter { border-left: 3px solid var(--status-ok); margin-left: 4px; }
 .git-modified-gutter { border-left-color: var(--accent-solid,#4c8dff); }
@@ -1481,7 +1486,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
    Pointer targets that had no hover or press feedback. Rows tint with --hover-bg, segmented and text buttons
    brighten their text, chips firm up their border; selected states keep their own (more specific) rules. */
 @media (hover: hover) and (pointer: fine) {
-  :is(.settings-nav button, .finder-item, .terminal-tab-label, .switch-row, .past-item, .preview-tab):not([aria-current='true'], [aria-selected='true'], [data-active='true']):hover { background: var(--hover-bg); }
+  :is(.settings-nav button, .terminal-tab-label, .switch-row, .past-item, .preview-tab):not([aria-current='true'], [aria-selected='true'], [data-active='true']):hover { background: var(--hover-bg); }
   :is(.sp-seg-btn, .cc-kind, .bottom-switch-btn):not([aria-selected='true'], [aria-pressed='true'], [data-active='true']):hover { color: var(--text-primary); background: var(--hover-bg); }
   :is(.proof-history button.state-chip, .skills-chip):hover { border-color: var(--border-strong); }
   .toast-x:hover { color: var(--text-primary); }
@@ -2541,6 +2546,7 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 @container (max-width: 420px) { :root[data-design='bento'] .notes-tab .icon { display: none; } }
 
 /* ── Editor: tabs scroll in their own strip; Save / Show diff sit in a separate area at the end ── */
+:root[data-design='bento'] .editor-pane { container-type: inline-size; }
 :root[data-design='bento'] .editor-toolbar { height: auto; min-height: 44px; align-items: center; gap: 8px; padding: 0 8px 0 0; background: transparent; }
 :root[data-design='bento'] .editor-toolbar > .editor-tabs { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; align-items: center; padding: 6px 8px; scrollbar-width: none; }
 :root[data-design='bento'] .editor-tab { flex: none; max-width: 220px; height: var(--control-h-md); padding: 0 6px 0 12px; border-radius: var(--radius-control); }
@@ -2548,6 +2554,12 @@ button.astryx-button { min-height: var(--control-h-md); padding: 0 var(--space-3
 :root[data-design='bento'] .editor-tab .tab-close { flex: none; width: 22px; height: 22px; border-radius: 50%; }
 :root[data-design='bento'] .editor-toolbar > .toolbar-actions { flex: none; margin-left: 0; padding: 0 0 0 8px; gap: 4px; border-left: 1px solid var(--border-subtle); }
 :root[data-design='bento'] .toolbar-actions button.astryx-button { min-height: var(--control-h-sm); height: var(--control-h-sm); padding-inline: 12px; }
+/* Narrow pane: the buttons go on their own row, so the open tab (and its close button) stays in view. */
+@container (max-width: 620px) {
+  :root[data-design='bento'] .editor-toolbar { flex-wrap: wrap; row-gap: 0; }
+  :root[data-design='bento'] .editor-toolbar > .editor-tabs { flex-basis: 100%; }
+  :root[data-design='bento'] .editor-toolbar > .toolbar-actions { flex: 1 1 100%; justify-content: flex-end; border-left: 0; padding-bottom: 4px; }
+}
 :root[data-design='bento'] .editor-crumbs { margin: 2px 20px 6px; padding: 0; background: transparent; width: auto; height: 20px; }
 
 /* ── IDE dock: on the light theme a light surface like the tiles; the active view is a soft accent tint ── */

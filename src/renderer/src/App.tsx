@@ -38,10 +38,9 @@ type ChangesTab = 'changes' | 'git';
 const CODE_TREE_KEY = 'orbyte:code-tree';
 
 type Area = (typeof PANELS)[number]['area'];
-// IDE dock (Alt+1..7 follows it): the seven views used every day. Code is the Explorer (the editor is always beside it,
-// so it has no button of its own); Find in files is the search button in the Explorer (and Ctrl+Shift+F). Extensions has
-// its own button; Source Control and Changes are under More. Everything else is in the More menu, and every
-// view stays reachable from the View menu and the command bar.
+// IDE dock (Alt+1..8 follows it): the eight views used every day. Code is the Explorer (the editor is always beside it,
+// so it has no button of its own); Find in files is the search button in the Explorer (and Ctrl+Shift+F). Everything
+// else is in the More menu (and the View menu and the command bar); while one of those shows, its own button joins the dock.
 type RailItem = { key: string; name: string; icon: IconName; area: Area };
 const panelItem = (a: Area, name?: string): RailItem => {
   const p = PANELS.find((x) => x.area === a)!;
@@ -55,9 +54,10 @@ const RAIL: RailItem[] = [
   panelItem('browser'),
   panelItem('notes'),
   panelItem('extensions'),
+  panelItem('missions'),
 ];
 // Source Control and Changes live here (also in the View menu and the command bar).
-const MORE: RailItem[] = [panelItem('scm'), panelItem('session'), panelItem('missions'), panelItem('skills'), { ...panelItem('editor'), name: 'Editor' }, panelItem('help')];
+const MORE: RailItem[] = [panelItem('scm'), panelItem('session'), panelItem('skills'), { ...panelItem('editor'), name: 'Editor' }, panelItem('help')];
 // Agent layout top bar: the everyday side panes as tabs; the rest under More (also in the View menu and command bar).
 const SIDE_MAIN: readonly SideArea[] = ['code', 'draw', 'browser', 'notes', 'extensions'];
 const SIDE_MORE: readonly SideArea[] = ['session', 'skills', 'missions', 'help'];
@@ -146,6 +146,8 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [active, setActive] = useState<Area>('editor');
   const [view, setView] = useState<View>('workspace');
+  // A view opened from More gets a button in the dock for as long as it shows.
+  const visitor = MORE.find((m) => m.area === active && m.area !== 'editor');
   // Notes, Draw, Browser and Missions are only mounted once opened, so projects that never use them pay nothing.
   const [seen, setSeen] = useState<ReadonlySet<Area>>(() => new Set());
   const prefs = useSyncExternalStore(subscribeModePrefs, getModePrefs);
@@ -618,7 +620,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
             className="rail-btn"
             data-point={POINT_OF[p.area]}
             aria-label={`Go to ${p.name}`}
-            aria-current={active === p.area ? 'true' : undefined}
+            aria-current={active === p.area || (p.area === 'explorer' && active === 'editor') ? 'true' : undefined}
             data-open={p.area === 'terminal' && panelPrefs.term && view === 'workspace' ? '' : undefined}
             title={p.area === 'terminal' ? `${p.name} (Ctrl+\`)` : p.name}
             onClick={() => (p.area === 'terminal' && active === 'terminal' ? toggleTerminal() : goTo(p.area))}
@@ -626,6 +628,11 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
             <Icon name={p.icon} />
           </button>
         ))}
+        {visitor ? (
+          <button type="button" className="rail-btn rail-visitor" aria-label={`Go to ${visitor.name}`} aria-current="true" title={visitor.name} onClick={() => goTo(visitor.area)}>
+            <Icon name={visitor.icon} />
+          </button>
+        ) : null}
         <div className="rail-more" ref={moreRef}>
           <button
             type="button"
@@ -635,7 +642,6 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
             title="More views"
             aria-haspopup="menu"
             aria-expanded={moreOpen}
-            aria-current={MORE.some((m) => m.area === active) ? 'true' : undefined}
             onClick={() => setMoreOpen((o) => !o)}
           >
             <Icon name="more" />
@@ -779,7 +785,7 @@ export function App({ useStore, slots = {}, title, menu, tabs, statusStart, stat
         {isActive && <StatusLine />}
         <span className="status-end">
           {statusEnd}
-          {info?.startupMs != null && <span className="status-low">Started in {info.startupMs} ms</span>}
+          
         </span>
       </footer>
     </div>

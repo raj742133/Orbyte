@@ -49,7 +49,7 @@ const ChatCode = memo(function ChatCode({ lang, code }: { lang: string; code: st
   );
 });
 
-const renderCode = (lang: string, code: string) => <ChatCode lang={lang} code={code} />;
+export const renderCode = (lang: string, code: string) => <ChatCode lang={lang} code={code} />;
 
 export const RichText = memo(function RichText({ text }: { text: string }) {
   const api = useApi();

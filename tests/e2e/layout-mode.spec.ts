@@ -258,13 +258,13 @@ test('Agent layout: menus and shortcuts open panes here (Source control in Chang
   await expect(wb).toHaveAttribute('data-side', 'extensions');
 });
 
-test('IDE dock: seven everyday views; Source Control, Changes, Missions, Skills, Editor and Help under More; Search in the Explorer', async () => {
+test('IDE dock: eight everyday views; Source Control, Changes, Skills, Editor and Help under More; Search in the Explorer', async () => {
   await page.getByRole('button', { name: 'Open folder' }).click();
   const names = await page.locator('.rail > .rail-btn, .rail > .rail-more > .rail-btn').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-  expect(names).toEqual(['Go to Code', 'Go to Assistant', 'Go to Terminal', 'Go to Board', 'Go to Browser', 'Go to Notes', 'Go to Extensions', 'More views', 'Settings']);
+  expect(names).toEqual(['Go to Code', 'Go to Assistant', 'Go to Terminal', 'Go to Board', 'Go to Browser', 'Go to Notes', 'Go to Extensions', 'Go to Missions', 'More views', 'Settings']);
   await page.getByRole('button', { name: 'More views' }).click();
   const more = await page.locator('.rail-more-menu [role=menuitem]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-  expect(more).toEqual(['Go to Source Control', 'Go to Changes', 'Go to Missions', 'Go to Skills', 'Go to Editor', 'Go to Help']);
+  expect(more).toEqual(['Go to Source Control', 'Go to Changes', 'Go to Skills', 'Go to Editor', 'Go to Help']);
   await page.getByRole('menuitem', { name: 'Go to Changes' }).click();
   await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'session');
   // Ctrl+Shift+F still opens Find in files from any view, with the keyboard in its search field.
@@ -273,14 +273,13 @@ test('IDE dock: seven everyday views; Source Control, Changes, Missions, Skills,
   await expect(page.locator('.finder-input')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('.finder')).toBeHidden();
-  // Missions and Help from the More menu; the More button is marked while one of its views shows.
-  await page.getByRole('button', { name: 'More views' }).click();
-  await page.getByRole('menuitem', { name: 'Go to Missions' }).click();
+  // Missions has its own button. A view from the More menu gets one in the dock while it shows.
+  await page.getByRole('button', { name: 'Go to Missions' }).click();
   await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'missions');
-  await expect(page.getByRole('button', { name: 'More views' })).toHaveAttribute('aria-current', 'true');
   await page.getByRole('button', { name: 'More views' }).click();
   await page.getByRole('menuitem', { name: 'Go to Help' }).click();
   await expect(page.locator('.workbench')).toHaveAttribute('data-view', 'help');
+  await expect(page.getByRole('button', { name: 'Go to Help' })).toHaveAttribute('aria-current', 'true');
   // The search button sits in the Code view's Explorer.
   await page.getByRole('button', { name: 'Go to Code' }).click();
   await page.getByRole('region', { name: 'Explorer' }).getByRole('button', { name: 'Search in files' }).click();

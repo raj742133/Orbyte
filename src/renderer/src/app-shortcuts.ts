@@ -87,7 +87,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+Alt+L', does: 'Switch between the IDE and Agent layouts', group: 'Panes and layout' },
   { keys: 'Ctrl+B', does: 'Hide or show the Explorer (IDE layout)', group: 'Panes and layout' },
   { keys: 'Ctrl+Alt+B', does: 'Hide or show the Assistant (IDE layout)', group: 'Panes and layout' },
-  { keys: 'Alt+1…7', does: 'Jump to a view (dock order: Code, Assistant, Terminal, Board, Browser, Notes, Extensions)', group: 'Panes and layout' },
+  { keys: 'Alt+1…8', does: 'Jump to a view (dock order: Code, Assistant, Terminal, Board, Browser, Notes, Extensions, Missions)', group: 'Panes and layout' },
   { keys: 'F6 / Shift+F6', does: 'Next / previous pane', group: 'Panes and layout' },
   { keys: 'Ctrl+`', does: 'Show or hide the terminal (in the Agent layout: under the editor in the Code pane)', group: 'Panes and layout' },
   { keys: 'Ctrl+P', does: 'Go to file', group: 'Editor and files' },

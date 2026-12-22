@@ -55,7 +55,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         kind: 'terms',
         items: [
-          ['IDE', 'Explorer on the left, editor and terminal in the middle, the Assistant docked on the right; two icons in the title bar (Ctrl+B, Ctrl+Alt+B) hide each side. The dock (Alt+1…7) has Code, Assistant, Terminal, Board, Browser, Notes and Extensions; Source Control, Changes, Missions, Skills, Editor and Help are under More (⋯). Search in files (Ctrl+Shift+F) is the search button in the Explorer. Projects are tabs.'],
+          ['IDE', 'Explorer on the left, editor and terminal in the middle, the Assistant docked on the right; two icons in the title bar (Ctrl+B, Ctrl+Alt+B) hide each side. The dock (Alt+1…8) has Code, Assistant, Terminal, Board, Browser, Notes, Extensions and Missions; Source Control, Changes, Skills, Editor and Help are under More (⋯). Search in files (Ctrl+Shift+F) is the search button in the Explorer. Projects are tabs.'],
           ['Agent', 'The conversation in the middle, a sidebar of projects and chats on the left, and one side pane on the right: Code (with the terminal under the editor), Board, Browser, Notes and Extensions as tabs; Changes & Git, Skills, Missions and Help under More (⋯). Menus, shortcuts and the command bar open these panes here and never switch layouts. Click the open tab again, or ×, to close the pane; Full width gives it the whole window.'],
         ],
       },
