@@ -35,7 +35,7 @@ Visitors read on desktop and phone (reel traffic is mostly phone). The product i
 - Light, dark, system; eight accents; optional see-through window (Windows 11 acrylic).
 - Windows only for now. Not code-signed. Licensed GPL-3.0-only (open source; you may say so and link the LICENSE). No pricing exists: do not claim "free" as a price.
 - Runs use the plan or key the user's own Claude Code or Antigravity CLI is signed in with (the in-app provider notice says so); Orbyte never sees the sign-in.
-- Release: v0.1.9 (mission steps run their checks and fix failures, second opinion from the other agent, parallel steps), published 2026-12-17; v0.1.0 to v0.1.8 came earlier. `Orbyte-Setup.exe`, 31.1 MB, SHA-256 cf62ba89090b286f74d0a047b99c40cbf7ff28c74ecae22a1fe66454609e284b.
+- Release: v0.2.0 (eight colour themes, mission plans as editable steps, dev server links, board templates, first-use fixes), published 2026-12-22; v0.1.0 to v0.1.9 came earlier. `Orbyte-Setup.exe`, 31.1 MB, SHA-256 e88986df676cbfd02fc6877f53154375930de78defa7d39e905596fc70e8625e.
 
 ## Brand Commitments
 

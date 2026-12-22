@@ -1,5 +1,5 @@
 PackageIdentifier: Orbyte.Orbyte
-PackageVersion: 0.1.9
+PackageVersion: 0.2.0
 MinimumOSVersion: 10.0.17763.0
 InstallerType: nullsoft
 Scope: user
@@ -13,7 +13,7 @@ Dependencies:
     - PackageIdentifier: Microsoft.EdgeWebView2Runtime
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/raj742133/Orbyte/releases/download/v0.1.9/Orbyte-Setup.exe
-    InstallerSha256: CF62BA89090B286F74D0A047B99C40CBF7FF28C74ECAE22A1FE66454609E284B
+    InstallerUrl: https://github.com/raj742133/Orbyte/releases/download/v0.2.0/Orbyte-Setup.exe
+    InstallerSha256: E88986DF676CBFD02FC6877F53154375930DE78DEFA7D39E905596FC70E8625E
 ManifestType: installer
 ManifestVersion: 1.6.0

@@ -13,8 +13,9 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
       ['Any model the CLI has', 'Pick a model from the list, or choose “Other model…” and type the id of a newer one. Orbyte passes it to the CLI, which decides whether it exists. Leave it on Default and you get whatever the CLI currently defaults to.'],
       ['Ask or Auto', 'Ask, the default, waits for your approval on every patch. Auto is opt-in for each run, bounded by time and tool calls, and offers “Undo this run” afterwards.'],
       ['Chats that branch', '“Fork from here” on any answer starts a new chat from that point. “Ask in side chat” opens a drawer for a quick question without derailing the main one.'],
-      ['Missions', 'A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. Each step can run on any connected agent, with the models and efforts that agent’s account offers.'],
+      ['Missions', 'A multi-step job where each step is a recorded agent run in its own Git worktree, apart from your checkout. The plan is a list of steps you edit before it starts: names, instructions, files and order. Each step can run on any connected agent, with the models and efforts that agent’s account offers.'],
       ['Flight Recorder', 'Every run keeps a timeline of what was read, proposed, approved and run, with secrets redacted. “Timeline” puts a chat’s steps on a scrubber, with “Undo from here” on any message and “Fork from here” on any step.'],
+      ['Readable answers', 'Replies show formatted text, tables and highlighted code, and a file name in one opens that file.'],
       ['Context picker', 'While you type, files that match the request, by name, by what they contain and by what you changed in Git, show up under the box. A click adds one as @file.'],
       ['Steps that check themselves', 'After each mission step, the checks you pick (lint, typecheck, test, build) run in its worktree. Failures go back to the agent to fix, up to 3 times; a step still failing is marked, not merged.'],
       ['Second opinion', 'The other connected agent reviews each step’s diff, and the issues it finds go back to the step’s agent once.'],
@@ -47,7 +48,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
       ['Monaco editor', 'Tabs, Markdown preview, inline suggestions, go to line, word wrap and reopen-closed-tab.'],
       ['Search everything', 'Ctrl+P is one box for files, chats, what was said in them and text inside your code. Ctrl+Shift+F searches every file and Ctrl+Shift+P runs any command. Alt+Space takes plain words.'],
       ['27 extensions', 'Orbyte’s own versions of Prettier, ESLint, ES7 React snippets, Auto Rename Tag, Path IntelliSense, Error Lens, a REST client, SQL tools and more. Each one is a switch.'],
-      ['Terminal', 'Real Windows terminals (ConPTY), PowerShell by default, several at once, with find and clickable links.'],
+      ['Terminal', 'Real Windows terminals (ConPTY), PowerShell by default, several at once, with find and clickable links. Start a dev server and Orbyte notices its address and offers to open it.'],
       ['Problems', 'ESLint and TypeScript problems appear inline and in one list.'],
       ['Command palette', 'Ctrl+Shift+P reaches every panel, layout, theme, accent, editor option and settings switch.'],
     ],
@@ -66,7 +67,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
     rows: [
       ['Voice commands', 'Hold the microphone in the title bar, or hold Ctrl+Alt+Space, say “open the Settings panel and turn on dark mode”, and let go. The Parakeet model runs on your PC; no audio leaves it. You can also say “ask the agent to…”, “approve the change” or “read the summary”.'],
       ['Dictation', 'Dictate into the chat or your notes, with live partial text.'],
-      ['Boards', 'Excalidraw diagrams saved as .excalidraw files in your project. Agents can draw a flow on one for you to edit.'],
+      ['Boards', 'Excalidraw diagrams saved as .excalidraw files in your project. Start from a template (a kanban board, a flowchart or a system map), or let an agent draw a flow for you to edit.'],
       ['Notes', 'A notepad for every project, plus Today and a to-do list.'],
     ],
   },
@@ -75,10 +76,11 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
     rows: [
       ['IDE and Agent layouts', 'IDE has the Explorer on the left, the editor in the middle and the Assistant on the right, like VS Code. Agent puts chats first, with your projects down the side. Ctrl+Alt+L switches.'],
       ['Hide a panel', 'Two icons in the title bar, or Ctrl+B for the Explorer and Ctrl+Alt+B for the Assistant, hide and show each side. A hidden panel keeps its state.'],
-      ['Themes', 'Light, dark or system, with eight accent colours: blue, red, green, purple, amber, pink, teal and mono.'],
+      ['Themes', 'Eight colour themes, each light and dark: Orbyte, Catppuccin, Tokyo Night, Rosé Pine, Nord, Gruvbox, Dracula and Everforest. The editor and terminal follow, and eight accent colours go on top.'],
       ['Background and glass', 'A background image kept on your PC, and a see-through window on Windows 11.'],
       ['Several projects', 'Open as many as you like, each in its own tab with its own colour. Ctrl+1 to Ctrl+9 switch.'],
       ['Problem reports', 'Crashes, window errors and freezes are noted on your PC. Settings builds a redacted report to copy or attach to a GitHub issue. Nothing is sent on its own.'],
+      ['Updates', 'Both off by default: checking for a new version at start, and downloading it in the background so it installs when you close Orbyte.'],
       ['Notifications', 'A Windows notification when a run finishes or an agent needs you, only while Orbyte is in the background.'],
     ],
   },
@@ -98,7 +100,6 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
       ['Code signing', 'The installer is not signed, so Windows SmartScreen asks before it runs.'],
       ['Windows only', 'The code is cross-platform Rust, but only Windows builds are made and tested.'],
       ['More providers', 'Codex and Hugging Face models are planned. Gradio and ZeroGPU providers are recognised but cannot run tasks yet.'],
-      ['Automatic updates', 'Orbyte can check for a new version when it starts (off by default) and shows a badge. Installing it is still a download you run.'],
     ],
   },
 ];
@@ -111,7 +112,7 @@ const groups: { id: string; title: string; blurb: string; rows: Row[] }[] = [
   <div class="wrap">
     <header class="page-head">
       <h1>Features</h1>
-      <p class="lede">Everything in the 0.1.9 release, in plain words. Screenshots of the same features are on the <a href="/">home page</a>.</p>
+      <p class="lede">Everything in the 0.2.0 release, in plain words. Screenshots of the same features are on the <a href="/">home page</a>.</p>
     </header>
 
     {groups.map((g) => (

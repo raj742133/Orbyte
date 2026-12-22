@@ -13,6 +13,27 @@ import Cta from '../components/Cta';
       <p class="lede">What changed in each release. Newest first.</p>
     </header>
 
+    <section class="rel" id="v0-2-0">
+      <div>
+        <time datetime="2026-12-22">22 December 2026</time>
+        <span class="tag">0.2.0</span>
+      </div>
+      <div>
+        <h2 style="font-size:clamp(1.75rem,3vw,2.25rem)">Colour themes, and an easier first hour</h2>
+        <p class="lede" style="margin-top:12px">Eight colour themes, mission plans you edit as a list of steps, and fixes for what gets in the way when you first open Orbyte.</p>
+        <ul>
+          <li><strong>Eight colour themes:</strong> Orbyte, Catppuccin, Tokyo Night, Rosé Pine, Nord, Gruvbox, Dracula and Everforest, each light and dark. The editor and terminal follow. Pick one in Settings or the command palette.</li>
+          <li><strong>Mission plans as steps:</strong> edit names, instructions, files and order in a form. The JSON is still there if you want it.</li>
+          <li><strong>Dev server links:</strong> start a server in the terminal and Orbyte offers to open its address.</li>
+          <li><strong>Board templates:</strong> start from a kanban board, a flowchart or a system map.</li>
+          <li><strong>Readable answers:</strong> replies show formatted text and highlighted code, and file names in them open the file.</li>
+          <li><strong>Typing stays in order:</strong> fast typing in the terminal or Live Chrome could swap letters when the PC was busy. Fixed.</li>
+          <li><strong>First-use fixes:</strong> a clear button to start a terminal, Missions in the dock, tabs that work in narrow panes, better lists and code in the Markdown preview, and .git hidden from the Explorer.</li>
+        </ul>
+        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.2.0" /></div>
+      </div>
+    </section>
+
     <section class="rel" id="v0-1-9">
       <div>
         <time datetime="2026-12-17">17 December 2026</time>
@@ -26,7 +47,6 @@ import Cta from '../components/Cta';
           <li><strong>Second opinion:</strong> with Claude Code and Antigravity both connected, the other agent reviews each step's diff. Its issues go back to the step's agent once, then the checks run again.</li>
           <li><strong>Parallel steps:</strong> when every step lists the files it owns, independent steps run side by side, up to 3, each in its own worktree.</li>
         </ul>
-        <div style="margin-top:26px"><Cta client:visible download="https://github.com/raj742133/Orbyte/releases/latest/download/Orbyte-Setup.exe" label="Download 0.1.9" /></div>
       </div>
     </section>
 
