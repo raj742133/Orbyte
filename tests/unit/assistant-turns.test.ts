@@ -1,6 +1,6 @@
 // Chat turns and per-turn agent labels in the Assistant (pure).
 import { describe, expect, it } from 'vitest';
-import { agentModelLabel, splitFences, turnsOf } from '../../src/renderer/src/assistant-turns';
+import { agentModelLabel, turnsOf } from '../../src/renderer/src/assistant-turns';
 
 let n = 0;
 const ev = (type: string, payload: unknown = {}, summary = '', artifactId?: string) => ({ id: `e${++n}`, type, summary, redactedPayloadJson: JSON.stringify(payload), ...(artifactId ? { artifactId } : {}) });
@@ -27,17 +27,5 @@ describe('turnsOf', () => {
   it('reads older provider.run records without a kind from the CLI name', () => {
     const t = turnsOf([ev('task.created', { prompt: 'x' }), ev('provider.run', { status: 'ok' }, 'Antigravity CLI run ok in 3s')]);
     expect(t[0]!.agent.kind).toBe('agent-cli');
-  });
-});
-
-describe('splitFences', () => {
-  it('separates fenced code (dropping the language line) from text, and leaves an unclosed fence as text', () => {
-    expect(splitFences('see\n```ts\nconst a = 1;\n```\ndone')).toEqual([
-      { code: false, text: 'see\n', lang: '' },
-      { code: true, text: 'const a = 1;', lang: 'ts' },
-      { code: false, text: '\ndone', lang: '' },
-    ]);
-    expect(splitFences('no code')).toEqual([{ code: false, text: 'no code', lang: '' }]);
-    expect(splitFences('a ```x``` b ```y').map((p) => p.code)).toEqual([false, true, false, false]);
   });
 });

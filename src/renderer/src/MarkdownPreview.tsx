@@ -8,8 +8,13 @@ interface Props {
   source: string;
   /** Workspace-relative path of the file being previewed (for relative links). */
   path: string;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, line?: number) => void;
   onOpenUrl?: (url: string) => void;
+  /** An agent's reply in the chat instead of a file: no heading ids or front matter, single line breaks stay visible. */
+  chat?: boolean;
+  renderCode?: (lang: string, code: string) => ReactNode;
+  /** Finds the project file that inline code or a link names; those then open it. */
+  matchFile?: (ref: string) => { path: string; line?: number } | null;
 }
 
 const resolveRel = (from: string, href: string): string | null => {
@@ -27,8 +32,8 @@ const resolveRel = (from: string, href: string): string | null => {
   return out.join('/') || null;
 };
 
-export function MarkdownPreview({ source, path, onOpenFile, onOpenUrl }: Props) {
-  const blocks = useMemo(() => parseMarkdown(source), [source]);
+export function MarkdownPreview({ source, path, onOpenFile, onOpenUrl, chat = false, renderCode, matchFile }: Props) {
+  const blocks = useMemo(() => parseMarkdown(source, { frontMatter: !chat }), [source, chat]);
   const root = useRef<HTMLDivElement>(null);
 
   const follow = (href: string) => {
@@ -49,7 +54,15 @@ export function MarkdownPreview({ source, path, onOpenFile, onOpenUrl }: Props) 
         case 'text':
           return <Fragment key={k}>{n.v}</Fragment>;
         case 'code':
-          return <code key={k}>{n.v}</code>;
+          {
+            const file = matchFile?.(n.v);
+            if (!file) return <code key={k}>{n.v}</code>;
+            return (
+              <button key={k} type="button" className="md-file" title={`Open ${file.path}${file.line ? `, line ${file.line}` : ''}`} onClick={() => onOpenFile?.(file.path, file.line)}>
+                <code>{n.v}</code>
+              </button>
+            );
+          }
         case 'strong':
           return <strong key={k}>{inl(n.c, k)}</strong>;
         case 'em':
@@ -63,6 +76,15 @@ export function MarkdownPreview({ source, path, onOpenFile, onOpenUrl }: Props) 
             </span>
           );
         case 'link': {
+          const file = matchFile?.(n.href);
+          if (file)
+            return (
+              <button key={k} type="button" className="md-file" title={`Open ${file.path}${file.line ? `, line ${file.line}` : ''}`} onClick={() => onOpenFile?.(file.path, file.line)}>
+                {inl(n.c, k)}
+              </button>
+            );
+          // In chat only web links lead anywhere: a file link the project doesn't have stays text.
+          if (chat && !/^https?:\/\//i.test(n.href)) return <span key={k} title={n.href}>{inl(n.c, k)}</span>;
           const safe = /^(https?:\/\/|#|\.{0,2}\/|[\w-])/i.test(n.href) && !/^(javascript|data|vbscript|file):/i.test(n.href);
           return safe ? (
             <a
@@ -93,7 +115,7 @@ export function MarkdownPreview({ source, path, onOpenFile, onOpenUrl }: Props) 
         const id = n ? `${base}-${n}` : base;
         const H = `h${b.level}` as 'h1';
         return (
-          <H key={k} id={id}>
+          <H key={k} id={chat ? undefined : id}>
             {inl(b.c)}
           </H>
         );
@@ -101,6 +123,7 @@ export function MarkdownPreview({ source, path, onOpenFile, onOpenUrl }: Props) 
       case 'p':
         return <p key={k}>{inl(b.c)}</p>;
       case 'code':
+        if (renderCode) return <Fragment key={k}>{renderCode(b.lang, b.v)}</Fragment>;
         return (
           <pre key={k} data-lang={b.lang || undefined}>
             <code>{b.v}</code>
@@ -159,6 +182,7 @@ export function MarkdownPreview({ source, path, onOpenFile, onOpenUrl }: Props) 
     }
   };
 
+  if (chat) return <div className="md-chat msg-text">{blocks.map((b, i) => block(b, String(i)))}</div>;
   return (
     <div ref={root} className="md-preview" data-testid="md-preview" aria-label="Markdown preview">
       {blocks.length ? blocks.map((b, i) => block(b, String(i))) : <p className="muted">Nothing to preview yet.</p>}

@@ -2912,3 +2912,37 @@ form.preview-address .preview-address-input { flex: 1; min-width: 0; }
 .mission-verify-failed { color: var(--danger, #d9534f); }
 .mission-verify-passed { color: var(--success, #3fa36b); }
 .mission-review-notes { margin-top: 2px; }
+
+/* Agent replies: the same Markdown as the file preview, sized for the chat. */
+.md-chat { min-width: 0; white-space: normal; }
+.md-chat > * { margin: 0 0 .75em; }
+.md-chat > :last-child { margin-bottom: 0; }
+.md-chat p, .md-chat li { white-space: pre-line; }
+.md-chat h1, .md-chat h2, .md-chat h3, .md-chat h4, .md-chat h5, .md-chat h6 { margin: 1.2em 0 .4em; line-height: 1.35; font-weight: 650; color: var(--text-primary); }
+.md-chat > :first-child { margin-top: 0; }
+.md-chat h1 { font-size: 1.25em; }
+.md-chat h2 { font-size: 1.15em; }
+.md-chat h3 { font-size: 1.05em; }
+.md-chat h4, .md-chat h5, .md-chat h6 { font-size: 1em; }
+.md-chat ul, .md-chat ol { padding-left: 1.5em; }
+.md-chat li + li { margin-top: .25em; }
+.md-chat li > ul, .md-chat li > ol, .md-chat li > .msg-code { margin: .3em 0 .4em; }
+.md-chat li > p { margin: 0 0 .3em; }
+.md-chat li.md-task { list-style: none; margin-left: -1.3em; }
+.md-chat li.md-task > input { margin: 0 .5em 0 0; vertical-align: -1px; }
+.md-chat a { color: var(--accent-text, var(--accent-solid)); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.md-chat code { font-family: var(--font-mono); font-size: .88em; padding: .12em .35em; border-radius: 4px; background: var(--surface-2); }
+.md-chat .md-file { display: inline; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--accent-text, var(--accent-solid)); font: inherit; text-align: inherit; cursor: pointer; }
+.md-chat .md-file:hover { text-decoration: underline; text-underline-offset: 2px; }
+.md-chat .md-file:focus-visible { outline: 2px solid var(--accent-solid, currentColor); outline-offset: 1px; }
+.md-chat blockquote { padding: 0 0 0 .9em; border-left: 2px solid var(--border-strong, var(--border-subtle)); color: var(--text-secondary); }
+.md-chat hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 1.1em 0; }
+.md-chat .md-table { overflow-x: auto; }
+.md-chat table { border-collapse: collapse; font-size: .93em; }
+.md-chat th, .md-chat td { border: 1px solid var(--border-subtle); padding: 4px 10px; text-align: left; overflow-wrap: normal; }
+.md-chat th { font-weight: 600; background: var(--surface-2); }
+.tok-comment { color: var(--syntax-comment); font-style: italic; }
+.tok-keyword { color: var(--syntax-keyword); }
+.tok-string { color: var(--syntax-string); }
+.tok-number { color: var(--syntax-number); }
+.tok-type { color: var(--syntax-type); }

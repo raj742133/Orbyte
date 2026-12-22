@@ -77,10 +77,10 @@ const cells = (line: string) =>
     .split(/(?<!\\)\|/)
     .map((c) => c.trim().replace(/\\\|/g, '|'));
 
-export function parseMarkdown(src: string): Block[] {
+export function parseMarkdown(src: string, { frontMatter = true } = {}): Block[] {
   const lines = src.replace(/\r\n?/g, '\n').split('\n');
   // Front matter (--- ... --- at the very top) is not part of the rendered page.
-  if (lines[0] === '---') {
+  if (frontMatter && lines[0] === '---') {
     const end = lines.indexOf('---', 1);
     if (end > 0) lines.splice(0, end + 1);
   }

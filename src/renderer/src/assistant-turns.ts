@@ -84,16 +84,3 @@ export function agentModelLabel(a: TurnAgent): string {
   if (a.kind === 'claude-code') return [a.model, a.effort].filter(Boolean).join(' · ');
   return '';
 }
-
-/** Splits text on ``` fences: odd parts are code. The info string (language) is dropped from the code. */
-export function splitFences(text: string): { code: boolean; text: string; lang: string }[] {
-  const parts = text.split(/```/);
-  if (parts.length < 3) return [{ code: false, text, lang: '' }];
-  return parts
-    .map((t, i) => {
-      if (i % 2 === 0 || i === parts.length - 1) return { code: false, text: i % 2 === 0 ? t : '```' + t, lang: '' };
-      const m = /^([\w+#.-]{0,20})\n/.exec(t);
-      return { code: true, text: (m ? t.slice(m[0].length) : t).replace(/\n$/, ''), lang: m?.[1] ?? '' };
-    })
-    .filter((p) => p.code || p.text.trim() !== '');
-}

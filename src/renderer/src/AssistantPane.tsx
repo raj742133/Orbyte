@@ -34,8 +34,10 @@ import { CLOSE_CHAT_EVENT, closeChatKeep } from './sidebar-layout';
 import { CHAT_DELETED_EVENT, INSERT_PROMPT_EVENT, OPEN_CHAT_EVENT, SPEAK_LAST_EVENT, useProjects, type OpenChatDetail } from './projects-context';
 import { useProjectId } from './project-api';
 import { AGENT_NAME, agentKindOf, ProviderLogo, type AgentKind } from './provider-logos';
-import { agentModelLabel, splitFences, turnsOf, type Turn } from './assistant-turns';
+import { agentModelLabel, turnsOf, type Turn } from './assistant-turns';
 import { SideChat } from './SideChat';
+import { RichText } from './RichText';
+import { CopyButton } from './CopyButton';
 import { compactionsOf, dividerSlots, lastReplyEventId, quoteOf, userEventId, type CompactionMark } from './chat-actions';
 import { forkRows, isSideChat, loadForkLinks, loadSideChats, saveForkLink, saveSideChat } from './forks';
 import { AGY_BASE_MODEL, AGY_EFFORTS, AGY_MODELS, slugHasEffort } from '../../shared/agy-models';
@@ -249,30 +251,6 @@ function ConnectCards({ connected, chosen, onPick }: { connected: ReadonlySet<Ag
   );
 }
 
-/** Reply text with ``` fenced code shown as code blocks. Plain text only. */
-function RichText({ text }: { text: string }) {
-  const parts = splitFences(text);
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.code ? (
-          <div key={i} className="msg-code">
-            <div className="code-head">
-              <span>{p.lang || 'code'}</span>
-              <CopyButton text={p.text} />
-            </div>
-            <pre className="msg-code-pre" tabIndex={0}>{p.text}</pre>
-          </div>
-        ) : (
-          <p key={i} className="msg-text">
-            {p.text.replace(/^\n+|\n+$/g, '')}
-          </p>
-        ),
-      )}
-    </>
-  );
-}
-
 /** A diff as a line-numbered code block, like the mockup's code card. */
 function CodeBlock({ diff, label }: { diff: string; label: string }) {
   // File headers are dropped (the card already names the file); hunk headers become a separator and set the
@@ -329,26 +307,6 @@ function Elapsed({ since }: { since: number }) {
     return () => clearInterval(id);
   }, []);
   return <>{Math.max(0, Math.round((now - since) / 1000))}s</>;
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <Button
-      variant="ghost"
-      label={done ? 'Copied' : 'Copy'}
-      icon={<Icon name={done ? 'check' : 'copy'} />}
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(
-          () => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1200);
-          },
-          () => undefined,
-        );
-      }}
-    />
-  );
 }
 
 function PatchCard({ patch, pending, busy, onDecide, onReview, checks }: { patch: PatchArtifact; pending: boolean; busy: boolean; onDecide: (d: 'approve' | 'reject', keep?: number[]) => void; onReview?: () => void; checks?: ReactNode }) {
